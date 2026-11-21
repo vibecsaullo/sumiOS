@@ -1,0 +1,20 @@
+import { NextResponse } from 'next/server'
+import { forceSync, getChats, getMetaLists } from '@/lib/whatsapp/baileys-client'
+
+export const dynamic = 'force-dynamic'
+
+export async function POST() {
+  try {
+    const syncInfo = await forceSync()
+    return NextResponse.json({
+      ...syncInfo,
+      chats: getChats(),
+      customLists: getMetaLists(),
+    })
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Erro ao sincronizar' },
+      { status: 500 }
+    )
+  }
+}
