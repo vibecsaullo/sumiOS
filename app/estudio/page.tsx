@@ -8,9 +8,6 @@ import {
   List,
   CalendarDays,
   Send,
-  MoreHorizontal,
-  FolderPlus,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,7 +43,7 @@ export default function EstudioPage() {
     {
       id: "iniciacao",
       title: "Iniciação",
-      dotColor: "bg-[#7c5cfc]",
+      dotColor: "bg-[#6c63ff]",
       subtitle: "Briefing ou alinhamento inicial",
       cards: [
         {
@@ -55,14 +52,14 @@ export default function EstudioPage() {
           client: "Studio Nova",
           amount: "R$ 4.500",
           tag: "Urgente",
-          tagColor: "bg-pastel-coral text-pastel-coral-text",
+          tagColor: "bg-[#ffdcd5] text-[#7f1d1d]",
         },
       ],
     },
     {
       id: "desenvolvimento",
       title: "Desenvolvimento",
-      dotColor: "bg-[#38bdf8]",
+      dotColor: "bg-[#0284c7]",
       subtitle: "Mão na massa e produção",
       cards: [
         {
@@ -71,7 +68,7 @@ export default function EstudioPage() {
           client: "VibeCoder Lab",
           amount: "R$ 7.200",
           tag: "Em dia",
-          tagColor: "bg-pastel-mint text-pastel-mint-text",
+          tagColor: "bg-[#d8f3e5] text-[#14532d]",
         },
       ],
     },
@@ -85,7 +82,7 @@ export default function EstudioPage() {
     {
       id: "finalizado",
       title: "Finalizado",
-      dotColor: "bg-[#10b981]",
+      dotColor: "bg-[#16a34a]",
       subtitle: "Entregue e concluído com sucesso",
       cards: [],
     },
@@ -128,7 +125,7 @@ export default function EstudioPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             variant="primary"
-            icon={<Plus className="w-4 h-4 text-[#131316]" strokeWidth={2.4} />}
+            icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
             onClick={() => handleAddProject("iniciacao")}
           >
             Novo projeto
@@ -136,20 +133,20 @@ export default function EstudioPage() {
 
           <Button
             variant="secondary"
-            icon={<BookOpen className="w-4 h-4 text-[#a1a1aa]" strokeWidth={1.8} />}
+            icon={<BookOpen className="w-4 h-4 text-[#475569]" strokeWidth={1.8} />}
           >
             Modelos
           </Button>
 
           {/* View Switcher Capsule */}
-          <div className="flex items-center gap-1 bg-[#18191e] border border-white/[0.08] rounded-full p-1 ml-1">
+          <div className="flex items-center gap-1 bg-white border border-[#eef0f6] rounded-full p-1 ml-1 shadow-2xs">
             <button
               type="button"
               onClick={() => setViewMode("quadro")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 viewMode === "quadro"
-                  ? "bg-white text-[#131316] shadow-sm"
-                  : "text-[#a1a1aa] hover:text-white"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.8} />
@@ -159,10 +156,10 @@ export default function EstudioPage() {
             <button
               type="button"
               onClick={() => setViewMode("lista")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 viewMode === "lista"
-                  ? "bg-white text-[#131316] shadow-sm"
-                  : "text-[#a1a1aa] hover:text-white"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
               }`}
             >
               <List className="w-3.5 h-3.5" strokeWidth={1.8} />
@@ -172,10 +169,10 @@ export default function EstudioPage() {
             <button
               type="button"
               onClick={() => setViewMode("linha")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 viewMode === "linha"
-                  ? "bg-white text-[#131316] shadow-sm"
-                  : "text-[#a1a1aa] hover:text-white"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
               }`}
             >
               <CalendarDays className="w-3.5 h-3.5" strokeWidth={1.8} />
@@ -188,7 +185,7 @@ export default function EstudioPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             variant="primary"
-            icon={<Send className="w-4 h-4 text-[#131316]" strokeWidth={1.8} />}
+            icon={<Send className="w-4 h-4 text-white" strokeWidth={1.8} />}
           >
             Enviar para o cliente
           </Button>
@@ -241,13 +238,13 @@ export default function EstudioPage() {
 
       {/* Section Title */}
       <div>
-        <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#71717a]">
+        <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
           OUTUBRO
         </span>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight mt-0.5">
+        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#18181b] tracking-tight mt-0.5">
           Projetos
         </h1>
-        <p className="text-xs sm:text-[13.5px] text-[#a1a1aa] mt-1">
+        <p className="text-xs sm:text-[13.5px] text-[#64748b] mt-1 font-medium">
           {totalProjects} em andamento · 0 entregas nesta semana
         </p>
       </div>
@@ -255,20 +252,20 @@ export default function EstudioPage() {
       {/* Metric Cards Row */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* Saúde do estúdio compact */}
-        <div className="rounded-card p-5 bg-white text-[#131316] flex flex-col justify-between min-h-[160px] shadow-sm">
+        <div className="rounded-card p-5 bg-white border border-[#eef0f6] text-[#18181b] flex flex-col justify-between min-h-[160px] shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider opacity-80">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
               Saúde do estúdio
             </span>
-            <span className="text-sm font-bold">(•‿•)</span>
+            <span className="text-sm font-bold text-[#6c63ff]">(•‿•)</span>
           </div>
           <div>
-            <h4 className="text-base font-bold">Vamos começar?</h4>
-            <p className="text-[11px] text-[#71717a] mt-0.5 leading-snug">
+            <h4 className="text-base font-extrabold text-[#18181b]">Vamos começar?</h4>
+            <p className="text-[11px] text-[#64748b] mt-0.5 leading-snug">
               Cuide dos prazos e entregas.
             </p>
           </div>
-          <div className="text-[11px] font-semibold text-[#71717a] pt-2 border-t border-black/10">
+          <div className="text-[11px] font-semibold text-[#64748b] pt-2 border-t border-[#eef0f6]">
             {totalProjects} projetos no estúdio
           </div>
         </div>
@@ -302,6 +299,7 @@ export default function EstudioPage() {
           label="Lucro do mês"
           value="R$ 0"
           footerText="Nenhum fechado no mês"
+          className="border border-[#eef0f6]"
         />
       </section>
 
@@ -310,30 +308,30 @@ export default function EstudioPage() {
         {columns.map((column) => (
           <div
             key={column.id}
-            className="flex flex-col flex-1 min-w-[82vw] sm:min-w-[300px] max-w-[380px] snap-center bg-[#18191e]/60 border border-white/[0.06] rounded-[24px] p-4 select-none"
+            className="flex flex-col flex-1 min-w-[82vw] sm:min-w-[300px] max-w-[380px] snap-center bg-[#f1f3f9]/85 border border-[#eef0f6] rounded-[24px] p-4 select-none"
           >
             {/* Column Header */}
             <div className="flex items-center justify-between pb-2 px-1">
               <div className="flex items-center gap-2">
                 <span className={`w-2.5 h-2.5 rounded-full ${column.dotColor}`} />
-                <h3 className="text-[15px] font-bold text-white tracking-tight">
+                <h3 className="text-[15px] font-extrabold text-[#18181b] tracking-tight">
                   {column.title}
                 </h3>
               </div>
-              <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-[#a1a1aa]">
+              <span className="text-[12px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#eef0f6] text-[#475569] shadow-2xs">
                 {column.cards.length}
               </span>
             </div>
 
-            <p className="text-[12px] text-[#71717a] px-1 pb-3">
+            <p className="text-[12px] text-[#64748b] px-1 pb-3">
               {column.subtitle}
             </p>
 
             {/* Column Cards */}
             <div className="flex flex-col gap-2.5 flex-1 min-h-[140px]">
               {column.cards.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-white/[0.06] rounded-[18px] text-center">
-                  <p className="text-xs text-[#71717a]">
+                <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-[#cbd5e1] rounded-[18px] text-center bg-white/50">
+                  <p className="text-xs text-[#64748b]">
                     Nenhum projeto nesta etapa
                   </p>
                 </div>
@@ -341,25 +339,25 @@ export default function EstudioPage() {
                 column.cards.map((card) => (
                   <div
                     key={card.id}
-                    className="bg-[#18191e] border border-white/[0.08] hover:border-white/20 rounded-[18px] p-4 cursor-grab transition-all duration-200 group hover:shadow-md"
+                    className="bg-white border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[18px] p-4 cursor-grab transition-all duration-200 group shadow-2xs hover:shadow-md"
                   >
                     <div className="flex justify-between items-start gap-2">
-                      <h4 className="text-[14px] font-semibold text-white group-hover:text-pastel-lavender-accent transition-colors">
+                      <h4 className="text-[14px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors">
                         {card.title}
                       </h4>
-                      <span className="text-[13px] font-bold text-pastel-mint shrink-0">
+                      <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] shrink-0">
                         {card.amount}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-white/[0.04]">
-                      <p className="text-xs text-[#a1a1aa] font-medium">
+                    <div className="flex items-center justify-between mt-2.5 pt-2.5 border-t border-[#eef0f6]">
+                      <p className="text-xs text-[#64748b] font-semibold">
                         {card.client}
                       </p>
 
                       {card.tag && (
                         <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${card.tagColor}`}
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${card.tagColor}`}
                         >
                           {card.tag}
                         </span>
@@ -374,7 +372,7 @@ export default function EstudioPage() {
             <button
               type="button"
               onClick={() => handleAddProject(column.id)}
-              className="mt-3 w-full py-2.5 rounded-full border border-dashed border-white/15 text-[13px] font-medium text-[#a1a1aa] hover:text-white hover:border-white/30 hover:bg-white/[0.02] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              className="mt-3 w-full py-2.5 rounded-full border border-dashed border-[#cbd5e1] text-[13px] font-semibold text-[#64748b] hover:text-[#6c63ff] hover:border-[#6c63ff] hover:bg-white transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" strokeWidth={2} />
               <span>Adicionar projeto</span>

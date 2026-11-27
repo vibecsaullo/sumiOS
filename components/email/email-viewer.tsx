@@ -69,13 +69,13 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
   const isArchived = email.folder === "archived";
 
   return (
-    <div className="bg-[#18191e] border border-white/[0.08] rounded-[24px] sm:rounded-[28px] p-4 sm:p-8 space-y-5 sm:space-y-6 animate-fade-in shadow-xl">
+    <div className="bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[28px] p-4 sm:p-8 space-y-5 sm:space-y-6 animate-fade-in shadow-sm">
       {/* Top Navigation & Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-4 border-b border-white/[0.08]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-4 border-b border-[#eef0f6]">
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/10 text-white text-xs font-semibold transition-colors cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#18181b] text-xs font-semibold transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Voltar para lista</span>
@@ -89,7 +89,7 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
                 type="button"
                 onClick={() => onAction(email, "toggleStar")}
                 title={email.isStarred ? "Remover estrela" : "Com estrela"}
-                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <Star
                   className={`w-3.5 h-3.5 ${
@@ -112,10 +112,10 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
                     ? "Mover para Caixa de Entrada"
                     : "Arquivar e-mail"
                 }
-                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
               >
                 {isArchived || isInTrashOrSpam ? (
-                  <ArchiveRestore className="w-3.5 h-3.5 text-pastel-mint-accent" />
+                  <ArchiveRestore className="w-3.5 h-3.5 text-[#16a34a]" />
                 ) : (
                   <Archive className="w-3.5 h-3.5" />
                 )}
@@ -128,12 +128,12 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
                   onAction(email, email.isRead ? "markUnread" : "markRead")
                 }
                 title={email.isRead ? "Marcar como não lido" : "Marcar como lido"}
-                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
               >
                 {email.isRead ? (
                   <Mail className="w-3.5 h-3.5" />
                 ) : (
-                  <MailOpen className="w-3.5 h-3.5 text-pastel-mint-accent" />
+                  <MailOpen className="w-3.5 h-3.5 text-[#6c63ff]" />
                 )}
               </button>
 
@@ -143,7 +143,7 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
                   type="button"
                   onClick={() => onAction(email, "spam")}
                   title="Denunciar Spam"
-                  className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-amber-500/20 text-[#a1a1aa] hover:text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-amber-100 text-[#64748b] hover:text-amber-700 flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
                 </button>
@@ -160,7 +160,7 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
                     ? "Excluir permanentemente"
                     : "Mover para Lixeira"
                 }
-                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-red-500/20 text-[#a1a1aa] hover:text-red-400 flex items-center justify-center transition-colors mr-1 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-red-50 text-[#64748b] hover:text-red-600 flex items-center justify-center transition-colors mr-1 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -171,7 +171,7 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
             variant="primary"
             size="sm"
             onClick={() => onReply(email)}
-            icon={<Reply className="w-3.5 h-3.5 text-[#131316]" strokeWidth={2.4} />}
+            icon={<Reply className="w-3.5 h-3.5 text-white" strokeWidth={2.4} />}
           >
             Responder
           </Button>
@@ -180,9 +180,9 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
 
       {/* Spam / Trash Alert Banner */}
       {email.folder === "spam" && (
-        <div className="p-4 rounded-[20px] bg-red-500/10 border border-red-500/25 flex items-center justify-between gap-3 text-xs text-red-300">
+        <div className="p-4 rounded-[20px] bg-red-50 border border-red-200 flex items-center justify-between gap-3 text-xs text-red-800">
           <div className="flex items-center gap-3">
-            <ShieldAlert className="w-5 h-5 text-red-400 shrink-0" />
+            <ShieldAlert className="w-5 h-5 text-red-500 shrink-0" />
             <div>
               <p className="font-bold">Esta mensagem foi classificada como Spam</p>
               <p className="text-[11px] opacity-80 mt-0.5">
@@ -194,7 +194,7 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
             <button
               type="button"
               onClick={() => onAction(email, "unarchive")}
-              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-white hover:bg-red-100 text-red-800 border border-red-200 font-bold text-[11px] shrink-0 cursor-pointer"
             >
               Não é Spam
             </button>
@@ -203,16 +203,16 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
       )}
 
       {email.folder === "trash" && (
-        <div className="p-4 rounded-[20px] bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-3 text-xs text-amber-200">
+        <div className="p-4 rounded-[20px] bg-[#ffe9a8]/40 border border-[#ffe9a8] flex items-center justify-between gap-3 text-xs text-[#78350f]">
           <div className="flex items-center gap-3">
-            <Trash2 className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>Esta mensagem está na Lixeira.</span>
+            <Trash2 className="w-4 h-4 text-[#78350f] shrink-0" />
+            <span className="font-semibold">Esta mensagem está na Lixeira.</span>
           </div>
           {onAction && (
             <button
               type="button"
               onClick={() => onAction(email, "unarchive")}
-              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-white hover:bg-[#ffe9a8] text-[#78350f] font-bold text-[11px] shrink-0 cursor-pointer shadow-2xs"
             >
               Restaurar para Entrada
             </button>
@@ -222,30 +222,30 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
 
       {/* Email Subject Title */}
       <div className="flex items-start justify-between gap-3">
-        <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-snug">
+        <h2 className="text-xl sm:text-2xl font-extrabold text-[#18181b] tracking-tight leading-snug">
           {email.subject}
         </h2>
       </div>
 
       {/* Sender & Recipient Metadata */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-[22px] bg-[#131316] border border-white/[0.06]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-[22px] bg-[#f8f9fc] border border-[#eef0f6]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-pastel-lavender text-pastel-lavender-text font-bold text-sm flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-[14px] bg-[#ece8fd] text-[#4c1d95] font-bold text-sm flex items-center justify-center shrink-0">
             {email.from.slice(0, 1).toUpperCase()}
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-white">{email.from}</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/[0.06] text-[#a1a1aa]">
+              <span className="text-sm font-bold text-[#18181b]">{email.from}</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#f1effe] text-[#6c63ff]">
                 {email.provider === "google" ? "Gmail" : "Outlook"}
               </span>
             </div>
-            <p className="text-xs text-[#71717a] mt-0.5">Para: {email.to}</p>
+            <p className="text-xs text-[#64748b] mt-0.5">Para: {email.to}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-xs text-[#a1a1aa] font-medium self-end sm:self-auto">
-          <Clock className="w-3.5 h-3.5 text-[#71717a]" />
+        <div className="flex items-center gap-1.5 text-xs text-[#64748b] font-medium self-end sm:self-auto">
+          <Clock className="w-3.5 h-3.5 text-[#94a3b8]" />
           <span>{email.date}</span>
         </div>
       </div>
@@ -253,21 +253,21 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
       {/* Email Body Content */}
       <div className="pt-2 space-y-3">
         {loadingBody && (
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/10 text-xs text-[#a1a1aa]">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-pastel-mint-accent" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#f1effe] border border-[#e5e0fe] text-xs text-[#6c63ff] font-medium">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6c63ff]" />
             <span>Carregando mensagem completa e anexos...</span>
           </div>
         )}
-        <div className="text-sm sm:text-[14.5px] text-[#e4e4e7] leading-relaxed whitespace-pre-wrap font-normal selection:bg-pastel-lavender selection:text-pastel-lavender-text">
+        <div className="text-sm sm:text-[14.5px] text-[#1e293b] leading-relaxed whitespace-pre-wrap font-normal selection:bg-[#6c63ff]/20">
           {email.body || email.snippet}
         </div>
       </div>
 
       {/* Attachments Section */}
       {email.attachments && email.attachments.length > 0 && (
-        <div className="pt-4 border-t border-white/[0.08] space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#a1a1aa]">
-            <Paperclip className="w-4 h-4 text-pastel-mint-accent" />
+        <div className="pt-4 border-t border-[#eef0f6] space-y-3">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#64748b]">
+            <Paperclip className="w-4 h-4 text-[#6c63ff]" />
             <span>Anexos ({email.attachments.length})</span>
           </div>
 
@@ -277,7 +277,7 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
               return (
                 <div
                   key={att.id}
-                  className="bg-[#131316] border border-white/[0.08] hover:border-white/20 rounded-[20px] p-3.5 flex items-center justify-between gap-3 transition-colors"
+                  className="bg-[#f8f9fc] border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[20px] p-3.5 flex items-center justify-between gap-3 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -286,10 +286,10 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
                       <Icon className="w-4 h-4" strokeWidth={2} />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-white truncate">
+                      <p className="text-xs font-semibold text-[#18181b] truncate">
                         {att.filename}
                       </p>
-                      <span className="text-[10.5px] text-[#71717a]">
+                      <span className="text-[10.5px] text-[#64748b]">
                         {att.size}
                       </span>
                     </div>
@@ -298,10 +298,10 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDownload(att)}
-                    title="Baixar anexo"
-                    className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#6c63ff] hover:text-white border border-[#eef0f6] text-xs font-semibold text-[#18181b] transition-colors shrink-0 cursor-pointer shadow-2xs"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5" strokeWidth={2} />
+                    <span>Baixar</span>
                   </button>
                 </div>
               );
@@ -309,22 +309,6 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
           </div>
         </div>
       )}
-
-      {/* Quick Reply Trigger at bottom */}
-      <div className="pt-6 border-t border-white/[0.08] flex items-center justify-between">
-        <span className="text-xs text-[#71717a]">
-          Conversa sincronizada em tempo real com seu provedor.
-        </span>
-
-        <button
-          type="button"
-          onClick={() => onReply(email)}
-          className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white text-xs font-semibold transition-all cursor-pointer"
-        >
-          <Reply className="w-3.5 h-3.5" />
-          <span>Responder esta mensagem</span>
-        </button>
-      </div>
     </div>
   );
 };

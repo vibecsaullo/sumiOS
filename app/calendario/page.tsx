@@ -4,22 +4,14 @@ import React, { useState, useEffect, useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  PhoneCall,
   Video,
   Download,
   Calendar as CalendarIcon,
   Plus,
-  Clock,
   User,
   ExternalLink,
   CheckCircle2,
   Circle,
-  Package,
-  Users,
-  DollarSign,
-  Search,
-  Printer,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,7 +40,7 @@ const DEFAULT_EVENTS: CalendarEvent[] = [
     title: "Alinhamento de Escopo & Wireframes",
     clientName: "Studio Lumina",
     type: "call",
-    date: "2026-10-16", // Hoje no design do Tifolio
+    date: "2026-10-16",
     time: "14:00",
     meetingLink: "https://meet.google.com/lum-ina-xyz",
     notes: "Apresentar primeira versão da navegação e validar as telas de login.",
@@ -90,7 +82,7 @@ const DEFAULT_EVENTS: CalendarEvent[] = [
 export default function CalendarioPage() {
   const [currentMonthIndex, setCurrentMonthIndex] = useState(9); // 9 = Outubro
   const currentMonth = MONTHS[currentMonthIndex];
-  const todayDateString = "2026-10-16"; // Data de referência da sexta-feira
+  const todayDateString = "2026-10-16";
 
   const [events, setEvents] = useState<CalendarEvent[]>(DEFAULT_EVENTS);
   const [searchQuery, setSearchQuery] = useState("");
@@ -161,7 +153,6 @@ export default function CalendarioPage() {
   const futureEventsByDate = useMemo(() => {
     const future = filteredEvents.filter((evt) => evt.date > todayDateString);
 
-    // Sort chronologically
     future.sort((a, b) => {
       if (a.date !== b.date) return a.date.localeCompare(b.date);
       return a.time.localeCompare(b.time);
@@ -261,13 +252,13 @@ export default function CalendarioPage() {
       {/* 1. Header & Controles de Ação Rápida */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
         <div>
-          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#71717a] block">
+          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8] block">
             {events.length} {events.length === 1 ? "COMPROMISSO" : "COMPROMISSOS"} NO MÊS
           </span>
-          <h1 className="text-[34px] font-bold text-white tracking-tight leading-tight font-display mt-0.5">
+          <h1 className="text-[34px] font-extrabold text-[#18181b] tracking-tight leading-tight font-display mt-0.5">
             Calendário
           </h1>
-          <p className="text-xs sm:text-[14px] text-[#a1a1aa] mt-1 font-medium">
+          <p className="text-xs sm:text-[14px] text-[#64748b] mt-1 font-medium">
             Tudo que tem data, dia a dia.
           </p>
         </div>
@@ -276,7 +267,7 @@ export default function CalendarioPage() {
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
           <Button
             variant="primary"
-            icon={<Video className="w-4 h-4 text-[#131316]" strokeWidth={2} />}
+            icon={<Video className="w-4 h-4 text-white" strokeWidth={2} />}
             onClick={() => {
               setEditingEvent(null);
               setSelectedDateForNewEvent(todayDateString);
@@ -288,7 +279,7 @@ export default function CalendarioPage() {
 
           <Button
             variant="secondary"
-            icon={<Download className="w-4 h-4 text-[#a1a1aa]" strokeWidth={1.8} />}
+            icon={<Download className="w-4 h-4 text-[#475569]" strokeWidth={1.8} />}
             onClick={handleExportPDF}
           >
             Baixar o mês em PDF
@@ -297,24 +288,24 @@ export default function CalendarioPage() {
       </div>
 
       {/* Barra de Filtros & Navegador de Mês */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 py-3 border-y border-white/[0.06]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 py-3 border-y border-[#eef0f6]">
         {/* Navegador de Mês */}
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={handlePrevMonth}
-            className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f4f5f9] flex items-center justify-center text-[#18181b] transition-colors cursor-pointer shadow-2xs"
             title="Mês anterior"
           >
             <ChevronLeft className="w-4 h-4" strokeWidth={2} />
           </button>
-          <span className="text-lg font-bold text-white capitalize min-w-[90px] text-center font-display">
+          <span className="text-lg font-extrabold text-[#18181b] capitalize min-w-[90px] text-center font-display">
             {currentMonth}
           </span>
           <button
             type="button"
             onClick={handleNextMonth}
-            className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f4f5f9] flex items-center justify-center text-[#18181b] transition-colors cursor-pointer shadow-2xs"
             title="Próximo mês"
           >
             <ChevronRight className="w-4 h-4" strokeWidth={2} />
@@ -360,14 +351,14 @@ export default function CalendarioPage() {
 
       {/* 2. Mensagem Contextual Diária (Mascote) */}
       <div className="flex items-center gap-3 px-1 py-1">
-        <div className="w-8 h-8 rounded-full bg-white/10 border border-white/10 flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-sm">
+        <div className="w-8 h-8 rounded-full bg-[#f1effe] border border-[#e5e0fe] flex items-center justify-center text-[#6c63ff] font-bold text-xs shrink-0 shadow-2xs">
           (•‿•)
         </div>
         <div>
-          <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#71717a] block">
+          <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#94a3b8] block">
             {mascotMessage.tag}
           </span>
-          <p className="text-xs sm:text-[13px] text-white font-medium">
+          <p className="text-xs sm:text-[13px] text-[#18181b] font-semibold">
             {mascotMessage.text}
           </p>
         </div>
@@ -375,7 +366,7 @@ export default function CalendarioPage() {
 
       {/* 3. Bloco Temporal do Dia ("Hoje" - Signature Card Lavanda Pastel) */}
       <section>
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-8 rounded-[28px] p-6 sm:p-7 bg-[#ece8fd] text-[#4c1d95] shadow-lg transition-all hover:shadow-xl">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-8 rounded-[28px] p-6 sm:p-7 bg-[#ece8fd] text-[#1e1b4b] border border-[#ddd6fe] shadow-sm transition-all hover:shadow-md">
           {/* Bloco de Data à Esquerda */}
           <div className="flex sm:flex-col items-center justify-center sm:pr-8 sm:border-r border-[#4c1d95]/15 min-w-[95px] gap-3 sm:gap-0 shrink-0">
             <span className="text-[11px] font-bold uppercase tracking-widest opacity-70">
@@ -387,7 +378,7 @@ export default function CalendarioPage() {
             <span className="text-[12px] font-bold uppercase tracking-wider opacity-70">
               OUT
             </span>
-            <span className="sm:mt-2 px-3 py-0.5 rounded-full text-[10px] font-extrabold bg-[#4c1d95] text-white shadow-sm tracking-wider">
+            <span className="sm:mt-2 px-3 py-0.5 rounded-full text-[10px] font-extrabold bg-[#6c63ff] text-white shadow-sm tracking-wider">
               HOJE
             </span>
           </div>
@@ -396,7 +387,7 @@ export default function CalendarioPage() {
           <div className="flex-1 min-w-0 w-full">
             {todayEvents.length === 0 ? (
               <div>
-                <p className="text-[16px] sm:text-[17px] font-medium leading-relaxed">
+                <p className="text-[16px] sm:text-[17px] font-semibold leading-relaxed">
                   Nada marcado hoje. Bom dia pra adiantar o que vem.
                 </p>
                 <div className="mt-3 flex items-center gap-2">
@@ -407,7 +398,7 @@ export default function CalendarioPage() {
                       setSelectedDateForNewEvent(todayDateString);
                       setIsEventModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#4c1d95] text-white hover:bg-[#3b1279] transition-all shadow-sm active:scale-95 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#6c63ff] text-white hover:bg-[#5a52e0] transition-all shadow-sm active:scale-95 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
                     <span>Marcar call para hoje</span>
@@ -427,7 +418,7 @@ export default function CalendarioPage() {
                       setSelectedDateForNewEvent(todayDateString);
                       setIsEventModalOpen(true);
                     }}
-                    className="text-xs font-bold underline hover:opacity-80 transition-opacity"
+                    className="text-xs font-bold underline hover:opacity-80 transition-opacity cursor-pointer"
                   >
                     + Adicionar
                   </button>
@@ -436,17 +427,17 @@ export default function CalendarioPage() {
                 {todayEvents.map((evt) => (
                   <div
                     key={evt.id}
-                    className="p-3.5 rounded-[20px] bg-white/70 hover:bg-white/90 border border-[#4c1d95]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all text-[#4c1d95] shadow-sm"
+                    className="p-3.5 rounded-[20px] bg-white/85 hover:bg-white border border-[#4c1d95]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all text-[#1e1b4b] shadow-2xs"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="font-display font-extrabold text-sm px-2.5 py-1 rounded-full bg-[#4c1d95]/10 shrink-0">
+                      <span className="font-display font-extrabold text-sm px-2.5 py-1 rounded-full bg-[#ece8fd] text-[#6c63ff] shrink-0">
                         {evt.time}
                       </span>
                       <div className="min-w-0">
                         <h4 className="text-sm font-bold truncate">
                           {evt.title}
                         </h4>
-                        <p className="text-xs opacity-75 truncate">
+                        <p className="text-xs text-[#475569] truncate">
                           {evt.clientName}
                         </p>
                       </div>
@@ -458,7 +449,7 @@ export default function CalendarioPage() {
                           href={evt.meetingLink}
                           target="_blank"
                           rel="noreferrer"
-                          className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#4c1d95] text-white hover:bg-[#3b1279] transition-all flex items-center gap-1.5 shadow-sm"
+                          className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#6c63ff] text-white hover:bg-[#5a52e0] transition-all flex items-center gap-1.5 shadow-sm"
                         >
                           <Video className="w-3.5 h-3.5" />
                           <span>Abrir Meet</span>
@@ -468,7 +459,7 @@ export default function CalendarioPage() {
                       <button
                         type="button"
                         onClick={() => handleToggleComplete(evt.id)}
-                        className="w-8 h-8 rounded-full bg-[#4c1d95]/10 hover:bg-[#4c1d95]/20 flex items-center justify-center transition-colors"
+                        className="w-8 h-8 rounded-full bg-[#ece8fd] hover:bg-[#ddd6fe] flex items-center justify-center transition-colors cursor-pointer"
                         title={evt.completed ? "Desmarcar" : "Concluir"}
                       >
                         {evt.completed ? (
@@ -489,19 +480,19 @@ export default function CalendarioPage() {
       {/* 4. Visualização dos Dias Seguintes */}
       <section className="space-y-4">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-xl font-bold text-white tracking-tight">
+          <h2 className="text-xl font-extrabold text-[#18181b] tracking-tight">
             Próximos dias
           </h2>
-          <span className="text-xs text-[#71717a] font-medium">
+          <span className="text-xs text-[#64748b] font-semibold">
             Linha do tempo cronológica
           </span>
         </div>
 
         {futureEventsByDate.length === 0 ? (
-          <div className="rounded-[24px] p-8 bg-[#18191e] border border-white/10 text-center text-[#71717a]">
-            <CalendarIcon className="w-8 h-8 mx-auto mb-2 opacity-40 text-white" />
-            <p className="text-sm font-semibold text-white">Nenhum compromisso futuro agendado</p>
-            <p className="text-xs text-[#71717a] mt-0.5">
+          <div className="rounded-[24px] p-8 bg-white border border-[#eef0f6] text-center text-[#64748b] shadow-sm">
+            <CalendarIcon className="w-8 h-8 mx-auto mb-2 text-[#94a3b8]" />
+            <p className="text-sm font-bold text-[#18181b]">Nenhum compromisso futuro agendado</p>
+            <p className="text-xs text-[#64748b] mt-0.5">
               Use o botão &ldquo;+ Marcar call&rdquo; para planejar sua semana.
             </p>
           </div>
@@ -513,25 +504,25 @@ export default function CalendarioPage() {
               return (
                 <div
                   key={group.date}
-                  className="rounded-[24px] p-5 sm:p-6 bg-[#18191e] border border-white/10 shadow-lg hover:border-white/15 transition-all"
+                  className="rounded-[24px] p-5 sm:p-6 bg-white border border-[#eef0f6] shadow-sm hover:border-[#d8dce8] transition-all"
                 >
                   {/* Cabeçalho da Data */}
-                  <div className="flex items-center justify-between pb-4 border-b border-white/[0.06]">
+                  <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6]">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex flex-col items-center justify-center font-display leading-none">
-                        <span className="text-[10px] font-bold text-[#71717a] uppercase">
+                      <div className="w-10 h-10 rounded-2xl bg-[#f1effe] border border-[#e5e0fe] flex flex-col items-center justify-center font-display leading-none">
+                        <span className="text-[9.5px] font-bold text-[#6c63ff] uppercase">
                           {header.month}
                         </span>
-                        <span className="text-sm font-black text-white">
+                        <span className="text-sm font-black text-[#18181b]">
                           {header.day}
                         </span>
                       </div>
 
                       <div>
-                        <h3 className="text-sm sm:text-base font-bold text-white capitalize">
+                        <h3 className="text-sm sm:text-base font-extrabold text-[#18181b] capitalize">
                           {header.fullFormatted}
                         </h3>
-                        <p className="text-xs text-[#71717a]">
+                        <p className="text-xs text-[#64748b]">
                           {group.items.length} {group.items.length === 1 ? "compromisso agendado" : "compromissos agendados"}
                         </p>
                       </div>
@@ -544,7 +535,7 @@ export default function CalendarioPage() {
                         setSelectedDateForNewEvent(group.date);
                         setIsEventModalOpen(true);
                       }}
-                      className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-[#a1a1aa] hover:text-white transition-colors flex items-center gap-1"
+                      className="text-xs font-bold px-3.5 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#f1effe] text-[#475569] hover:text-[#6c63ff] transition-colors flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                       <span>Adicionar</span>
@@ -552,7 +543,7 @@ export default function CalendarioPage() {
                   </div>
 
                   {/* Lista de Eventos do Dia */}
-                  <div className="divide-y divide-white/[0.04] pt-2">
+                  <div className="divide-y divide-[#eef0f6] pt-2">
                     {group.items.map((item) => {
                       const isCall = item.type === "call";
                       const isDelivery = item.type === "delivery";
@@ -561,18 +552,18 @@ export default function CalendarioPage() {
                       return (
                         <div
                           key={item.id}
-                          className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group/item hover:bg-white/[0.02] px-2 rounded-[16px] transition-colors"
+                          className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group/item hover:bg-[#f8f9fc] px-2 rounded-[16px] transition-colors"
                         >
                           <div className="flex items-start gap-3 min-w-0 flex-1">
                             {/* Checkbox / Botão de Conclusão */}
                             <button
                               type="button"
                               onClick={() => handleToggleComplete(item.id)}
-                              className="mt-0.5 text-[#71717a] hover:text-white transition-colors"
+                              className="mt-0.5 text-[#94a3b8] hover:text-[#6c63ff] transition-colors cursor-pointer"
                               title={item.completed ? "Desmarcar" : "Concluir compromisso"}
                             >
                               {item.completed ? (
-                                <CheckCircle2 className="w-5 h-5 text-pastel-mint-accent" />
+                                <CheckCircle2 className="w-5 h-5 text-[#16a34a]" />
                               ) : (
                                 <Circle className="w-5 h-5" />
                               )}
@@ -580,19 +571,19 @@ export default function CalendarioPage() {
 
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-display font-bold text-xs text-white bg-white/5 px-2.5 py-0.5 rounded-full">
+                                <span className="font-display font-bold text-xs text-[#18181b] bg-[#f4f5f9] px-2.5 py-0.5 rounded-full">
                                   {item.time}
                                 </span>
 
                                 <span
                                   className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-full ${
                                     isCall
-                                      ? "bg-pastel-lavender text-pastel-lavender-text"
+                                      ? "bg-[#ece8fd] text-[#4c1d95]"
                                       : isDelivery
-                                      ? "bg-pastel-mint text-pastel-mint-text"
+                                      ? "bg-[#d8f3e5] text-[#14532d]"
                                       : isPayment
-                                      ? "bg-pastel-amber text-pastel-amber-text"
-                                      : "bg-pastel-ice text-pastel-ice-text"
+                                      ? "bg-[#ffe9a8] text-[#78350f]"
+                                      : "bg-[#cff0f8] text-[#0c4a6e]"
                                   }`}
                                 >
                                   {isCall
@@ -605,23 +596,23 @@ export default function CalendarioPage() {
                                 </span>
 
                                 <h4
-                                  className={`text-sm font-semibold truncate ${
+                                  className={`text-sm font-bold truncate ${
                                     item.completed
-                                      ? "line-through text-[#71717a]"
-                                      : "text-white"
+                                      ? "line-through text-[#94a3b8]"
+                                      : "text-[#18181b]"
                                   }`}
                                 >
                                   {item.title}
                                 </h4>
                               </div>
 
-                              <p className="text-xs text-[#a1a1aa] mt-0.5 flex items-center gap-1.5">
-                                <User className="w-3 h-3 text-[#71717a]" />
+                              <p className="text-xs text-[#64748b] mt-0.5 flex items-center gap-1.5 font-medium">
+                                <User className="w-3 h-3 text-[#94a3b8]" />
                                 <span>{item.clientName}</span>
                               </p>
 
                               {item.notes && (
-                                <p className="text-[11.5px] text-[#71717a] mt-1 line-clamp-1">
+                                <p className="text-[11.5px] text-[#64748b] mt-1 line-clamp-1">
                                   {item.notes}
                                 </p>
                               )}
@@ -635,9 +626,9 @@ export default function CalendarioPage() {
                                 href={item.meetingLink}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1.5"
+                                className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#f1effe] hover:bg-[#6c63ff] text-[#6c63ff] hover:text-white transition-colors flex items-center gap-1.5"
                               >
-                                <Video className="w-3.5 h-3.5 text-pastel-lavender-accent" />
+                                <Video className="w-3.5 h-3.5" />
                                 <span>Meet</span>
                               </a>
                             )}
@@ -648,7 +639,7 @@ export default function CalendarioPage() {
                                 setEditingEvent(item);
                                 setIsEventModalOpen(true);
                               }}
-                              className="w-7 h-7 rounded-full hover:bg-white/10 text-[#71717a] hover:text-white flex items-center justify-center transition-colors"
+                              className="w-7 h-7 rounded-full hover:bg-[#f4f5f9] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
                               title="Editar evento"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />

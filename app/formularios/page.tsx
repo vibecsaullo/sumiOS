@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Plus, ClipboardList, Send, Copy, Eye, Check } from "lucide-react";
+import { Plus, Copy, Eye, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DarkCard } from "@/components/ui/dark-card";
 import { PastelCard } from "@/components/ui/pastel-card";
@@ -35,13 +35,13 @@ export default function FormulariosPage() {
     <div className="space-y-8 animate-fade-in pb-12">
       <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
         <div>
-          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#71717a]">
+          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
             BRIEFINGS & COLETA
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight mt-0.5">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#18181b] tracking-tight mt-0.5">
             Formulários
           </h1>
-          <p className="text-xs sm:text-[13.5px] text-[#a1a1aa] mt-1">
+          <p className="text-xs sm:text-[13.5px] text-[#64748b] mt-1 font-medium">
             Briefings objetivos que o cliente responde sem reclamar.
           </p>
         </div>
@@ -49,7 +49,7 @@ export default function FormulariosPage() {
         <div className="flex items-center gap-3">
           <Button
             variant="primary"
-            icon={<Plus className="w-4 h-4 text-[#131316]" strokeWidth={2.4} />}
+            icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
           >
             Novo formulário
           </Button>
@@ -85,22 +85,28 @@ export default function FormulariosPage() {
           <DarkCard key={form.id} className="p-6 flex flex-col justify-between min-h-[160px]">
             <div>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-pastel-mint text-pastel-mint-text">
+                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d]">
                   {form.status}
                 </span>
-                <span className="text-xs text-[#71717a]">{form.updatedAt}</span>
+                <span className="text-xs text-[#94a3b8] font-medium">{form.updatedAt}</span>
               </div>
-              <h3 className="text-lg font-bold text-white mt-3">{form.title}</h3>
-              <p className="text-xs text-[#a1a1aa] mt-1">
+              <h3 className="text-lg font-extrabold text-[#18181b] mt-3">{form.title}</h3>
+              <p className="text-xs text-[#64748b] mt-1 font-medium">
                 {form.responses} respostas recebidas
               </p>
             </div>
 
-            <div className="pt-4 mt-4 border-t border-white/[0.06] flex items-center justify-between">
+            <div className="pt-4 mt-4 border-t border-[#eef0f6] flex items-center justify-between">
               <Button
                 variant="secondary"
                 size="sm"
-                icon={copiedId === form.id ? <Check className="w-3.5 h-3.5 text-pastel-mint-accent" /> : <Copy className="w-3.5 h-3.5" />}
+                icon={
+                  copiedId === form.id ? (
+                    <Check className="w-3.5 h-3.5 text-[#16a34a]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )
+                }
                 onClick={() => handleCopyLink(form.id)}
               >
                 {copiedId === form.id ? "Copiado!" : "Copiar link"}

@@ -6,15 +6,8 @@ import {
   Target,
   CheckCircle2,
   Calendar,
-  Clock,
-  AlertTriangle,
-  ArrowUpRight,
-  TrendingUp,
-  DollarSign,
   Check,
   Edit2,
-  Trash2,
-  MoreVertical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PastelCard } from "@/components/ui/pastel-card";
@@ -132,7 +125,6 @@ export default function FinanceiroPage() {
 
   // Calculations
   const metrics = useMemo(() => {
-    // Current month received
     const receivedThisMonthInvoices = invoices.filter(
       (inv) => inv.status === "received"
     );
@@ -141,22 +133,18 @@ export default function FinanceiroPage() {
       0
     );
 
-    // Total in Year 2026 (including historical prior months + this month's received)
     const priorMonthsTotal = HISTORIC_MONTHS.slice(0, 5).reduce(
       (acc, m) => acc + m.amount,
       0
     );
     const receivedInYear = priorMonthsTotal + receivedThisMonth;
 
-    // A Receber (pending)
     const pendingInvoices = invoices.filter((inv) => inv.status === "pending");
     const aReceber = pendingInvoices.reduce((acc, inv) => acc + inv.amount, 0);
 
-    // Atrasado (overdue)
     const overdueInvoices = invoices.filter((inv) => inv.status === "overdue");
     const atrasado = overdueInvoices.reduce((acc, inv) => acc + inv.amount, 0);
 
-    // Goal calculation
     let goalPercent = 0;
     let goalDifference = 0;
     if (monthlyGoal && monthlyGoal > 0) {
@@ -255,10 +243,13 @@ export default function FinanceiroPage() {
       {/* 1. Header & Actions */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
         <div>
-          <h1 className="text-[34px] font-bold tracking-tight text-white leading-tight font-display">
+          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
+            FLUXO DE CAIXA
+          </span>
+          <h1 className="text-[34px] font-extrabold tracking-tight text-[#18181b] leading-tight font-display mt-0.5">
             Financeiro
           </h1>
-          <p className="text-[#a1a1aa] text-[15px] font-medium mt-1">
+          <p className="text-[#64748b] text-[15px] font-medium mt-1">
             Quanto entrou, quanto falta e o que vence.
           </p>
         </div>
@@ -266,7 +257,7 @@ export default function FinanceiroPage() {
         <div className="flex items-center gap-3">
           <Button
             variant="primary"
-            icon={<Plus className="w-4 h-4 text-[#131316]" strokeWidth={2.4} />}
+            icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
             onClick={() => {
               setEditingInvoice(null);
               setIsInvoiceModalOpen(true);
@@ -277,17 +268,17 @@ export default function FinanceiroPage() {
         </div>
       </div>
 
-      {/* 2. Bloco de Destaque Superior & Widget de Meta (Requisito Crítico) */}
-      <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 py-4">
+      {/* 2. Bloco de Destaque Superior & Widget de Meta */}
+      <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 py-2">
         {/* Métrica Gigante */}
         <div>
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[#a1a1aa] block">
+          <span className="text-[12px] font-bold uppercase tracking-wider text-[#94a3b8] block">
             RECEBIDO EM {currentMonthName.toUpperCase()}
           </span>
-          <div className="font-display text-4xl sm:text-[52px] font-extrabold text-white leading-tight my-1">
+          <div className="font-display text-4xl sm:text-[52px] font-extrabold text-[#18181b] leading-tight my-1">
             {formatBRL(metrics.receivedThisMonth)}
           </div>
-          <p className="text-xs text-[#a1a1aa] font-medium">
+          <p className="text-xs text-[#64748b] font-semibold">
             {metrics.receivedCount === 0
               ? "Nenhuma parcela recebida neste mês ainda"
               : `${metrics.receivedCount} ${
@@ -298,20 +289,20 @@ export default function FinanceiroPage() {
           </p>
         </div>
 
-        {/* Widget de Meta Mensal Interativa */}
+        {/* Widget de Meta Mensal Interativa (Card Branco com Barra #6c63ff) */}
         <div className="w-full lg:max-w-xl">
           {monthlyGoal === null || monthlyGoal === 0 ? (
             /* Estado Sem Meta Definida */
-            <div className="bg-[#18191e] border border-white/10 rounded-full px-5 py-3.5 flex items-center justify-between gap-4 shadow-lg hover:border-white/20 transition-all">
+            <div className="bg-white border border-[#eef0f6] rounded-full px-5 py-3.5 flex items-center justify-between gap-4 shadow-sm hover:border-[#d8dce8] transition-all">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-[#a1a1aa] shrink-0">
-                  <Target className="w-4 h-4 text-white" strokeWidth={1.8} />
+                <div className="w-9 h-9 rounded-full bg-[#f1effe] flex items-center justify-center text-[#6c63ff] shrink-0">
+                  <Target className="w-4 h-4" strokeWidth={2} />
                 </div>
                 <div className="min-w-0">
-                  <h4 className="text-xs sm:text-[13px] font-semibold text-white truncate">
+                  <h4 className="text-xs sm:text-[13px] font-bold text-[#18181b] truncate">
                     Quer uma meta para {currentMonthName}?
                   </h4>
-                  <p className="text-[11.5px] text-[#71717a] truncate mt-0.5">
+                  <p className="text-[11.5px] text-[#64748b] truncate mt-0.5">
                     Opcional. Só um número para acompanhar o que entra.
                   </p>
                 </div>
@@ -328,31 +319,31 @@ export default function FinanceiroPage() {
             </div>
           ) : (
             /* Estado Com Meta Definida */
-            <div className="bg-[#18191e] border border-white/10 rounded-[28px] sm:rounded-full px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl group hover:border-white/20 transition-all">
+            <div className="bg-white border border-[#eef0f6] rounded-[28px] sm:rounded-full px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm group hover:border-[#6c63ff]/30 transition-all">
               <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <div className="w-10 h-10 rounded-full bg-pastel-mint text-pastel-mint-text flex items-center justify-center shadow-sm shrink-0">
+                <div className="w-10 h-10 rounded-full bg-[#ece8fd] text-[#6c63ff] flex items-center justify-center shadow-2xs shrink-0">
                   <Target className="w-5 h-5" strokeWidth={2} />
                 </div>
 
                 <div className="flex-1 min-w-0 pr-2">
-                  <div className="flex items-center justify-between gap-2 text-xs mb-1">
-                    <span className="font-bold text-white">
+                  <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                    <span className="font-extrabold text-[#18181b]">
                       Meta: {formatBRL(monthlyGoal)}
                     </span>
-                    <span className="font-semibold text-pastel-mint-accent">
+                    <span className="font-bold text-[#6c63ff]">
                       {metrics.goalPercent}% atingido
                     </span>
                   </div>
 
-                  {/* Barra de progresso suave */}
-                  <div className="w-full h-1.5 bg-black/30 rounded-full overflow-hidden">
+                  {/* Barra de progresso #6c63ff */}
+                  <div className="w-full h-2 bg-[#f1effe] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-pastel-mint-accent rounded-full transition-all duration-500"
+                      className="h-full bg-[#6c63ff] rounded-full transition-all duration-500"
                       style={{ width: `${metrics.goalPercent}%` }}
                     />
                   </div>
 
-                  <p className="text-[11px] text-[#a1a1aa] font-medium mt-1 truncate">
+                  <p className="text-[11px] text-[#64748b] font-semibold mt-1.5 truncate">
                     {metrics.goalDifference > 0
                       ? `Faltam ${formatBRL(metrics.goalDifference)} de ${formatBRL(monthlyGoal)}`
                       : `Meta batida com ${formatBRL(Math.abs(metrics.goalDifference))} além! 🎉`}
@@ -363,7 +354,7 @@ export default function FinanceiroPage() {
               <button
                 type="button"
                 onClick={() => setIsGoalModalOpen(true)}
-                className="self-end sm:self-center text-xs font-semibold px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-[#a1a1aa] hover:text-white transition-colors cursor-pointer shrink-0"
+                className="self-end sm:self-center text-xs font-bold px-3.5 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#f1effe] text-[#475569] hover:text-[#6c63ff] transition-colors cursor-pointer shrink-0"
               >
                 Editar meta
               </button>
@@ -374,7 +365,6 @@ export default function FinanceiroPage() {
 
       {/* 3. Os Três Signature Pastel Metric Cards */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* Cartão 1: Menta Pastel - Recebido no Ano */}
         <PastelCard
           variant="mint"
           label={`RECEBIDO EM ${currentYear}`}
@@ -382,7 +372,6 @@ export default function FinanceiroPage() {
           footerText="Total acumulado no ano"
         />
 
-        {/* Cartão 2: Azul Gelo Pastel - A Receber */}
         <PastelCard
           variant="ice"
           label="A RECEBER"
@@ -396,7 +385,6 @@ export default function FinanceiroPage() {
           }
         />
 
-        {/* Cartão 3: Salmão Pastel - Atrasado */}
         <PastelCard
           variant="coral"
           label="ATRASADO"
@@ -414,23 +402,23 @@ export default function FinanceiroPage() {
       {/* 4. Painéis de Histórico & Recebimentos */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Painel 1: Faturamento Últimos 6 Meses */}
-        <div className="lg:col-span-5 rounded-[24px] sm:rounded-[28px] p-4 sm:p-7 bg-[#18191e] border border-white/10 flex flex-col justify-between min-h-[340px] sm:min-h-[360px] shadow-lg">
+        <div className="lg:col-span-5 rounded-[24px] sm:rounded-[28px] p-5 sm:p-7 bg-white border border-[#eef0f6] flex flex-col justify-between min-h-[340px] sm:min-h-[360px] shadow-sm">
           <div>
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold text-white tracking-tight">
+                <h3 className="text-lg font-extrabold text-[#18181b] tracking-tight">
                   Faturamento
                 </h3>
-                <p className="text-xs text-[#71717a] mt-0.5">Últimos 6 meses</p>
+                <p className="text-xs text-[#64748b] mt-0.5">Últimos 6 meses</p>
               </div>
 
               <div className="text-right">
-                <span className="font-display text-2xl font-extrabold text-white">
+                <span className="font-display text-2xl font-extrabold text-[#18181b]">
                   {formatBRL(
                     updatedHistoricMonths.reduce((acc, m) => acc + m.amount, 0)
                   )}
                 </span>
-                <span className="block text-[11px] text-[#71717a] font-medium">
+                <span className="block text-[11px] text-[#64748b] font-semibold">
                   Total faturado
                 </span>
               </div>
@@ -439,24 +427,24 @@ export default function FinanceiroPage() {
             {/* Hover details pill */}
             <div className="h-6 mt-3">
               {hoveredMonth ? (
-                <div className="text-xs font-semibold text-pastel-mint inline-flex items-center gap-1.5 animate-fade-in">
+                <div className="text-xs font-bold text-[#6c63ff] inline-flex items-center gap-1.5 animate-fade-in bg-[#f1effe] px-2.5 py-0.5 rounded-full">
                   <span>{hoveredMonth.label}/2026:</span>
-                  <span className="font-bold">{formatBRL(hoveredMonth.amount)}</span>
+                  <span>{formatBRL(hoveredMonth.amount)}</span>
                 </div>
               ) : (
-                <span className="text-[11px] text-[#71717a]">
+                <span className="text-[11px] text-[#94a3b8]">
                   Passe o cursor sobre os meses para detalhes
                 </span>
               )}
             </div>
           </div>
 
-          {/* Gráfico de Colunas Minimalista */}
+          {/* Gráfico de Colunas Minimalista Claro */}
           <div className="pt-6">
-            <div className="flex items-end justify-between gap-3 h-36 border-b border-white/[0.08] pb-2">
+            <div className="flex items-end justify-between gap-3 h-36 border-b border-[#eef0f6] pb-2">
               {updatedHistoricMonths.map((m) => {
                 const heightPercent = Math.max(
-                  6,
+                  8,
                   Math.round((m.amount / maxMonthAmount) * 100)
                 );
                 const isHovered = hoveredMonth?.label === m.label;
@@ -471,20 +459,20 @@ export default function FinanceiroPage() {
                     <div
                       className={`w-full max-w-[38px] rounded-t-full transition-all duration-300 ${
                         m.isCurrent
-                          ? "bg-pastel-mint-accent shadow-glow"
+                          ? "bg-[#6c63ff] shadow-md shadow-[#6c63ff]/25"
                           : isHovered
-                          ? "bg-white/40"
-                          : "bg-white/10 group-hover:bg-white/25"
+                          ? "bg-[#6c63ff]/70"
+                          : "bg-[#ece8fd] group-hover:bg-[#6c63ff]/40"
                       }`}
                       style={{ height: `${heightPercent}%` }}
                     />
                     <span
-                      className={`text-xs font-semibold transition-colors ${
+                      className={`text-xs font-bold transition-colors ${
                         m.isCurrent
-                          ? "text-pastel-mint-accent font-bold"
+                          ? "text-[#6c63ff]"
                           : isHovered
-                          ? "text-white"
-                          : "text-[#71717a]"
+                          ? "text-[#18181b]"
+                          : "text-[#64748b]"
                       }`}
                     >
                       {m.label}
@@ -494,29 +482,35 @@ export default function FinanceiroPage() {
               })}
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-[#71717a] pt-3">
+            <div className="flex items-center justify-between text-[11px] text-[#64748b] font-medium pt-3">
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-pastel-mint-accent" />
+                <span className="w-2 h-2 rounded-full bg-[#6c63ff]" />
                 Mês atual ({currentMonthName})
               </span>
-              <span>Média: {formatBRL(
-                Math.round(
-                  updatedHistoricMonths.reduce((acc, m) => acc + m.amount, 0) / 6
-                )
-              )}/mês</span>
+              <span>
+                Média:{" "}
+                <strong className="text-[#18181b]">
+                  {formatBRL(
+                    Math.round(
+                      updatedHistoricMonths.reduce((acc, m) => acc + m.amount, 0) / 6
+                    )
+                  )}
+                </strong>
+                /mês
+              </span>
             </div>
           </div>
         </div>
 
         {/* Painel 2: Próximos Recebimentos */}
-        <div className="lg:col-span-7 rounded-[24px] sm:rounded-[28px] p-4 sm:p-7 bg-[#18191e] border border-white/10 flex flex-col justify-between min-h-[340px] sm:min-h-[360px] shadow-lg">
+        <div className="lg:col-span-7 rounded-[24px] sm:rounded-[28px] p-5 sm:p-7 bg-white border border-[#eef0f6] flex flex-col justify-between min-h-[340px] sm:min-h-[360px] shadow-sm">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#eef0f6]">
               <div>
-                <h3 className="text-lg font-bold text-white tracking-tight">
+                <h3 className="text-lg font-extrabold text-[#18181b] tracking-tight">
                   Próximos recebimentos
                 </h3>
-                <p className="text-xs text-[#71717a] mt-0.5">
+                <p className="text-xs text-[#64748b] mt-0.5">
                   Faturas agendadas e histórico de parcelas dos clientes
                 </p>
               </div>
@@ -535,16 +529,16 @@ export default function FinanceiroPage() {
             </div>
 
             {/* Invoices List */}
-            <div className="divide-y divide-white/[0.04] max-h-[320px] overflow-y-auto no-scrollbar">
+            <div className="divide-y divide-[#eef0f6] max-h-[320px] overflow-y-auto no-scrollbar">
               {invoices.length === 0 ? (
                 <div className="py-12 text-center">
-                  <div className="inline-flex p-3 rounded-full bg-pastel-mint text-pastel-mint-text mb-2">
-                    <CheckCircle2 className="w-5 h-5 text-pastel-mint-accent" />
+                  <div className="inline-flex p-3 rounded-full bg-[#d8f3e5] text-[#14532d] mb-2">
+                    <CheckCircle2 className="w-5 h-5 text-[#16a34a]" />
                   </div>
-                  <p className="text-sm font-semibold text-white">
+                  <p className="text-sm font-bold text-[#18181b]">
                     Tudo recebido por aqui.
                   </p>
-                  <p className="text-xs text-[#71717a] mt-0.5">
+                  <p className="text-xs text-[#64748b] mt-0.5">
                     Nenhuma parcela pendente ou atrasada no momento.
                   </p>
                 </div>
@@ -556,19 +550,19 @@ export default function FinanceiroPage() {
                   return (
                     <div
                       key={inv.id}
-                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-white/[0.02] px-2 rounded-[16px] transition-colors"
+                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-[#f8f9fc] px-2 rounded-[16px] transition-colors"
                     >
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         {/* Status Icon */}
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(inv.id)}
-                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-transform active:scale-90 ${
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-transform active:scale-90 cursor-pointer ${
                             isReceived
-                              ? "bg-pastel-mint text-pastel-mint-text"
+                              ? "bg-[#d8f3e5] text-[#14532d]"
                               : isOverdue
-                              ? "bg-pastel-coral/20 text-pastel-coral-accent border border-pastel-coral/30"
-                              : "bg-white/5 border border-white/10 text-[#71717a] hover:text-white"
+                              ? "bg-[#ffdcd5] text-[#7f1d1d]"
+                              : "bg-[#f4f5f9] border border-[#e2e8f0] text-[#64748b] hover:text-[#18181b]"
                           }`}
                           title={
                             isReceived
@@ -584,31 +578,31 @@ export default function FinanceiroPage() {
 
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-sm text-white truncate">
+                            <span className="font-bold text-sm text-[#18181b] truncate">
                               {inv.clientName}
                             </span>
 
                             {/* Badge */}
                             {isReceived ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pastel-mint text-pastel-mint-text">
+                              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d]">
                                 Recebido
                               </span>
                             ) : isOverdue ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pastel-coral text-pastel-coral-text">
+                              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#ffdcd5] text-[#7f1d1d]">
                                 Vencido
                               </span>
                             ) : (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pastel-ice text-pastel-ice-text">
+                              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#cff0f8] text-[#0c4a6e]">
                                 Pendente
                               </span>
                             )}
                           </div>
 
-                          <p className="text-xs text-[#a1a1aa] truncate mt-0.5">
+                          <p className="text-xs text-[#64748b] truncate mt-0.5">
                             {inv.description}
                           </p>
 
-                          <div className="flex items-center gap-2 text-[11px] text-[#71717a] mt-1">
+                          <div className="flex items-center gap-2 text-[11px] text-[#94a3b8] font-medium mt-1">
                             <Calendar className="w-3 h-3" />
                             <span>Vencimento: {inv.dueDate}</span>
                           </div>
@@ -617,7 +611,7 @@ export default function FinanceiroPage() {
 
                       {/* Right Amount & Quick Action */}
                       <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 self-end sm:self-center">
-                        <span className="font-display font-bold text-sm sm:text-base text-white">
+                        <span className="font-display font-extrabold text-sm sm:text-base text-[#18181b]">
                           {formatBRL(inv.amount)}
                         </span>
 
@@ -626,7 +620,7 @@ export default function FinanceiroPage() {
                             <Button
                               variant="mint"
                               size="sm"
-                              className="text-xs py-1.5 px-3"
+                              className="text-xs py-1.5 px-3 font-bold"
                               onClick={() => handleToggleStatus(inv.id)}
                             >
                               Marcar recebido
@@ -635,7 +629,7 @@ export default function FinanceiroPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="text-xs py-1.5 px-3 text-[#71717a]"
+                              className="text-xs py-1.5 px-3"
                               onClick={() => handleToggleStatus(inv.id)}
                             >
                               Desfazer
@@ -648,7 +642,7 @@ export default function FinanceiroPage() {
                               setEditingInvoice(inv);
                               setIsInvoiceModalOpen(true);
                             }}
-                            className="w-7 h-7 rounded-full hover:bg-white/10 text-[#71717a] hover:text-white flex items-center justify-center transition-colors"
+                            className="w-7 h-7 rounded-full hover:bg-[#f4f5f9] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
                             title="Editar fatura"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -662,9 +656,9 @@ export default function FinanceiroPage() {
             </div>
           </div>
 
-          <div className="pt-3 border-t border-white/[0.06] text-xs text-[#71717a] flex items-center justify-between">
+          <div className="pt-3 border-t border-[#eef0f6] text-xs text-[#64748b] flex items-center justify-between">
             <span>Dica: Faturas recebidas atualizam sua meta em tempo real.</span>
-            <span className="font-semibold text-white">
+            <span className="font-bold text-[#18181b]">
               {invoices.length} faturas registradas
             </span>
           </div>

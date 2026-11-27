@@ -5,18 +5,9 @@ import {
   Plus,
   Send,
   Flame,
-  Search,
-  Filter,
   MoreVertical,
   Edit2,
   Trash2,
-  ArrowLeft,
-  ArrowRight,
-  Clock,
-  Tag,
-  DollarSign,
-  TrendingUp,
-  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,7 +22,7 @@ const DEFAULT_COLUMNS: Column[] = [
     id: "chegou",
     title: "Chegou",
     subtitle: "Alguém te procurou",
-    dotColor: "#7c5cfc",
+    dotColor: "#6c63ff",
     order: 0,
   },
   {
@@ -45,14 +36,14 @@ const DEFAULT_COLUMNS: Column[] = [
     id: "proposta",
     title: "Proposta enviada",
     subtitle: "A bola está com ela",
-    dotColor: "#ffd236",
+    dotColor: "#f59e0b",
     order: 2,
   },
   {
     id: "reuniao",
     title: "Reunião",
     subtitle: "Marcada ou acontecida",
-    dotColor: "#f97316",
+    dotColor: "#ff6b3d",
     order: 3,
   },
   {
@@ -175,13 +166,14 @@ export default function LeadsPage() {
     return [...columns].sort((a, b) => a.order - b.order);
   }, [columns]);
 
-  // Determine closed/won column (typically the last one or named 'fechou')
+  // Determine closed/won column
   const closedColumn = useMemo(() => {
     return (
-      sortedColumns.find((c) =>
-        c.title.toLowerCase().includes("fechou") ||
-        c.title.toLowerCase().includes("conclu") ||
-        c.title.toLowerCase().includes("ganho")
+      sortedColumns.find(
+        (c) =>
+          c.title.toLowerCase().includes("fechou") ||
+          c.title.toLowerCase().includes("conclu") ||
+          c.title.toLowerCase().includes("ganho")
       ) || sortedColumns[sortedColumns.length - 1]
     );
   }, [sortedColumns]);
@@ -253,7 +245,6 @@ export default function LeadsPage() {
   // Lead CRUD handlers
   const handleSaveLead = (leadData: Omit<Lead, "id" | "updatedAt"> & { id?: string }) => {
     if (leadData.id) {
-      // Update
       setLeads((prev) =>
         prev.map((l) =>
           l.id === leadData.id
@@ -266,7 +257,6 @@ export default function LeadsPage() {
         )
       );
     } else {
-      // Create
       const newLead: Lead = {
         id: `lead-${Date.now()}`,
         title: leadData.title,
@@ -365,10 +355,13 @@ export default function LeadsPage() {
       {/* 1. Header & Quick Actions */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
         <div>
-          <h1 className="text-[34px] font-extrabold tracking-[-0.035em] text-white leading-tight font-display">
+          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
+            PIPELINE COMERCIAL
+          </span>
+          <h1 className="text-[34px] font-extrabold tracking-[-0.035em] text-[#18181b] leading-tight font-display mt-0.5">
             Leads
           </h1>
-          <p className="text-[#a1a1aa] text-[15px] font-medium mt-1">
+          <p className="text-[#64748b] text-[15px] font-medium mt-1">
             Quem te procurou, e no que deu
           </p>
         </div>
@@ -376,7 +369,7 @@ export default function LeadsPage() {
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
           <Button
             variant="primary"
-            icon={<Plus className="w-4 h-4 text-[#131316]" strokeWidth={2.4} />}
+            icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
             onClick={() => {
               setEditingLead(null);
               setTargetColumnId(sortedColumns[0]?.id || "chegou");
@@ -388,7 +381,7 @@ export default function LeadsPage() {
 
           <Button
             variant="secondary"
-            icon={<Send className="w-4 h-4 text-[#a1a1aa]" strokeWidth={1.8} />}
+            icon={<Send className="w-4 h-4 text-[#475569]" strokeWidth={1.8} />}
             onClick={() => setIsSendModalOpen(true)}
           >
             Enviar para o cliente
@@ -396,73 +389,73 @@ export default function LeadsPage() {
         </div>
       </div>
 
-      {/* 2. Barra de 4 Métricas Horizontais (Alta Tipografia, Minimalista e Sem Fundo Pesado) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 py-2 border-y border-white/[0.06]">
+      {/* 2. Barra de 4 Métricas Horizontais (Cards Brancos e Pastéis no Modo Claro) */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* EM JOGO */}
-        <div className="flex flex-col justify-between py-2">
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[#71717a]">
+        <div className="bg-white border border-[#eef0f6] rounded-[24px] p-5 shadow-sm flex flex-col justify-between">
+          <span className="text-[11.5px] font-bold uppercase tracking-wider text-[#94a3b8]">
             EM JOGO
           </span>
-          <div className="font-display text-[32px] sm:text-[36px] font-extrabold text-white tracking-[-0.035em] leading-tight my-1">
+          <div className="font-display text-[32px] sm:text-[34px] font-extrabold text-[#18181b] tracking-[-0.035em] leading-tight my-1.5">
             {formatBRL(metrics.emJogoSum)}
           </div>
-          <span className="text-[13px] text-[#a1a1aa] font-medium">
+          <span className="text-xs text-[#64748b] font-semibold">
             {metrics.openCount} em conversa
           </span>
         </div>
 
         {/* FECHOU ESTE MÊS */}
-        <div className="flex flex-col justify-between py-2 sm:border-l sm:border-white/[0.06] sm:pl-6">
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[#71717a]">
+        <div className="bg-[#d8f3e5] border border-[#bbf0d4] rounded-[24px] p-5 shadow-sm flex flex-col justify-between text-[#14532d]">
+          <span className="text-[11.5px] font-bold uppercase tracking-wider opacity-80">
             FECHOU ESTE MÊS
           </span>
-          <div className="font-display text-[32px] sm:text-[36px] font-extrabold text-white tracking-[-0.035em] leading-tight my-1">
+          <div className="font-display text-[32px] sm:text-[34px] font-extrabold tracking-[-0.035em] leading-tight my-1.5">
             {formatBRL(metrics.fechouSum)}
           </div>
-          <span className="text-[13px] text-[#a1a1aa] font-medium">
+          <span className="text-xs font-semibold opacity-85">
             {metrics.closedCount} {metrics.closedCount === 1 ? "cliente" : "clientes"}
           </span>
         </div>
 
         {/* TAXA DE FECHAMENTO */}
-        <div className="flex flex-col justify-between py-2 lg:border-l lg:border-white/[0.06] lg:pl-6">
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[#71717a]">
+        <div className="bg-[#ece8fd] border border-[#ddd6fe] rounded-[24px] p-5 shadow-sm flex flex-col justify-between text-[#1e1b4b]">
+          <span className="text-[11.5px] font-bold uppercase tracking-wider opacity-80">
             TAXA DE FECHAMENTO
           </span>
-          <div className="font-display text-[32px] sm:text-[36px] font-extrabold text-white tracking-[-0.035em] leading-tight my-1">
+          <div className="font-display text-[32px] sm:text-[34px] font-extrabold tracking-[-0.035em] leading-tight my-1.5">
             {metrics.taxaFechamento}
           </div>
-          <span className="text-[13px] text-[#a1a1aa] font-medium truncate">
+          <span className="text-xs font-semibold opacity-80 truncate">
             {metrics.taxaFechamento === "—"
-              ? "poucas decisões ainda pra calcular"
+              ? "poucas decisões ainda"
               : "conversão média"}
           </span>
         </div>
 
         {/* TEMPERATURA */}
-        <div className="flex flex-col justify-between py-2 lg:border-l lg:border-white/[0.06] lg:pl-6">
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[#71717a] flex items-center gap-1.5">
-            <Flame className="w-3.5 h-3.5 text-pastel-coral-accent" />
+        <div className="bg-white border border-[#eef0f6] rounded-[24px] p-5 shadow-sm flex flex-col justify-between">
+          <span className="text-[11.5px] font-bold uppercase tracking-wider text-[#94a3b8] flex items-center gap-1.5">
+            <Flame className="w-3.5 h-3.5 text-[#ff6b3d]" />
             TEMPERATURA
           </span>
-          <div className="my-1.5 flex items-center">
+          <div className="my-2 flex items-center">
             {metrics.tempVariant === "mint" ? (
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-pastel-mint text-pastel-mint-text inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-pastel-mint-accent animate-pulse" />
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#d8f3e5] text-[#14532d] inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#16a34a] animate-pulse" />
                 {metrics.tempText}
               </span>
             ) : metrics.tempVariant === "ice" ? (
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-pastel-ice text-pastel-ice-text inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-pastel-ice-accent" />
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#cff0f8] text-[#0c4a6e] inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#0284c7]" />
                 {metrics.tempText}
               </span>
             ) : (
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-white/[0.08] text-[#a1a1aa]">
+              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#f4f5f9] text-[#64748b]">
                 {metrics.tempText}
               </span>
             )}
           </div>
-          <span className="text-[13px] text-[#a1a1aa] font-medium">
+          <span className="text-xs text-[#64748b] font-semibold">
             {metrics.openCount} {metrics.openCount === 1 ? "conversa aberta" : "conversas abertas"}
           </span>
         </div>
@@ -523,24 +516,24 @@ export default function LeadsPage() {
               onDrop={(e) => handleDrop(e, column.id)}
               className={`flex flex-col flex-1 min-w-[82vw] sm:min-w-[300px] max-w-[340px] snap-center rounded-[24px] p-4 transition-all duration-200 select-none ${
                 isDragOver
-                  ? "bg-[#18191e] border-2 border-pastel-lavender-accent shadow-xl scale-[1.01]"
-                  : "bg-[#18191e]/60 border border-white/[0.06] hover:border-white/15"
+                  ? "bg-[#f1effe] border-2 border-[#6c63ff] shadow-lg scale-[1.01]"
+                  : "bg-[#f1f3f9]/85 border border-[#eef0f6] hover:border-[#d8dce8]"
               }`}
             >
               {/* Cabeçalho da Etapa com Dot Semântico e Menu de Opções */}
               <div className="flex items-center justify-between pb-1 px-1 relative">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
+                    className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs"
                     style={{ backgroundColor: column.dotColor }}
                   />
-                  <h3 className="text-[15px] font-bold text-white tracking-tight truncate">
+                  <h3 className="text-[15px] font-extrabold text-[#18181b] tracking-tight truncate">
                     {column.title}
                   </h3>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-[#a1a1aa]">
+                  <span className="text-[12px] font-bold px-2.5 py-0.5 rounded-full bg-white text-[#475569] border border-[#eef0f6] shadow-2xs">
                     {colLeads.length}
                   </span>
 
@@ -554,7 +547,7 @@ export default function LeadsPage() {
                           openColumnMenuId === column.id ? null : column.id
                         );
                       }}
-                      className="w-7 h-7 rounded-full hover:bg-white/10 text-[#71717a] hover:text-white flex items-center justify-center transition-colors"
+                      className="w-7 h-7 rounded-full hover:bg-black/5 text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
                       title="Configurar etapa"
                     >
                       <MoreVertical className="w-4 h-4" />
@@ -562,7 +555,7 @@ export default function LeadsPage() {
 
                     {openColumnMenuId === column.id && (
                       <div
-                        className="absolute right-0 mt-2 w-48 bg-[#18191e] border border-white/[0.12] rounded-[20px] p-1.5 shadow-2xl z-40 animate-scale-in"
+                        className="absolute right-0 mt-2 w-48 bg-white border border-[#eef0f6] rounded-[20px] p-1.5 shadow-2xl z-40 animate-scale-in"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
@@ -572,9 +565,9 @@ export default function LeadsPage() {
                             setIsColumnModalOpen(true);
                             setOpenColumnMenuId(null);
                           }}
-                          className="w-full text-left px-3 py-2 rounded-full text-xs text-[#a1a1aa] hover:text-white hover:bg-white/[0.06] flex items-center gap-2 transition-colors font-medium"
+                          className="w-full text-left px-3 py-2 rounded-full text-xs text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] flex items-center gap-2 transition-colors font-semibold cursor-pointer"
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
+                          <Edit2 className="w-3.5 h-3.5 text-[#6c63ff]" />
                           <span>Editar etapa</span>
                         </button>
 
@@ -586,7 +579,7 @@ export default function LeadsPage() {
                               handleMoveColumn(column.id, "left");
                               setOpenColumnMenuId(null);
                             }}
-                            className="flex-1 py-1 rounded-full text-[11px] bg-white/5 hover:bg-white/10 text-[#a1a1aa] hover:text-white disabled:opacity-30 disabled:pointer-events-none text-center"
+                            className="flex-1 py-1 rounded-full text-[11px] bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#475569] hover:text-[#18181b] disabled:opacity-30 disabled:pointer-events-none text-center font-medium cursor-pointer"
                           >
                             ← Esquerda
                           </button>
@@ -597,7 +590,7 @@ export default function LeadsPage() {
                               handleMoveColumn(column.id, "right");
                               setOpenColumnMenuId(null);
                             }}
-                            className="flex-1 py-1 rounded-full text-[11px] bg-white/5 hover:bg-white/10 text-[#a1a1aa] hover:text-white disabled:opacity-30 disabled:pointer-events-none text-center"
+                            className="flex-1 py-1 rounded-full text-[11px] bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#475569] hover:text-[#18181b] disabled:opacity-30 disabled:pointer-events-none text-center font-medium cursor-pointer"
                           >
                             Direita →
                           </button>
@@ -611,7 +604,7 @@ export default function LeadsPage() {
                               setIsColumnModalOpen(true);
                               setOpenColumnMenuId(null);
                             }}
-                            className="w-full text-left px-3 py-2 rounded-full text-xs text-pastel-coral-accent hover:bg-pastel-coral/10 flex items-center gap-2 transition-colors font-medium mt-1"
+                            className="w-full text-left px-3 py-2 rounded-full text-xs text-red-600 hover:bg-red-50 flex items-center gap-2 transition-colors font-semibold mt-1 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>Excluir etapa</span>
@@ -624,10 +617,10 @@ export default function LeadsPage() {
               </div>
 
               {/* Subtítulo Semântico Explicativo */}
-              <div className="flex items-center justify-between px-1 pb-3 text-[12px] text-[#71717a]">
+              <div className="flex items-center justify-between px-1 pb-3 text-[12px] text-[#64748b]">
                 <p className="truncate">{column.subtitle}</p>
                 {colTotalValue > 0 && (
-                  <span className="font-semibold text-[11px] text-[#a1a1aa] shrink-0 ml-1">
+                  <span className="font-bold text-[11px] text-[#475569] shrink-0 ml-1">
                     {formatBRL(colTotalValue)}
                   </span>
                 )}
@@ -636,7 +629,7 @@ export default function LeadsPage() {
               {/* Lista de Cards da Coluna com Drag & Drop */}
               <div className="flex flex-col gap-2.5 flex-1 min-h-[160px]">
                 {colLeads.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-white/[0.06] rounded-[18px] text-center text-[#71717a] hover:border-white/10 transition-colors">
+                  <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-[#cbd5e1] rounded-[18px] text-center text-[#64748b] bg-white/50">
                     <p className="text-xs">Nenhuma oportunidade aqui</p>
                     <button
                       type="button"
@@ -645,7 +638,7 @@ export default function LeadsPage() {
                         setTargetColumnId(column.id);
                         setIsLeadModalOpen(true);
                       }}
-                      className="text-[11px] font-semibold text-pastel-lavender-accent hover:underline mt-1"
+                      className="text-[11px] font-bold text-[#6c63ff] hover:underline mt-1 cursor-pointer"
                     >
                       + Criar primeiro
                     </button>
@@ -661,39 +654,39 @@ export default function LeadsPage() {
                         setTargetColumnId(column.id);
                         setIsLeadModalOpen(true);
                       }}
-                      className={`bg-[#18191e] border border-white/[0.08] hover:border-white/20 rounded-[18px] p-4 cursor-grab active:cursor-grabbing transition-all duration-200 group hover:shadow-lg relative ${
+                      className={`bg-white border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[18px] p-4 cursor-grab active:cursor-grabbing transition-all duration-200 group shadow-2xs hover:shadow-md relative ${
                         draggingLeadId === lead.id ? "opacity-40 scale-95" : ""
                       }`}
                     >
                       {/* Topo do Card: Título e Valor */}
                       <div className="flex justify-between items-start gap-2">
-                        <h4 className="text-[14.5px] font-semibold text-white group-hover:text-pastel-lavender-accent transition-colors leading-snug">
+                        <h4 className="text-[14.5px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors leading-snug">
                           {lead.title}
                         </h4>
-                        <span className="text-[13px] font-bold text-[#d8f3e5] shrink-0">
+                        <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] shrink-0">
                           {formatBRL(lead.value)}
                         </span>
                       </div>
 
                       {/* Nome do Cliente */}
-                      <p className="text-[13px] text-[#a1a1aa] mt-1 font-medium">
+                      <p className="text-[13px] text-[#475569] mt-1 font-semibold">
                         {lead.clientName}
                       </p>
 
                       {/* Notas de apoio rápidas se houver */}
                       {lead.notes && (
-                        <p className="text-[11.5px] text-[#71717a] mt-2 line-clamp-2 leading-relaxed">
+                        <p className="text-[11.5px] text-[#64748b] mt-2 line-clamp-2 leading-relaxed">
                           {lead.notes}
                         </p>
                       )}
 
                       {/* Base: Origem do Lead e Tag de Atualização */}
-                      <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-white/[0.04] text-[11px]">
-                        <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-[#a1a1aa] font-medium border border-white/[0.04]">
+                      <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[#eef0f6] text-[11px]">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#f1effe] text-[#6c63ff] font-bold">
                           {lead.source}
                         </span>
 
-                        <span className="text-[#71717a] text-[10.5px]">
+                        <span className="text-[#94a3b8] text-[10.5px] font-medium">
                           {lead.updatedAt}
                         </span>
                       </div>
@@ -702,7 +695,7 @@ export default function LeadsPage() {
                 )}
               </div>
 
-              {/* Botão Adicionar na Base (Sempre em Pílula Pontilhada) */}
+              {/* Botão Adicionar na Base (Pílula Pontilhada) */}
               <button
                 type="button"
                 onClick={() => {
@@ -710,7 +703,7 @@ export default function LeadsPage() {
                   setTargetColumnId(column.id);
                   setIsLeadModalOpen(true);
                 }}
-                className="mt-3 w-full py-2.5 rounded-full border border-dashed border-white/15 text-[13px] font-medium text-[#a1a1aa] hover:text-white hover:border-white/30 hover:bg-white/[0.02] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="mt-3 w-full py-2.5 rounded-full border border-dashed border-[#cbd5e1] text-[13px] font-semibold text-[#64748b] hover:text-[#6c63ff] hover:border-[#6c63ff] hover:bg-white transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                 <span>Adicionar lead</span>
@@ -720,19 +713,19 @@ export default function LeadsPage() {
         })}
 
         {/* Botão Flutuante para Adicionar Nova Coluna no Pipeline */}
-        <div className="min-w-[200px] flex items-center justify-center p-6 border border-dashed border-white/10 hover:border-white/20 rounded-[24px] bg-[#18191e]/30 transition-all self-stretch">
+        <div className="min-w-[200px] flex items-center justify-center p-6 border border-dashed border-[#cbd5e1] hover:border-[#6c63ff] rounded-[24px] bg-white/50 hover:bg-white transition-all self-stretch">
           <button
             type="button"
             onClick={() => {
               setEditingColumn(null);
               setIsColumnModalOpen(true);
             }}
-            className="flex flex-col items-center gap-2 text-[#a1a1aa] hover:text-white transition-colors"
+            className="flex flex-col items-center gap-2 text-[#64748b] hover:text-[#6c63ff] transition-colors cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center">
-              <Plus className="w-5 h-5 text-white" strokeWidth={2} />
+            <div className="w-10 h-10 rounded-full bg-[#f1effe] text-[#6c63ff] flex items-center justify-center shadow-2xs">
+              <Plus className="w-5 h-5" strokeWidth={2} />
             </div>
-            <span className="text-xs font-semibold">Nova etapa do funil</span>
+            <span className="text-xs font-bold">Nova etapa do funil</span>
           </button>
         </div>
       </section>

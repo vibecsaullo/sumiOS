@@ -52,22 +52,22 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
       <div
-        className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity"
+        className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
         onClick={onClose}
       />
 
-      <div className="relative w-[calc(100vw-24px)] max-w-lg max-h-[90dvh] overflow-y-auto no-scrollbar bg-[#18191e] border border-white/[0.12] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in">
+      <div className="relative w-[calc(100vw-24px)] max-w-lg max-h-[90dvh] overflow-y-auto no-scrollbar bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in text-[#18181b]">
         {/* Header */}
-        <div className="flex items-center justify-between pb-5 border-b border-white/[0.08]">
+        <div className="flex items-center justify-between pb-5 border-b border-[#eef0f6]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white">
-              <Send className="w-5 h-5 text-white" strokeWidth={1.8} />
+            <div className="w-10 h-10 rounded-full bg-[#f1effe] text-[#6c63ff] flex items-center justify-center">
+              <Send className="w-5 h-5" strokeWidth={1.8} />
             </div>
             <div>
-              <h3 className="text-xl font-bold text-white tracking-tight">
+              <h3 className="text-xl font-bold text-[#18181b] tracking-tight">
                 Enviar para o cliente
               </h3>
-              <p className="text-xs text-[#a1a1aa] mt-0.5">
+              <p className="text-xs text-[#64748b] mt-0.5">
                 Compartilhe proposta, briefing ou link de pagamento sem atrito.
               </p>
             </div>
@@ -75,7 +75,7 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" strokeWidth={2} />
           </button>
@@ -89,17 +89,17 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
             return (
               <div
                 key={item.id}
-                className="p-4 rounded-[22px] bg-[#131316] border border-white/[0.06] flex items-center justify-between gap-3 group hover:border-white/20 transition-all"
+                className="p-4 rounded-[22px] bg-[#f8f9fc] border border-[#eef0f6] flex items-center justify-between gap-3 group hover:border-[#6c63ff]/40 transition-all"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white shrink-0">
-                    <Icon className="w-4 h-4 text-white" strokeWidth={1.8} />
+                  <div className="w-10 h-10 rounded-full bg-white border border-[#eef0f6] flex items-center justify-center text-[#6c63ff] shrink-0 shadow-2xs">
+                    <Icon className="w-4 h-4" strokeWidth={1.8} />
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-[13.5px] font-semibold text-white truncate">
+                    <h4 className="text-[13.5px] font-bold text-[#18181b] truncate">
                       {item.title}
                     </h4>
-                    <p className="text-[11.5px] text-[#71717a] truncate mt-0.5">
+                    <p className="text-[11.5px] text-[#64748b] truncate mt-0.5">
                       {item.desc}
                     </p>
                   </div>
@@ -112,7 +112,7 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
                   className="shrink-0 text-xs px-3 py-1.5"
                   icon={
                     isCopied ? (
-                      <Check className="w-3.5 h-3.5 text-pastel-mint-accent" />
+                      <Check className="w-3.5 h-3.5 text-[#16a34a]" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )
@@ -129,11 +129,9 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
         <div className="pt-2">
           <Button
             variant="mint"
-            className="w-full justify-center text-xs py-3"
-            icon={<MessageSquare className="w-4 h-4 text-pastel-mint-text" />}
-            onClick={() =>
-              copyToClipboard(whatsappMessage, "whatsapp")
-            }
+            className="w-full justify-center text-xs py-3 font-bold"
+            icon={<MessageSquare className="w-4 h-4 text-[#14532d]" />}
+            onClick={() => copyToClipboard(whatsappMessage, "whatsapp")}
           >
             {copiedItem === "whatsapp"
               ? "Mensagem copiada para o WhatsApp!"
@@ -142,7 +140,7 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="pt-4 mt-4 border-t border-white/[0.08] flex items-center justify-end">
+        <div className="pt-4 mt-4 border-t border-[#eef0f6] flex items-center justify-end">
           <Button variant="ghost" size="sm" onClick={onClose}>
             Fechar
           </Button>

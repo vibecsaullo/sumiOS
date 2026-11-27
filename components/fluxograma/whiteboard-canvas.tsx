@@ -576,7 +576,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       onMouseUp={handleMouseUp}
       onWheel={handleWheel}
       onClick={handleCanvasClick}
-      className={`w-full h-[calc(100vh-160px)] rounded-[32px] overflow-hidden border border-white/10 shadow-2xl relative select-none bg-[#0e0e11] ${
+      className={`w-full h-[calc(100vh-160px)] rounded-[32px] overflow-hidden border border-[#eef0f6] shadow-lg relative select-none bg-[#1e1f26] ${
         activeTool === "pan" || isSpacePressed
           ? isPanning
             ? "cursor-grabbing"

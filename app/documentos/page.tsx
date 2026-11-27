@@ -16,15 +16,12 @@ import {
   Printer,
   Edit3,
   Check,
-  CheckCircle2,
   Clock,
   AlertTriangle,
   ChevronDown,
   ChevronRight,
   FolderOpen,
   ClipboardList,
-  Sparkles,
-  ExternalLink,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,9 +34,6 @@ import {
 import { DocumentModal } from "@/components/documentos/document-modal";
 import { SOPModal } from "@/components/documentos/sop-modal";
 
-// ----------------------------------------------------
-// DEFAULT MOCK DATA
-// ----------------------------------------------------
 const INITIAL_CATEGORIES: SOPCategory[] = [
   { id: "vendas", code: "01", title: "01. Vendas & Propostas" },
   { id: "onboarding", code: "02", title: "02. Onboarding de Cliente" },
@@ -204,15 +198,12 @@ const INITIAL_SOPS: SOPItem[] = [
 ];
 
 export default function DocumentosPage() {
-  // Top level tab: files vs sops
   const [activeTab, setActiveTab] = useState<"files" | "sops">("files");
 
-  // Storage states
   const [documents, setDocuments] = useState<StoredDocument[]>(INITIAL_DOCUMENTS);
   const [sops, setSops] = useState<SOPItem[]>(INITIAL_SOPS);
   const [categories] = useState<SOPCategory[]>(INITIAL_CATEGORIES);
 
-  // Eixo 1: File repository state
   const [fileFilter, setFileFilter] = useState<DocumentCategory>("all");
   const [fileSearch, setFileSearch] = useState("");
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
@@ -220,14 +211,12 @@ export default function DocumentosPage() {
   const [previewDoc, setPreviewDoc] = useState<StoredDocument | null>(null);
   const dropzoneInputRef = useRef<HTMLInputElement>(null);
 
-  // Eixo 2: SOP state
   const [selectedSopId, setSelectedSopId] = useState<string>("sop-1");
   const [sopSearch, setSopSearch] = useState("");
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [isSopModalOpen, setIsSopModalOpen] = useState(false);
   const [sopToEdit, setSopToEdit] = useState<SOPItem | null>(null);
 
-  // Load from localStorage on mount
   useEffect(() => {
     try {
       const savedDocs = localStorage.getItem("@sumios:documents");
@@ -238,34 +227,24 @@ export default function DocumentosPage() {
       if (savedSops) {
         setSops(JSON.parse(savedSops));
       }
-    } catch {
-      // Ignore parsing errors
-    }
+    } catch {}
   }, []);
 
-  // Sync Documents to localStorage
   const saveDocuments = (newDocs: StoredDocument[]) => {
     setDocuments(newDocs);
     try {
       localStorage.setItem("@sumios:documents", JSON.stringify(newDocs));
-    } catch {
-      // Storage error
-    }
+    } catch {}
   };
 
-  // Sync SOPs to localStorage
   const saveSops = (newSops: SOPItem[]) => {
     setSops(newSops);
     try {
       localStorage.setItem("@sumios:sops", JSON.stringify(newSops));
-    } catch {
-      // Storage error
-    }
+    } catch {}
   };
 
-  // ----------------------------------------------------
   // EIXO 1: FILES & CONTRACTS LOGIC
-  // ----------------------------------------------------
   const handleSaveDoc = (docData: Omit<StoredDocument, "id" | "uploadedAt">) => {
     const newDoc: StoredDocument = {
       ...docData,
@@ -286,7 +265,6 @@ export default function DocumentosPage() {
     }
   };
 
-  // Handle Drag & Drop
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(true);
@@ -352,7 +330,6 @@ export default function DocumentosPage() {
     saveDocuments([...newDocs, ...documents]);
   };
 
-  // Filtered documents
   const filteredDocuments = useMemo(() => {
     return documents.filter((doc) => {
       const matchesCategory =
@@ -389,7 +366,6 @@ export default function DocumentosPage() {
     },
   ];
 
-  // Helper for format icons & badges
   const getFormatBadge = (type: StoredDocument["fileType"]) => {
     switch (type) {
       case "pdf":
@@ -419,9 +395,7 @@ export default function DocumentosPage() {
     }
   };
 
-  // ----------------------------------------------------
   // EIXO 2: SOPs LOGIC
-  // ----------------------------------------------------
   const activeSop = useMemo(() => {
     return sops.find((s) => s.id === selectedSopId) || sops[0] || null;
   }, [sops, selectedSopId]);
@@ -496,7 +470,6 @@ export default function DocumentosPage() {
     }).format(new Date());
 
     if (data.id) {
-      // Update
       const updated = sops.map((s) =>
         s.id === data.id
           ? {
@@ -509,7 +482,6 @@ export default function DocumentosPage() {
       );
       saveSops(updated);
     } else {
-      // Create new
       const newSop: SOPItem = {
         ...data,
         id: `sop-${Date.now()}`,
@@ -522,11 +494,11 @@ export default function DocumentosPage() {
 
   const completedStepsCount = activeSop?.steps.filter((s) => s.completed).length || 0;
   const totalStepsCount = activeSop?.steps.length || 0;
-  const progressPercent = totalStepsCount > 0
-    ? Math.round((completedStepsCount / totalStepsCount) * 100)
-    : 0;
+  const progressPercent =
+    totalStepsCount > 0
+      ? Math.round((completedStepsCount / totalStepsCount) * 100)
+      : 0;
 
-  // Tag color helper
   const getTagClasses = (color: SOPItem["tagColor"]) => {
     switch (color) {
       case "mint":
@@ -551,28 +523,31 @@ export default function DocumentosPage() {
       {/* ---------------------------------------------------- */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1">
         <div>
-          <h1 className="text-[34px] font-extrabold tracking-[-0.035em] text-white leading-tight">
+          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
+            ARQUIVOS & PROCEDIMENTOS
+          </span>
+          <h1 className="text-[34px] font-extrabold tracking-[-0.035em] text-[#18181b] leading-tight mt-0.5">
             Documentos
           </h1>
-          <p className="text-[#a1a1aa] text-[15px] mt-1">
+          <p className="text-[#64748b] text-[15px] mt-1">
             Repositório operacional, contratos e procedimentos padrão do estúdio.
           </p>
         </div>
 
-        {/* REQUISITO: Sub-navegação em pílula (bg-[#18191e] p-1 rounded-full border border-white/10 w-fit) */}
-        <div className="bg-[#18191e] p-1 rounded-full border border-white/10 w-fit flex items-center shadow-md select-none">
+        {/* Sub-navegação em pílula */}
+        <div className="bg-white p-1.5 rounded-full border border-[#eef0f6] w-fit flex items-center shadow-sm select-none">
           <button
             type="button"
             onClick={() => setActiveTab("files")}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeTab === "files"
-                ? "bg-white text-[#131316] shadow-sm"
-                : "text-[#a1a1aa] hover:text-white"
+                ? "bg-[#6c63ff] text-white shadow-sm"
+                : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
             }`}
           >
             <span>📁</span>
             <span>Arquivos & Contratos</span>
-            <span className="text-[11px] opacity-75 font-normal">
+            <span className="text-[11px] opacity-80 font-normal">
               ({documents.length})
             </span>
           </button>
@@ -580,15 +555,15 @@ export default function DocumentosPage() {
           <button
             type="button"
             onClick={() => setActiveTab("sops")}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeTab === "sops"
-                ? "bg-white text-[#131316] shadow-sm"
-                : "text-[#a1a1aa] hover:text-white"
+                ? "bg-[#6c63ff] text-white shadow-sm"
+                : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
             }`}
           >
             <span>📋</span>
             <span>SOPs & Processos</span>
-            <span className="text-[11px] opacity-75 font-normal">
+            <span className="text-[11px] opacity-80 font-normal">
               ({sops.length})
             </span>
           </button>
@@ -613,16 +588,16 @@ export default function DocumentosPage() {
                     onClick={() => setFileFilter(f.id)}
                     className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-[13px] font-semibold transition-all cursor-pointer ${
                       isActive
-                        ? "bg-white text-[#131316] shadow-sm"
-                        : "bg-[#18191e] text-[#a1a1aa] hover:text-white border border-white/[0.08]"
+                        ? "bg-[#6c63ff] text-white shadow-sm"
+                        : "bg-white text-[#64748b] hover:text-[#18181b] border border-[#eef0f6] shadow-2xs"
                     }`}
                   >
                     <span>{f.label}</span>
                     <span
-                      className={`text-[11px] px-1.5 py-0.5 rounded-full ${
+                      className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold ${
                         isActive
-                          ? "bg-[#131316]/10 text-[#131316]"
-                          : "bg-white/[0.06] text-[#71717a]"
+                          ? "bg-white/20 text-white"
+                          : "bg-[#f4f5f9] text-[#64748b]"
                       }`}
                     >
                       {f.count}
@@ -635,13 +610,13 @@ export default function DocumentosPage() {
             {/* Search & Upload Action */}
             <div className="flex items-center gap-3">
               <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-[#71717a] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#8b89a6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Buscar arquivo ou cliente..."
                   value={fileSearch}
                   onChange={(e) => setFileSearch(e.target.value)}
-                  className="w-full bg-[#18191e] border border-white/[0.08] focus:border-white/20 rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-white placeholder-[#71717a] outline-none transition-all"
+                  className="w-full bg-[#f1effe] border border-[#e5e0fe] focus:bg-white focus:border-[#6c63ff] rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#8b89a6] outline-none transition-all"
                 />
               </div>
 
@@ -649,14 +624,14 @@ export default function DocumentosPage() {
                 variant="primary"
                 size="sm"
                 onClick={() => setIsDocModalOpen(true)}
-                icon={<Plus className="w-4 h-4 text-[#131316]" strokeWidth={2.4} />}
+                icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
               >
                 Novo arquivo
               </Button>
             </div>
           </div>
 
-          {/* REQUISITO: Área de Upload Drag & Drop */}
+          {/* Área de Upload Drag & Drop */}
           <div
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
@@ -664,8 +639,8 @@ export default function DocumentosPage() {
             onClick={() => dropzoneInputRef.current?.click()}
             className={`border-2 border-dashed rounded-[28px] p-8 sm:p-10 text-center transition-all cursor-pointer select-none ${
               isDragOver
-                ? "border-pastel-mint-accent bg-pastel-mint/5 scale-[0.99]"
-                : "border-white/15 bg-[#18191e]/40 hover:border-white/30 hover:bg-[#18191e]/80"
+                ? "border-[#6c63ff] bg-[#f1effe]/60 scale-[0.99]"
+                : "border-[#cbd5e1] bg-white hover:border-[#6c63ff] hover:bg-[#f1effe]/25 shadow-2xs"
             }`}
           >
             <input
@@ -678,28 +653,28 @@ export default function DocumentosPage() {
             />
 
             <div className="flex flex-col items-center justify-center max-w-md mx-auto space-y-3">
-              <div className="w-14 h-14 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-white/80 group-hover:scale-110 transition-transform">
-                <UploadCloud className="w-7 h-7 text-white/90" strokeWidth={1.8} />
+              <div className="w-14 h-14 rounded-full bg-[#f1effe] text-[#6c63ff] flex items-center justify-center group-hover:scale-110 transition-transform">
+                <UploadCloud className="w-7 h-7" strokeWidth={1.8} />
               </div>
 
               <div>
-                <p className="text-white font-semibold text-base">
+                <p className="text-[#18181b] font-bold text-base">
                   Arraste e solte seus arquivos aqui, ou{" "}
-                  <span className="text-pastel-lavender-accent underline">procure no seu PC</span>
+                  <span className="text-[#6c63ff] underline">procure no seu PC</span>
                 </p>
-                <p className="text-xs text-[#a1a1aa] mt-1">
+                <p className="text-xs text-[#64748b] mt-1">
                   Suporta PDF, DOCX, PNG e JPG com categorização instantânea (até 25 MB).
                 </p>
               </div>
             </div>
           </div>
 
-          {/* REQUISITO: Grid de Documentos Armazenados */}
+          {/* Grid de Documentos Armazenados */}
           {filteredDocuments.length === 0 ? (
-            <div className="rounded-[28px] p-12 bg-[#18191e] border border-white/[0.08] text-center">
-              <FolderOpen className="w-10 h-10 text-[#71717a] mx-auto mb-3" strokeWidth={1.5} />
-              <h3 className="text-white font-bold text-lg">Nenhum documento encontrado</h3>
-              <p className="text-xs text-[#a1a1aa] mt-1 max-w-sm mx-auto">
+            <div className="rounded-[28px] p-12 bg-white border border-[#eef0f6] text-center shadow-sm">
+              <FolderOpen className="w-10 h-10 text-[#94a3b8] mx-auto mb-3" strokeWidth={1.5} />
+              <h3 className="text-[#18181b] font-bold text-lg">Nenhum documento encontrado</h3>
+              <p className="text-xs text-[#64748b] mt-1 max-w-sm mx-auto">
                 Não há arquivos nesta categoria ou com este termo de busca. Experimente soltar um novo arquivo acima.
               </p>
             </div>
@@ -712,22 +687,22 @@ export default function DocumentosPage() {
                 return (
                   <div
                     key={doc.id}
-                    className="bg-[#18191e] rounded-[22px] p-5 border border-white/10 flex flex-col justify-between hover:border-white/20 transition-all group"
+                    className="bg-white rounded-[22px] p-5 border border-[#eef0f6] flex flex-col justify-between hover:border-[#6c63ff]/40 shadow-2xs hover:shadow-md transition-all group"
                   >
                     <div>
                       {/* Top Header Card */}
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="flex items-center gap-3">
                           <div
-                            className={`w-10 h-10 rounded-full ${badge.bg} flex items-center justify-center shrink-0 shadow-sm`}
+                            className={`w-10 h-10 rounded-[14px] ${badge.bg} flex items-center justify-center shrink-0 shadow-2xs`}
                           >
                             <IconComponent className="w-5 h-5" strokeWidth={2} />
                           </div>
                           <div>
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-white/[0.06] text-[#a1a1aa]">
+                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-[#f4f5f9] text-[#475569]">
                               {doc.clientName}
                             </span>
-                            <span className="text-[11px] text-[#71717a] ml-2">
+                            <span className="text-[11px] text-[#94a3b8] ml-2 font-medium">
                               {doc.uploadedAt}
                             </span>
                           </div>
@@ -737,7 +712,7 @@ export default function DocumentosPage() {
                           type="button"
                           onClick={() => handleDeleteDoc(doc.id)}
                           title="Excluir arquivo"
-                          className="w-8 h-8 rounded-full bg-white/[0.04] hover:bg-red-500/20 hover:text-red-400 text-[#71717a] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                          className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-red-50 hover:text-red-500 text-[#94a3b8] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" strokeWidth={1.8} />
                         </button>
@@ -745,7 +720,7 @@ export default function DocumentosPage() {
 
                       {/* File Name */}
                       <h4
-                        className="text-white font-bold text-sm tracking-tight line-clamp-2 mt-1 mb-2 hover:text-pastel-ice-accent transition-colors cursor-pointer"
+                        className="text-[#18181b] font-bold text-sm tracking-tight line-clamp-2 mt-1 mb-2 hover:text-[#6c63ff] transition-colors cursor-pointer"
                         onClick={() => setPreviewDoc(doc)}
                       >
                         {doc.name}
@@ -753,8 +728,8 @@ export default function DocumentosPage() {
                     </div>
 
                     {/* Bottom Metadata & Pill Actions */}
-                    <div className="pt-4 mt-3 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                      <span className="text-xs text-[#71717a] font-medium">
+                    <div className="pt-4 mt-3 border-t border-[#eef0f6] flex items-center justify-between gap-2">
+                      <span className="text-xs text-[#64748b] font-semibold">
                         {doc.size}
                       </span>
 
@@ -762,7 +737,7 @@ export default function DocumentosPage() {
                         <button
                           type="button"
                           onClick={() => setPreviewDoc(doc)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white transition-all cursor-pointer"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-semibold text-[#18181b] transition-all cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" strokeWidth={1.8} />
                           <span>Visualizar</span>
@@ -773,7 +748,7 @@ export default function DocumentosPage() {
                           onClick={() => {
                             alert(`Iniciando download do arquivo: ${doc.name}`);
                           }}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-[#131316] hover:bg-neutral-200 text-xs font-bold transition-all cursor-pointer shadow-sm"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#6c63ff] text-white hover:bg-[#5a52e0] text-xs font-bold transition-all cursor-pointer shadow-2xs"
                         >
                           <Download className="w-3.5 h-3.5" strokeWidth={2.2} />
                           <span>Download</span>
@@ -793,9 +768,8 @@ export default function DocumentosPage() {
       {/* ---------------------------------------------------- */}
       {activeTab === "sops" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* REQUISITO: Coluna Esquerda (Lista de Processos - ~320px) */}
+          {/* Coluna Esquerda (Lista de Processos) */}
           <div className="lg:col-span-4 xl:col-span-4 space-y-4">
-            {/* Top Action */}
             <Button
               variant="primary"
               size="md"
@@ -804,25 +778,25 @@ export default function DocumentosPage() {
                 setSopToEdit(null);
                 setIsSopModalOpen(true);
               }}
-              icon={<Plus className="w-4 h-4 text-[#131316]" strokeWidth={2.4} />}
+              icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
             >
               + Novo SOP
             </Button>
 
             {/* SOP Search Filter */}
             <div className="relative">
-              <Search className="w-4 h-4 text-[#71717a] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#8b89a6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Filtrar processos..."
                 value={sopSearch}
                 onChange={(e) => setSopSearch(e.target.value)}
-                className="w-full bg-[#18191e] border border-white/[0.08] focus:border-white/20 rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-white placeholder-[#71717a] outline-none transition-all"
+                className="w-full bg-[#f1effe] border border-[#e5e0fe] focus:bg-white focus:border-[#6c63ff] rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#8b89a6] outline-none transition-all"
               />
             </div>
 
             {/* Collapsible Categories List */}
-            <div className="bg-[#18191e] border border-white/[0.08] rounded-[28px] p-4 space-y-3 shadow-lg">
+            <div className="bg-white border border-[#eef0f6] rounded-[28px] p-4 space-y-3 shadow-sm">
               {categories.map((category) => {
                 const categorySops = sops.filter(
                   (s) =>
@@ -839,19 +813,19 @@ export default function DocumentosPage() {
                     <button
                       type="button"
                       onClick={() => toggleCategoryCollapse(category.id)}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-full hover:bg-white/[0.04] text-left transition-colors cursor-pointer group"
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-full hover:bg-[#f8f9fc] text-left transition-colors cursor-pointer group"
                     >
                       <div className="flex items-center gap-2">
                         {isCollapsed ? (
-                          <ChevronRight className="w-4 h-4 text-[#71717a]" />
+                          <ChevronRight className="w-4 h-4 text-[#64748b]" />
                         ) : (
-                          <ChevronDown className="w-4 h-4 text-[#71717a]" />
+                          <ChevronDown className="w-4 h-4 text-[#64748b]" />
                         )}
-                        <span className="text-xs font-bold uppercase tracking-wider text-white group-hover:text-pastel-lavender-accent transition-colors">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-[#18181b] group-hover:text-[#6c63ff] transition-colors">
                           {category.title}
                         </span>
                       </div>
-                      <span className="text-[11px] font-semibold text-[#71717a] px-2 py-0.5 rounded-full bg-white/[0.05]">
+                      <span className="text-[11px] font-bold text-[#64748b] px-2 py-0.5 rounded-full bg-[#f4f5f9]">
                         {categorySops.length}
                       </span>
                     </button>
@@ -860,7 +834,7 @@ export default function DocumentosPage() {
                     {!isCollapsed && (
                       <div className="space-y-1 pl-3 pr-1">
                         {categorySops.length === 0 ? (
-                          <p className="text-[11px] text-[#71717a] italic py-1 pl-3">
+                          <p className="text-[11px] text-[#94a3b8] italic py-1 pl-3">
                             Nenhum processo cadastrado.
                           </p>
                         ) : (
@@ -875,23 +849,27 @@ export default function DocumentosPage() {
                                 onClick={() => setSelectedSopId(sop.id)}
                                 className={`w-full text-left p-3 rounded-[20px] transition-all cursor-pointer flex flex-col gap-1.5 ${
                                   isSelected
-                                    ? "bg-white/[0.12] border border-white/20 shadow-sm"
-                                    : "hover:bg-white/[0.04] border border-transparent"
+                                    ? "bg-[#f1effe] border border-[#6c63ff]/30 shadow-2xs"
+                                    : "hover:bg-[#f8f9fc] border border-transparent"
                                 }`}
                               >
                                 <div className="flex items-start justify-between gap-2">
-                                  <span className="text-xs sm:text-[13px] font-semibold text-white leading-snug">
+                                  <span
+                                    className={`text-xs sm:text-[13px] font-bold leading-snug ${
+                                      isSelected ? "text-[#6c63ff]" : "text-[#18181b]"
+                                    }`}
+                                  >
                                     {sop.title}
                                   </span>
                                 </div>
 
-                                <div className="flex items-center justify-between text-[11px] text-[#a1a1aa] pt-0.5">
+                                <div className="flex items-center justify-between text-[11px] text-[#64748b] pt-0.5">
                                   <span className="flex items-center gap-1">
-                                    <Clock className="w-3 h-3 text-[#71717a]" />
+                                    <Clock className="w-3 h-3 text-[#94a3b8]" />
                                     <span>{sop.estimatedTime}</span>
                                   </span>
 
-                                  <span className="text-[10px] font-medium text-[#71717a]">
+                                  <span className="text-[10px] font-semibold text-[#64748b]">
                                     {doneCount}/{sop.steps.length} passos
                                   </span>
                                 </div>
@@ -907,23 +885,22 @@ export default function DocumentosPage() {
             </div>
           </div>
 
-          {/* REQUISITO: Coluna Direita (Visualizador / Editor do Processo) */}
+          {/* Coluna Direita (Visualizador / Editor do Processo) */}
           <div className="lg:col-span-8 xl:col-span-8">
             {!activeSop ? (
-              <div className="bg-[#18191e] border border-white/[0.08] rounded-[28px] p-12 text-center">
-                <ClipboardList className="w-12 h-12 text-[#71717a] mx-auto mb-3" strokeWidth={1.5} />
-                <h3 className="text-white font-bold text-lg">Selecione um Procedimento</h3>
-                <p className="text-xs text-[#a1a1aa] mt-1">
+              <div className="bg-white border border-[#eef0f6] rounded-[28px] p-12 text-center shadow-sm">
+                <ClipboardList className="w-12 h-12 text-[#94a3b8] mx-auto mb-3" strokeWidth={1.5} />
+                <h3 className="text-[#18181b] font-bold text-lg">Selecione um Procedimento</h3>
+                <p className="text-xs text-[#64748b] mt-1">
                   Escolha um SOP na coluna ao lado para visualizar a lista de passos ou criar um novo.
                 </p>
               </div>
             ) : (
-              <div className="bg-[#18191e] border border-white/[0.08] rounded-[28px] p-6 sm:p-9 space-y-7 shadow-xl">
+              <div className="bg-white border border-[#eef0f6] rounded-[28px] p-6 sm:p-9 space-y-7 shadow-sm">
                 {/* SOP Top Header */}
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b border-white/[0.08]">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b border-[#eef0f6]">
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      {/* Area pill badge */}
                       <span
                         className={`px-3 py-1 rounded-full text-xs font-bold tracking-tight ${getTagClasses(
                           activeSop.tagColor
@@ -932,18 +909,17 @@ export default function DocumentosPage() {
                         {activeSop.areaTag}
                       </span>
 
-                      {/* Estimated time pill */}
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.06] text-white/90 text-xs font-medium border border-white/[0.08]">
-                        <Clock className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f4f5f9] text-[#475569] text-xs font-semibold border border-[#eef0f6]">
+                        <Clock className="w-3.5 h-3.5 text-[#64748b]" />
                         <span>{activeSop.estimatedTime}</span>
                       </span>
 
-                      <span className="text-xs text-[#71717a] font-medium">
+                      <span className="text-xs text-[#94a3b8] font-medium">
                         Revisado em {activeSop.updatedAt}
                       </span>
                     </div>
 
-                    <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-snug">
+                    <h2 className="text-2xl sm:text-3xl font-extrabold text-[#18181b] tracking-tight leading-snug">
                       {activeSop.title}
                     </h2>
                   </div>
@@ -954,7 +930,7 @@ export default function DocumentosPage() {
                       type="button"
                       onClick={() => window.print()}
                       title="Exportar ou Imprimir em PDF"
-                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white transition-all cursor-pointer"
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-semibold text-[#18181b] transition-all cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" strokeWidth={1.8} />
                       <span className="hidden sm:inline">Exportar PDF</span>
@@ -964,7 +940,7 @@ export default function DocumentosPage() {
                       type="button"
                       onClick={() => handleDuplicateSop(activeSop)}
                       title="Duplicar este procedimento"
-                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white transition-all cursor-pointer"
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-semibold text-[#18181b] transition-all cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" strokeWidth={1.8} />
                       <span className="hidden sm:inline">Duplicar</span>
@@ -977,7 +953,7 @@ export default function DocumentosPage() {
                         setIsSopModalOpen(true);
                       }}
                       title="Editar este procedimento"
-                      className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center transition-all cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#18181b] flex items-center justify-center transition-all cursor-pointer"
                     >
                       <Edit3 className="w-4 h-4" strokeWidth={1.8} />
                     </button>
@@ -986,7 +962,7 @@ export default function DocumentosPage() {
                       type="button"
                       onClick={() => handleDeleteSop(activeSop.id)}
                       title="Excluir este procedimento"
-                      className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-red-500/20 hover:text-red-400 text-[#71717a] flex items-center justify-center transition-all cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-red-50 hover:text-red-500 text-[#64748b] flex items-center justify-center transition-all cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" strokeWidth={1.8} />
                     </button>
@@ -994,46 +970,46 @@ export default function DocumentosPage() {
                 </div>
 
                 {/* Description */}
-                <p className="text-sm sm:text-[14.5px] text-[#d4d4d8] leading-relaxed">
+                <p className="text-sm sm:text-[14.5px] text-[#334155] leading-relaxed">
                   {activeSop.description}
                 </p>
 
-                {/* REQUISITO: Bloco de texto de aviso/atenção em destaque pastel */}
+                {/* Bloco de texto de aviso/atenção em destaque pastel */}
                 {activeSop.alertNote && (
-                  <div className="bg-[#ffe9a8]/15 border border-[#ffe9a8]/30 rounded-[20px] p-4 sm:p-5 flex items-start gap-3.5">
-                    <AlertTriangle className="w-5 h-5 text-[#ffe9a8] shrink-0 mt-0.5" strokeWidth={2} />
+                  <div className="bg-[#ffe9a8]/50 border border-[#fde08d] rounded-[20px] p-4 sm:p-5 flex items-start gap-3.5 text-[#78350f]">
+                    <AlertTriangle className="w-5 h-5 text-[#b45309] shrink-0 mt-0.5" strokeWidth={2} />
                     <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#ffe9a8]">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#92400e]">
                         Atenção & Ponto Crítico
                       </h4>
-                      <p className="text-xs sm:text-[13.5px] text-[#fff4d1] mt-0.5 leading-relaxed">
+                      <p className="text-xs sm:text-[13.5px] text-[#78350f] font-medium mt-0.5 leading-relaxed">
                         {activeSop.alertNote}
                       </p>
                     </div>
                   </div>
                 )}
 
-                {/* REQUISITO: Checklists Interativos em Tempo Real */}
+                {/* Checklists Interativos em Tempo Real */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                      <h3 className="text-base sm:text-lg font-extrabold text-[#18181b] tracking-tight">
                         Checklist de Execução
                       </h3>
-                      <p className="text-xs text-[#a1a1aa] mt-0.5">
+                      <p className="text-xs text-[#64748b] mt-0.5">
                         Marque as etapas conforme executa o procedimento em tempo real.
                       </p>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <span className="text-xs font-bold text-pastel-mint-accent">
+                      <span className="text-xs font-extrabold text-[#6c63ff]">
                         {progressPercent}% concluído
                       </span>
                       {completedStepsCount > 0 && (
                         <button
                           type="button"
                           onClick={handleResetChecklist}
-                          className="text-xs text-[#a1a1aa] hover:text-white underline cursor-pointer"
+                          className="text-xs text-[#64748b] hover:text-[#18181b] underline cursor-pointer font-semibold"
                         >
                           Limpar
                         </button>
@@ -1042,9 +1018,9 @@ export default function DocumentosPage() {
                   </div>
 
                   {/* Dynamic Progress Bar */}
-                  <div className="w-full h-2 bg-white/[0.06] rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-[#f1effe] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-pastel-mint-accent transition-all duration-300"
+                      className="h-full bg-[#6c63ff] transition-all duration-300"
                       style={{ width: `${progressPercent}%` }}
                     />
                   </div>
@@ -1060,30 +1036,29 @@ export default function DocumentosPage() {
                           onClick={() => handleToggleStep(step.id)}
                           className={`flex items-start gap-3.5 p-4 rounded-[20px] border transition-all cursor-pointer select-none ${
                             isDone
-                              ? "bg-white/[0.03] border-white/[0.06] opacity-75"
-                              : "bg-[#131316] border-white/[0.08] hover:border-white/20"
+                              ? "bg-[#f8f9fc] border-[#eef0f6] opacity-75"
+                              : "bg-white border-[#eef0f6] hover:border-[#6c63ff]/40 shadow-2xs"
                           }`}
                         >
-                          {/* Circular/Pill Checkbox */}
                           <div
                             className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
                               isDone
-                                ? "bg-pastel-mint text-[#14532d]"
-                                : "border border-white/25 hover:border-white/50"
+                                ? "bg-[#d8f3e5] text-[#14532d]"
+                                : "border border-[#cbd5e1] hover:border-[#6c63ff]"
                             }`}
                           >
                             {isDone && <Check className="w-3.5 h-3.5" strokeWidth={2.6} />}
                           </div>
 
                           <div className="flex-1">
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#71717a] mr-2">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[#94a3b8] mr-2">
                               Passo 0{index + 1}
                             </span>
                             <span
                               className={`text-xs sm:text-[14px] leading-relaxed ${
                                 isDone
-                                  ? "line-through text-[#71717a]"
-                                  : "text-white font-medium"
+                                  ? "line-through text-[#94a3b8]"
+                                  : "text-[#18181b] font-semibold"
                               }`}
                             >
                               {step.text}
@@ -1106,12 +1081,12 @@ export default function DocumentosPage() {
       {previewDoc && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
           <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity"
+            className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setPreviewDoc(null)}
           />
 
-          <div className="relative w-full max-w-lg bg-[#18191e] border border-white/[0.12] rounded-[32px] p-6 sm:p-8 shadow-2xl z-10 animate-scale-in space-y-6">
-            <div className="flex items-center justify-between pb-4 border-b border-white/[0.08]">
+          <div className="relative w-[calc(100vw-24px)] max-w-lg bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-6 sm:p-8 shadow-2xl z-10 animate-scale-in space-y-6 text-[#18181b]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6]">
               <div className="flex items-center gap-3">
                 <div
                   className={`w-10 h-10 rounded-full ${getFormatBadge(previewDoc.fileType).bg} flex items-center justify-center`}
@@ -1119,40 +1094,40 @@ export default function DocumentosPage() {
                   <FileText className="w-5 h-5" strokeWidth={2} />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-white tracking-tight">
+                  <h3 className="text-lg font-bold text-[#18181b] tracking-tight">
                     Visualizador de Documento
                   </h3>
-                  <p className="text-xs text-[#a1a1aa]">{previewDoc.clientName}</p>
+                  <p className="text-xs text-[#64748b]">{previewDoc.clientName}</p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setPreviewDoc(null)}
-                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" strokeWidth={2} />
               </button>
             </div>
 
             <div className="space-y-4">
-              <div className="p-4 rounded-[20px] bg-[#131316] border border-white/[0.08] space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#71717a]">
+              <div className="p-4 rounded-[20px] bg-[#f8f9fc] border border-[#eef0f6] space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#94a3b8]">
                   NOME DO ARQUIVO
                 </span>
-                <p className="text-sm font-semibold text-white break-all">
+                <p className="text-sm font-bold text-[#18181b] break-all">
                   {previewDoc.name}
                 </p>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-[18px] bg-[#131316] border border-white/[0.08]">
-                  <span className="text-[#71717a] block mb-1">Tamanho</span>
-                  <span className="font-semibold text-white">{previewDoc.size}</span>
+                <div className="p-3.5 rounded-[18px] bg-[#f8f9fc] border border-[#eef0f6]">
+                  <span className="text-[#64748b] block mb-1">Tamanho</span>
+                  <span className="font-bold text-[#18181b]">{previewDoc.size}</span>
                 </div>
-                <div className="p-3.5 rounded-[18px] bg-[#131316] border border-white/[0.08]">
-                  <span className="text-[#71717a] block mb-1">Data de Upload</span>
-                  <span className="font-semibold text-white">{previewDoc.uploadedAt}</span>
+                <div className="p-3.5 rounded-[18px] bg-[#f8f9fc] border border-[#eef0f6]">
+                  <span className="text-[#64748b] block mb-1">Data de Upload</span>
+                  <span className="font-bold text-[#18181b]">{previewDoc.uploadedAt}</span>
                 </div>
               </div>
             </div>
@@ -1172,7 +1147,7 @@ export default function DocumentosPage() {
                   alert(`Iniciando download de ${previewDoc.name}`);
                   setPreviewDoc(null);
                 }}
-                icon={<Download className="w-4 h-4 text-[#131316]" strokeWidth={2.2} />}
+                icon={<Download className="w-4 h-4 text-white" strokeWidth={2.2} />}
               >
                 Baixar arquivo
               </Button>
