@@ -37,6 +37,7 @@ import {
   ChevronRight,
   Reply,
   History,
+  ArrowLeft,
 } from "lucide-react";
 import {
   WhatsAppChat,
@@ -504,7 +505,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   };
 
   return (
-    <div className="p-4 border-t border-white/[0.08] bg-[#131316]">
+    <div className="p-3 sm:p-4 border-t border-white/[0.08] bg-[#131316] shrink-0">
       {/* Barra de Reply acima do input (Igual ao Print 1 do WhatsApp Web) */}
       {replyingTo && (
         <div
@@ -625,6 +626,7 @@ export default function WhatsAppPage() {
   const [customLists, setCustomLists] = useState<string[]>(["Leads Quentes", "Clientes"]);
   const [activeFilter, setActiveFilter] = useState<ChatFilterTab>("all");
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [mobileView, setMobileView] = useState<"list" | "chat">("list");
   const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
   const [visibleMsgLimit, setVisibleMsgLimit] = useState<number>(50);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -820,6 +822,7 @@ export default function WhatsAppPage() {
           if (action === "delete" && activeChatId === chatId) {
             setMessages([]);
             setActiveChatId(null);
+            setMobileView("list");
           }
         }
       } catch (err) {
@@ -930,6 +933,7 @@ export default function WhatsAppPage() {
       }
 
       setActiveChatId(resolvedJid);
+      setMobileView("chat");
       setShowNewChatModal(false);
       setNewChatQuery("");
       setSearchQuery("");
@@ -1451,6 +1455,11 @@ export default function WhatsAppPage() {
     [chats, activeChatId]
   );
 
+  const handleSelectChat = useCallback((chatId: string) => {
+    setActiveChatId(chatId);
+    setMobileView("chat");
+  }, []);
+
   const handleOpenListMenu = useCallback(
     (chatId: string) => {
       setOpenMenuChatId((prev) => {
@@ -1713,41 +1722,41 @@ export default function WhatsAppPage() {
   );
 
   return (
-    <div className="space-y-6 animate-fade-in pb-12 select-none">
+    <div className="space-y-4 sm:space-y-6 animate-fade-in pb-4 lg:pb-12 select-none">
       {/* ---------------------------------------------------- */}
       {/* 1. TOP HEADER DISPLAY                                */}
       {/* ---------------------------------------------------- */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 pt-1">
         <div>
-          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#71717a]">
+          <span className="text-[10.5px] sm:text-[11.5px] font-bold uppercase tracking-widest text-[#71717a]">
             ATENDIMENTO EM TEMPO REAL
           </span>
-          <h1 className="text-[34px] font-bold text-white tracking-[-0.035em] mt-0.5 leading-tight flex items-center gap-3">
+          <h1 className="text-2xl sm:text-[34px] font-bold text-white tracking-[-0.035em] mt-0.5 leading-tight flex items-center gap-2.5 sm:gap-3">
             <span>WhatsApp</span>
             {isSessionActive && !isReconnecting && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#16a34a]/15 text-[#4ade80] border border-[#16a34a]/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-[#16a34a]/15 text-[#4ade80] border border-[#16a34a]/30">
                 <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
                 <span>Online</span>
               </span>
             )}
             {isReconnecting && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                 <RefreshCw className="w-3 h-3 animate-spin text-amber-400" />
                 <span>Reconectando...</span>
               </span>
             )}
           </h1>
-          <p className="text-xs sm:text-[14px] text-[#a1a1aa] mt-1">
+          <p className="hidden sm:block text-xs sm:text-[14px] text-[#a1a1aa] mt-1">
             Conexão direta oficial via WhatsApp Web com atualização instantânea, filtros e ações.
           </p>
         </div>
 
         {isSessionActive && profile && (
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#18191e] border border-white/10 text-xs font-semibold text-white shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-pastel-mint-accent" />
-              <span>{profile.number}</span>
-              <span className="text-[#71717a] font-normal">({profile.name})</span>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#18191e] border border-white/10 text-[11px] sm:text-xs font-semibold text-white shadow-sm">
+              <span className="w-2 h-2 rounded-full bg-pastel-mint-accent shrink-0" />
+              <span className="truncate max-w-[130px] sm:max-w-none">{profile.number}</span>
+              <span className="text-[#71717a] font-normal hidden sm:inline">({profile.name})</span>
             </div>
 
             <button
@@ -1755,7 +1764,7 @@ export default function WhatsAppPage() {
               onClick={handleDisconnect}
               disabled={isDisconnecting}
               title="Desconectar WhatsApp"
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-red-500/20 text-xs font-semibold text-[#a1a1aa] hover:text-red-400 transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full bg-white/[0.06] hover:bg-red-500/20 text-[11px] sm:text-xs font-semibold text-[#a1a1aa] hover:text-red-400 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>{isDisconnecting ? "Saindo..." : "Desconectar"}</span>
@@ -1844,9 +1853,13 @@ export default function WhatsAppPage() {
       {/* 3. ESTADO 2: CONECTADO (CENTRAL DE MENSAGENS COMPLETA)*/}
       {/* ---------------------------------------------------- */}
       {isSessionActive && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-220px)] min-h-[540px] overflow-hidden">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 h-[calc(100dvh-230px)] lg:h-[calc(100vh-220px)] min-h-[450px] lg:min-h-[540px] overflow-hidden">
           {/* Coluna Esquerda: Lista de Conversas */}
-          <div className="lg:col-span-4 bg-[#18191e] border border-white/[0.08] rounded-[28px] p-4 flex flex-col h-full min-h-0 overflow-hidden shadow-xl relative">
+          <div
+            className={`${
+              mobileView === "chat" && activeChat ? "hidden lg:flex" : "flex"
+            } lg:col-span-4 bg-[#18191e] border border-white/[0.08] rounded-[24px] sm:rounded-[28px] p-3.5 sm:p-4 flex-col h-full min-h-0 overflow-hidden shadow-xl relative`}
+          >
             {/* Top Bar inside Left Column */}
             <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
               <div className="flex items-center gap-2">
@@ -2137,7 +2150,7 @@ export default function WhatsAppPage() {
                     isActive={activeChatId === chat.id}
                     isMenuOpen={openMenuChatId === chat.id && menuSource === "list"}
                     presence={presenceByChat[chat.id]}
-                    onSelect={setActiveChatId}
+                    onSelect={handleSelectChat}
                     onOpenMenu={handleOpenListMenu}
                     renderMenu={renderChatActionsMenu}
                   />
@@ -2147,12 +2160,26 @@ export default function WhatsAppPage() {
           </div>
 
           {/* Coluna Direita: Chat Ativo (8 colunas) */}
-          <div className="lg:col-span-8 bg-[#18191e] border border-white/[0.08] rounded-[28px] flex flex-col h-full min-h-0 shadow-xl overflow-hidden">
+          <div
+            className={`${
+              mobileView === "list" || !activeChat ? "hidden lg:flex" : "flex"
+            } lg:col-span-8 bg-[#18191e] border border-white/[0.08] rounded-[24px] sm:rounded-[28px] flex-col h-full min-h-0 shadow-xl overflow-hidden`}
+          >
             {activeChat ? (
               <>
                 {/* Header do Chat */}
-                <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between bg-[#131316]/70 relative">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] flex items-center justify-between bg-[#131316]/70 relative">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    {/* Botão ← Voltar no Mobile */}
+                    <button
+                      type="button"
+                      onClick={() => setMobileView("list")}
+                      title="Voltar para conversas"
+                      className="lg:hidden w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+
                     <div className="relative shrink-0">
                       {activeChat.avatar ? (
                         <img
@@ -2284,7 +2311,7 @@ export default function WhatsAppPage() {
 
                 {/* Área de Mensagens */}
                 <div
-                  className="flex-1 min-h-0 p-6 overflow-y-auto space-y-3.5 bg-[#0e0e11]/50 no-scrollbar"
+                  className="flex-1 min-h-0 p-3.5 sm:p-6 overflow-y-auto space-y-3 sm:space-y-3.5 bg-[#0e0e11]/50 no-scrollbar"
                   style={{
                     backgroundImage: `radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)`,
                     backgroundSize: "28px 28px",

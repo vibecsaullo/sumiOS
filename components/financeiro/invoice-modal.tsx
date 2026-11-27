@@ -84,7 +84,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-lg bg-[#18191e] border border-white/[0.12] rounded-[32px] p-6 sm:p-8 shadow-2xl z-10 animate-scale-in">
+      <div className="relative w-[calc(100vw-24px)] max-w-lg max-h-[90dvh] overflow-y-auto no-scrollbar bg-[#18191e] border border-white/[0.12] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in">
         {/* Header */}
         <div className="flex items-center justify-between pb-5 border-b border-white/[0.08]">
           <div>

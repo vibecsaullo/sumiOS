@@ -110,7 +110,7 @@ export default function HomePage() {
       {/* Hero 2-Card Row: Frase do Dia + Saúde do Estúdio */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Frase do Dia Card */}
-        <div className="lg:col-span-7 rounded-card p-7 sm:p-8 bg-[#ffdcd5] text-[#7f1d1d] flex flex-col justify-between min-h-[220px] shadow-sm relative overflow-hidden group">
+        <div className="lg:col-span-7 rounded-card p-5 sm:p-8 bg-[#ffdcd5] text-[#7f1d1d] flex flex-col justify-between min-h-[200px] sm:min-h-[220px] shadow-sm relative overflow-hidden group">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Quote className="w-4 h-4 opacity-80" strokeWidth={2.2} />
@@ -133,7 +133,7 @@ export default function HomePage() {
         </div>
 
         {/* Saúde do Estúdio Card */}
-        <div className="lg:col-span-5 rounded-card p-7 sm:p-8 bg-[#ffffff] text-[#131316] flex flex-col justify-between min-h-[220px] shadow-sm">
+        <div className="lg:col-span-5 rounded-card p-5 sm:p-8 bg-[#ffffff] text-[#131316] flex flex-col justify-between min-h-[200px] sm:min-h-[220px] shadow-sm">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-black/5 text-[#131316]">
@@ -185,7 +185,7 @@ export default function HomePage() {
 
       {/* "Vamos montar o seu estúdio" Checklist Card */}
       <section>
-        <DarkCard variant="card" className="p-7 sm:p-8">
+        <DarkCard variant="card" className="p-5 sm:p-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-5 border-b border-white/[0.08]">
             <div>
               <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">

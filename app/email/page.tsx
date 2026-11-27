@@ -452,37 +452,37 @@ export default function EmailPage() {
   const accountsList = status.accounts || [];
 
   return (
-    <div className="space-y-7 animate-fade-in pb-16">
+    <div className="space-y-5 sm:space-y-7 animate-fade-in pb-16">
       {/* ---------------------------------------------------- */}
       {/* HEADER & TOP CONTROLS                                */}
       {/* ---------------------------------------------------- */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pt-1">
         <div>
-          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#71717a]">
+          <span className="text-[10.5px] sm:text-[11.5px] font-bold uppercase tracking-widest text-[#71717a]">
             COMUNICAÇÃO DIRETA
           </span>
-          <h1 className="text-[34px] font-bold text-white tracking-[-0.035em] mt-0.5 leading-tight flex items-center gap-3">
+          <h1 className="text-2xl sm:text-[34px] font-bold text-white tracking-[-0.035em] mt-0.5 leading-tight flex items-center gap-2.5 sm:gap-3">
             <span>E-mail</span>
             {status.connected && !isCachedOffline && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#16a34a]/15 text-[#4ade80] border border-[#16a34a]/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-[#16a34a]/15 text-[#4ade80] border border-[#16a34a]/30">
                 <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
                 <span>Sincronizado</span>
               </span>
             )}
             {status.connected && isCachedOffline && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                 <span>Modo Offline · Cache Ativo</span>
               </span>
             )}
           </h1>
-          <p className="text-xs sm:text-[14px] text-[#a1a1aa] mt-1">
+          <p className="hidden sm:block text-xs sm:text-[14px] text-[#a1a1aa] mt-1">
             Caixa de entrada sem ruído, conectada aos seus projetos e clientes via OAuth 2.0 com renovação automática.
           </p>
         </div>
 
         {/* If connected: Show Active Account Dropdown Pill & New Email Button */}
         {status.connected && (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* Multi-Account Selector Pill */}
             <div className="relative" ref={accountMenuRef}>
               <button
@@ -491,10 +491,10 @@ export default function EmailPage() {
                   setAccountMenuOpen(!accountMenuOpen);
                   setAddAccountMenuOpen(false);
                 }}
-                className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#18191e] border border-white/10 hover:border-white/20 text-white text-xs sm:text-sm font-semibold transition-all cursor-pointer shadow-sm select-none"
+                className="flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#18191e] border border-white/10 hover:border-white/20 text-white text-xs sm:text-sm font-semibold transition-all cursor-pointer shadow-sm select-none"
               >
                 <span className="w-2.5 h-2.5 rounded-full bg-pastel-mint-accent shrink-0" />
-                <span className="max-w-[190px] truncate">{status.email}</span>
+                <span className="max-w-[140px] sm:max-w-[190px] truncate">{status.email}</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-[#a1a1aa] uppercase font-bold tracking-wider">
                   {status.provider === "google" ? "Gmail" : "Outlook"}
                 </span>
@@ -503,7 +503,7 @@ export default function EmailPage() {
 
               {/* Multi-Account Dropdown Menu */}
               {accountMenuOpen && (
-                <div className="absolute right-0 top-12 z-50 w-80 bg-[#18191e] border border-white/15 rounded-[24px] p-2.5 shadow-2xl animate-scale-in space-y-1.5 select-none">
+                <div className="absolute left-0 sm:left-auto sm:right-0 top-12 z-50 w-[min(320px,calc(100vw-24px))] bg-[#18191e] border border-white/15 rounded-[24px] p-2.5 shadow-2xl animate-scale-in space-y-1.5 select-none">
                   <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#71717a] border-b border-white/[0.08] flex items-center justify-between">
                     <span>Contas Conectadas ({accountsList.length})</span>
                     {isSwitchingAccount && (
@@ -738,9 +738,13 @@ export default function EmailPage() {
       {/* 2. ESTADO CONECTADO (CAIXA DE ENTRADA & MENSAGENS)   */}
       {/* ---------------------------------------------------- */}
       {status.connected && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
           {/* Coluna Esquerda: Pastas & Filtros (3 colunas) */}
-          <div className="lg:col-span-3 space-y-4">
+          <div
+            className={`${
+              selectedEmail ? "hidden lg:block" : "block"
+            } lg:col-span-3 space-y-3 sm:space-y-4`}
+          >
             {/* Search Input */}
             <div className="relative">
               <Search className="w-4 h-4 text-[#71717a] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -754,18 +758,18 @@ export default function EmailPage() {
             </div>
 
             {/* Folders in Pill (Inbox, Sent, Archived, Spam, Trash) */}
-            <div className="bg-[#18191e] border border-white/[0.08] rounded-[24px] p-2 space-y-1 shadow-md select-none">
+            <div className="bg-[#18191e] border border-white/[0.08] rounded-full lg:rounded-[24px] p-1.5 lg:p-2 flex lg:flex-col overflow-x-auto no-scrollbar gap-1.5 lg:gap-0 lg:space-y-1 shadow-md select-none">
               <button
                 type="button"
                 onClick={() => handleSelectFolder("inbox")}
-                className={`w-full flex items-center justify-between px-4 py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   activeFolder === "inbox"
                     ? "bg-white text-[#131316] shadow-sm"
                     : "text-[#a1a1aa] hover:text-white hover:bg-white/[0.04]"
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <Inbox className="w-4 h-4" />
+                <div className="flex items-center gap-2 lg:gap-2.5">
+                  <Inbox className="w-4 h-4 shrink-0" />
                   <span>Caixa de Entrada</span>
                 </div>
                 {unreadCount > 0 && (
@@ -784,14 +788,14 @@ export default function EmailPage() {
               <button
                 type="button"
                 onClick={() => handleSelectFolder("sent")}
-                className={`w-full flex items-center justify-between px-4 py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   activeFolder === "sent"
                     ? "bg-white text-[#131316] shadow-sm"
                     : "text-[#a1a1aa] hover:text-white hover:bg-white/[0.04]"
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <Send className="w-4 h-4" />
+                <div className="flex items-center gap-2 lg:gap-2.5">
+                  <Send className="w-4 h-4 shrink-0" />
                   <span>Enviados</span>
                 </div>
               </button>
@@ -799,14 +803,14 @@ export default function EmailPage() {
               <button
                 type="button"
                 onClick={() => handleSelectFolder("archived")}
-                className={`w-full flex items-center justify-between px-4 py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   activeFolder === "archived"
                     ? "bg-white text-[#131316] shadow-sm"
                     : "text-[#a1a1aa] hover:text-white hover:bg-white/[0.04]"
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <Archive className="w-4 h-4" />
+                <div className="flex items-center gap-2 lg:gap-2.5">
+                  <Archive className="w-4 h-4 shrink-0" />
                   <span>Arquivados</span>
                 </div>
               </button>
@@ -814,14 +818,14 @@ export default function EmailPage() {
               <button
                 type="button"
                 onClick={() => handleSelectFolder("spam")}
-                className={`w-full flex items-center justify-between px-4 py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   activeFolder === "spam"
                     ? "bg-amber-500/20 text-amber-200 border border-amber-500/30"
                     : "text-[#a1a1aa] hover:text-amber-300 hover:bg-white/[0.04]"
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <ShieldAlert className="w-4 h-4" />
+                <div className="flex items-center gap-2 lg:gap-2.5">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
                   <span>Spam / Lixo</span>
                 </div>
               </button>
@@ -829,14 +833,14 @@ export default function EmailPage() {
               <button
                 type="button"
                 onClick={() => handleSelectFolder("trash")}
-                className={`w-full flex items-center justify-between px-4 py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   activeFolder === "trash"
                     ? "bg-red-500/20 text-red-300 border border-red-500/30"
                     : "text-[#a1a1aa] hover:text-red-400 hover:bg-white/[0.04]"
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <Trash2 className="w-4 h-4" />
+                <div className="flex items-center gap-2 lg:gap-2.5">
+                  <Trash2 className="w-4 h-4 shrink-0" />
                   <span>Lixeira</span>
                 </div>
               </button>

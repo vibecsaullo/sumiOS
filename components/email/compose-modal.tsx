@@ -139,7 +139,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="relative w-full max-w-xl bg-[#18191e] border border-white/[0.12] rounded-[32px] p-6 sm:p-8 shadow-2xl z-10 animate-scale-in max-h-[90vh] overflow-y-auto no-scrollbar">
+      <div className="relative w-[calc(100vw-24px)] max-w-xl bg-[#18191e] border border-white/[0.12] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in max-h-[90dvh] overflow-y-auto no-scrollbar">
         {/* Header */}
         <div className="flex items-center justify-between pb-5 border-b border-white/[0.08]">
           <div className="flex items-center gap-3">

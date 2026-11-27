@@ -69,9 +69,9 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
   const isArchived = email.folder === "archived";
 
   return (
-    <div className="bg-[#18191e] border border-white/[0.08] rounded-[28px] p-6 sm:p-8 space-y-6 animate-fade-in shadow-xl">
+    <div className="bg-[#18191e] border border-white/[0.08] rounded-[24px] sm:rounded-[28px] p-4 sm:p-8 space-y-5 sm:space-y-6 animate-fade-in shadow-xl">
       {/* Top Navigation & Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-4 border-b border-white/[0.08]">
         <button
           type="button"
           onClick={onBack}

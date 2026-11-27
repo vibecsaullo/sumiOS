@@ -509,7 +509,7 @@ export default function LeadsPage() {
       </div>
 
       {/* 4. Pipeline Kanban 100% Dinâmico com Drag & Drop */}
-      <section className="flex gap-4 overflow-x-auto pb-8 pt-2 no-scrollbar items-start min-h-[480px]">
+      <section className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-8 pt-2 no-scrollbar items-start min-h-[480px]">
         {sortedColumns.map((column, colIndex) => {
           const colLeads = filteredLeads.filter((l) => l.columnId === column.id);
           const colTotalValue = colLeads.reduce((acc, l) => acc + (l.value || 0), 0);
@@ -521,7 +521,7 @@ export default function LeadsPage() {
               onDragOver={(e) => handleDragOver(e, column.id)}
               onDragLeave={handleDragLeave}
               onDrop={(e) => handleDrop(e, column.id)}
-              className={`flex flex-col flex-1 min-w-[280px] max-w-[340px] rounded-[24px] p-4 transition-all duration-200 select-none ${
+              className={`flex flex-col flex-1 min-w-[82vw] sm:min-w-[300px] max-w-[340px] snap-center rounded-[24px] p-4 transition-all duration-200 select-none ${
                 isDragOver
                   ? "bg-[#18191e] border-2 border-pastel-lavender-accent shadow-xl scale-[1.01]"
                   : "bg-[#18191e]/60 border border-white/[0.06] hover:border-white/15"

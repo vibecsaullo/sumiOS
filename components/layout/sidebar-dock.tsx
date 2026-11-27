@@ -13,7 +13,6 @@ import {
   HelpCircle,
   Settings,
   Sun,
-  LogOut,
   Workflow,
   MessageCircle,
   LucideIcon,
@@ -57,7 +56,12 @@ export const SidebarDock: React.FC = () => {
     { icon: LayoutGrid, label: "Estúdio", href: "/estudio" },
     { icon: Share2, label: "Leads", href: "/leads" },
     { icon: Workflow, label: "Fluxograma", href: "/fluxograma" },
-    { icon: MessageCircle, label: "WhatsApp", href: "/whatsapp", hasBadge: whatsappStatus === "connected" },
+    {
+      icon: MessageCircle,
+      label: "WhatsApp",
+      href: "/whatsapp",
+      hasBadge: whatsappStatus === "connected",
+    },
     { icon: Phone, label: "Clientes", href: "/clientes" },
     { icon: Clock, label: "Temporizador", href: "/timer" },
   ];
@@ -67,39 +71,159 @@ export const SidebarDock: React.FC = () => {
     { icon: Settings, label: "Configurações", href: "/configuracoes" },
   ];
 
+  const mobileNavItems: DockItem[] = [
+    { icon: Home, label: "Início", href: "/" },
+    { icon: LayoutGrid, label: "Estúdio", href: "/estudio" },
+    { icon: Share2, label: "Leads", href: "/leads" },
+    {
+      icon: MessageCircle,
+      label: "WhatsApp",
+      href: "/whatsapp",
+      hasBadge: whatsappStatus === "connected",
+    },
+  ];
+
+  const isConfigActive = pathname.startsWith("/configuracoes");
+
   return (
-    <aside
-      className="fixed left-4 top-4 bottom-4 w-16 bg-[#131316] border border-white/[0.08] rounded-[28px] flex flex-col items-center justify-between py-5 z-40 shadow-2xl select-none"
-      aria-label="Barra de ferramentas lateral"
-    >
-      {/* Top / Main Navigation Icons */}
-      <div className="flex flex-col items-center gap-2.5 w-full">
-        {mainItems.map((item) => {
+    <>
+      {/* ─── DESKTOP VERTICAL DOCK (hidden md:flex) ─── */}
+      <aside
+        className="fixed left-4 top-4 bottom-4 w-16 bg-[#131316] border border-white/[0.08] rounded-[28px] hidden md:flex flex-col items-center justify-between py-5 z-40 shadow-2xl select-none"
+        aria-label="Barra de ferramentas lateral"
+      >
+        {/* Top / Main Navigation Icons */}
+        <div className="flex flex-col items-center gap-2.5 w-full">
+          {mainItems.map((item) => {
+            const Icon = item.icon;
+            const isActive =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                title={item.label}
+                className={cn(
+                  "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
+                  isActive
+                    ? "bg-white text-[#131316] shadow-sm"
+                    : "text-[#a1a1aa] hover:text-white hover:bg-white/[0.08]"
+                )}
+              >
+                <Icon className="w-5 h-5" strokeWidth={1.8} />
+
+                {/* Status Badge for WhatsApp */}
+                {item.label === "WhatsApp" && (
+                  <>
+                    {whatsappStatus === "connected" && (
+                      <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-[#131316] animate-pulse" />
+                    )}
+                    {whatsappUnread > 0 && (
+                      <span className="absolute -top-1 -right-1 bg-pastel-mint text-pastel-mint-text text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border border-[#131316]">
+                        {whatsappUnread}
+                      </span>
+                    )}
+                  </>
+                )}
+
+                {/* Floating Tooltip */}
+                <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#18191e] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
+                  {item.label}
+                </span>
+              </Link>
+            );
+          })}
+
+          {/* Magic AI Button */}
+          <div className="pt-1">
+            <button
+              type="button"
+              title="Assistente IA (Mágico)"
+              className="group relative w-10 h-10 rounded-full bg-magic-gradient flex items-center justify-center text-white shadow-glow hover:scale-105 active:scale-95 transition-all duration-200"
+            >
+              <Sparkles className="w-5 h-5 text-white animate-pulse" strokeWidth={1.8} />
+
+              <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#18191e] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
+                Assistente IA
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Icons */}
+        <div className="flex flex-col items-center gap-2.5 w-full">
+          <div className="w-6 h-[1px] bg-white/[0.08] my-1" />
+
+          {bottomItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = pathname.startsWith(item.href);
+
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                title={item.label}
+                className={cn(
+                  "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
+                  isActive
+                    ? "bg-white text-[#131316] shadow-sm"
+                    : "text-[#a1a1aa] hover:text-white hover:bg-white/[0.08]"
+                )}
+              >
+                <Icon className="w-5 h-5" strokeWidth={1.8} />
+
+                <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#18191e] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
+                  {item.label}
+                </span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            title="Modo Escuro Ativo"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#71717a] hover:text-white hover:bg-white/[0.08] transition-colors"
+          >
+            <Sun className="w-4 h-4" strokeWidth={1.8} />
+          </button>
+
+          <div className="pt-1">
+            <div className="w-9 h-9 rounded-full bg-pastel-mint text-pastel-mint-text font-bold text-xs flex items-center justify-center shadow-md ring-2 ring-white/10">
+              SS
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* ─── MOBILE FLOATING BOTTOM NAVIGATION BAR (flex md:hidden) ─── */}
+      <nav
+        className="fixed bottom-3 left-3 right-3 h-14 bg-[#131316]/95 backdrop-blur-xl border border-white/10 rounded-full px-3 flex md:hidden items-center justify-around z-50 shadow-2xl select-none"
+        aria-label="Navegação inferior mobile"
+      >
+        {mobileNavItems.map((item) => {
           const Icon = item.icon;
           const isActive =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname.startsWith(item.href);
+            item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
 
           return (
             <Link
               key={item.label}
               href={item.href}
-              title={item.label}
+              aria-label={item.label}
               className={cn(
-                "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
+                "relative w-10 h-10 rounded-full flex items-center justify-center transition-colors",
                 isActive
                   ? "bg-white text-[#131316] shadow-sm"
-                  : "text-[#a1a1aa] hover:text-white hover:bg-white/[0.08]"
+                  : "text-[#a1a1aa] hover:text-white active:bg-white/[0.08]"
               )}
             >
               <Icon className="w-5 h-5" strokeWidth={1.8} />
 
-              {/* Status Badge for WhatsApp */}
               {item.label === "WhatsApp" && (
                 <>
                   {whatsappStatus === "connected" && (
-                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-[#131316] animate-pulse" />
+                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-[#131316]" />
                   )}
                   {whatsappUnread > 0 && (
                     <span className="absolute -top-1 -right-1 bg-pastel-mint text-pastel-mint-text text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border border-[#131316]">
@@ -108,77 +232,33 @@ export const SidebarDock: React.FC = () => {
                   )}
                 </>
               )}
-
-              {/* Floating Tooltip */}
-              <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#18191e] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
-                {item.label}
-              </span>
             </Link>
           );
         })}
 
-        {/* Magic AI Button */}
-        <div className="pt-1">
-          <button
-            type="button"
-            title="Assistente IA (Mágico)"
-            className="group relative w-10 h-10 rounded-full bg-magic-gradient flex items-center justify-center text-white shadow-glow hover:scale-105 active:scale-95 transition-all duration-200"
-          >
-            <Sparkles className="w-5 h-5 text-white animate-pulse" strokeWidth={1.8} />
-
-            <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#18191e] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
-              Assistente IA
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* Bottom Icons */}
-      <div className="flex flex-col items-center gap-2.5 w-full">
-        {/* Subtle Divider */}
-        <div className="w-6 h-[1px] bg-white/[0.08] my-1" />
-
-        {bottomItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = pathname.startsWith(item.href);
-
-          return (
-            <Link
-              key={item.label}
-              href={item.href}
-              title={item.label}
-              className={cn(
-                "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
-                isActive
-                  ? "bg-white text-[#131316] shadow-sm"
-                  : "text-[#a1a1aa] hover:text-white hover:bg-white/[0.08]"
-              )}
-            >
-              <Icon className="w-5 h-5" strokeWidth={1.8} />
-
-              <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#18191e] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
-                {item.label}
-              </span>
-            </Link>
-          );
-        })}
-
-        {/* Theme Toggle (Dark only indicator in SumiOS) */}
+        {/* IA Mágico Mobile Button */}
         <button
           type="button"
-          title="Modo Escuro Ativo"
-          className="w-10 h-10 rounded-full flex items-center justify-center text-[#71717a] hover:text-white hover:bg-white/[0.08] transition-colors"
+          aria-label="Assistente IA"
+          className="w-10 h-10 rounded-full bg-magic-gradient flex items-center justify-center text-white shadow-glow active:scale-95 transition-transform"
         >
-          <Sun className="w-4 h-4" strokeWidth={1.8} />
+          <Sparkles className="w-5 h-5 text-white" strokeWidth={1.8} />
         </button>
 
-        {/* User Avatar Pill */}
-        <div className="pt-1">
-          <div className="w-9 h-9 rounded-full bg-pastel-mint text-pastel-mint-text font-bold text-xs flex items-center justify-center shadow-md ring-2 ring-white/10">
-            SS
-          </div>
-        </div>
-      </div>
-    </aside>
+        {/* Configurações Mobile Button */}
+        <Link
+          href="/configuracoes"
+          aria-label="Configurações"
+          className={cn(
+            "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
+            isConfigActive
+              ? "bg-white text-[#131316] shadow-sm"
+              : "text-[#a1a1aa] hover:text-white active:bg-white/[0.08]"
+          )}
+        >
+          <Settings className="w-5 h-5" strokeWidth={1.8} />
+        </Link>
+      </nav>
+    </>
   );
 };

@@ -284,7 +284,7 @@ export default function FinanceiroPage() {
           <span className="text-[12px] font-bold uppercase tracking-wider text-[#a1a1aa] block">
             RECEBIDO EM {currentMonthName.toUpperCase()}
           </span>
-          <div className="font-display text-[52px] font-extrabold text-white leading-tight my-1">
+          <div className="font-display text-4xl sm:text-[52px] font-extrabold text-white leading-tight my-1">
             {formatBRL(metrics.receivedThisMonth)}
           </div>
           <p className="text-xs text-[#a1a1aa] font-medium">
@@ -414,7 +414,7 @@ export default function FinanceiroPage() {
       {/* 4. Painéis de Histórico & Recebimentos */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Painel 1: Faturamento Últimos 6 Meses */}
-        <div className="lg:col-span-5 rounded-[28px] p-6 sm:p-7 bg-[#18191e] border border-white/10 flex flex-col justify-between min-h-[360px] shadow-lg">
+        <div className="lg:col-span-5 rounded-[24px] sm:rounded-[28px] p-4 sm:p-7 bg-[#18191e] border border-white/10 flex flex-col justify-between min-h-[340px] sm:min-h-[360px] shadow-lg">
           <div>
             <div className="flex items-center justify-between">
               <div>
@@ -509,7 +509,7 @@ export default function FinanceiroPage() {
         </div>
 
         {/* Painel 2: Próximos Recebimentos */}
-        <div className="lg:col-span-7 rounded-[28px] p-6 sm:p-7 bg-[#18191e] border border-white/10 flex flex-col justify-between min-h-[360px] shadow-lg">
+        <div className="lg:col-span-7 rounded-[24px] sm:rounded-[28px] p-4 sm:p-7 bg-[#18191e] border border-white/10 flex flex-col justify-between min-h-[340px] sm:min-h-[360px] shadow-lg">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
               <div>

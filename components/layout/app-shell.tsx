@@ -28,12 +28,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <SidebarDock />
 
       {/* Main Content Area */}
-      <div className="relative z-10 flex flex-col min-h-screen pl-20 md:pl-24">
+      <div className="relative z-10 flex flex-col min-h-screen pl-0 md:pl-24 pb-24 md:pb-16">
         {/* Top Floating Navbar */}
         <TopNavbar onOpenCreate={() => setCreateModalOpen(true)} />
 
         {/* Page Children */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 pb-16 pt-2 max-w-[1600px] w-full mx-auto animate-fade-in">
+        <main className="flex-1 px-3 sm:px-6 lg:px-8 pb-8 md:pb-16 pt-2 max-w-[1600px] w-full mx-auto animate-fade-in">
           {children}
         </main>
       </div>

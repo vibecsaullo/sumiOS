@@ -193,7 +193,7 @@ export default function EstudioPage() {
             Enviar para o cliente
           </Button>
 
-          <div className="w-60">
+          <div className="w-full sm:w-60">
             <Input
               isSearch
               placeholder="Buscar projeto ou cliente"
@@ -306,11 +306,11 @@ export default function EstudioPage() {
       </section>
 
       {/* Kanban Pipeline Board */}
-      <section className="flex gap-4 overflow-x-auto pb-6 pt-2">
+      <section className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-6 pt-2 no-scrollbar">
         {columns.map((column) => (
           <div
             key={column.id}
-            className="flex flex-col flex-1 min-w-[300px] max-w-[380px] bg-[#18191e]/60 border border-white/[0.06] rounded-[24px] p-4 select-none"
+            className="flex flex-col flex-1 min-w-[82vw] sm:min-w-[300px] max-w-[380px] snap-center bg-[#18191e]/60 border border-white/[0.06] rounded-[24px] p-4 select-none"
           >
             {/* Column Header */}
             <div className="flex items-center justify-between pb-2 px-1">
