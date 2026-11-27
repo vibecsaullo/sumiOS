@@ -1177,11 +1177,14 @@ export default function WhatsAppPage() {
     }
   };
 
+  const hasRequestedInitialQrRef = useRef(false);
+
   // Fetch dynamic real QR code via Baileys
-  const fetchQrCode = useCallback(async () => {
+  const fetchQrCode = useCallback(async (forceRefresh = false) => {
     try {
-      setLoadingQr(true);
-      fetchChats();
+      if (forceRefresh || !qrCode) {
+        setLoadingQr(true);
+      }
       const res = await fetch("/api/whatsapp/qr");
       if (res.ok) {
         const data = await res.json();
@@ -1203,7 +1206,7 @@ export default function WhatsAppPage() {
           fetchChats();
         } else {
           setStatus(data.status || "connecting");
-          if (!qr || data.hasCachedChats) {
+          if (data.hasCachedChats) {
             fetchChats();
           }
         }
@@ -1214,11 +1217,13 @@ export default function WhatsAppPage() {
       setLoadingQr(false);
       setLoadingStatus(false);
     }
-  }, [fetchChats]);
+  }, [fetchChats, qrCode]);
 
-  // Initial QR / status check
+  // Initial QR / status check (runs only once on mount)
   useEffect(() => {
-    fetchQrCode();
+    if (hasRequestedInitialQrRef.current) return;
+    hasRequestedInitialQrRef.current = true;
+    fetchQrCode(true);
   }, [fetchQrCode]);
 
   const isSessionActive = status === "connected" || (chats.length > 0 && !qrCode);
@@ -1467,17 +1472,20 @@ export default function WhatsAppPage() {
     [messages, visibleMsgLimit]
   );
 
-  // Poll status every 2 seconds ONLY when not connected
+  // Poll status every 3s ONLY when not connected and SSE is not open
   useEffect(() => {
     if (status === "connected") return;
 
     const interval = setInterval(async () => {
+      if (sseRef.current && sseRef.current.readyState === 1 && qrCode) {
+        return;
+      }
       try {
         const res = await fetch("/api/whatsapp/status");
         if (res.ok) {
           const data = await res.json();
           const qr = data.qr || data.qrCode;
-          if (qr) {
+          if (qr && qr !== qrCode) {
             setQrCode(qr);
           }
           if (data.profile) {
@@ -1489,13 +1497,13 @@ export default function WhatsAppPage() {
             fetchChats();
           } else {
             setStatus(data.status || "connecting");
-            if (!qr || data.hasCachedChats) {
+            if (data.hasCachedChats) {
               fetchChats();
             }
           }
         }
       } catch {}
-    }, 2000);
+    }, 3000);
 
     return () => clearInterval(interval);
   }, [status, qrCode, fetchChats]);
@@ -2255,7 +2263,7 @@ export default function WhatsAppPage() {
             <div className="mt-6">
               <button
                 type="button"
-                onClick={fetchQrCode}
+                onClick={() => fetchQrCode(true)}
                 disabled={loadingQr}
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white font-bold text-xs sm:text-sm transition-colors shadow-md cursor-pointer disabled:opacity-50"
               >

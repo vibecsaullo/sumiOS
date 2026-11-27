@@ -98,24 +98,26 @@ export default function EmailPage() {
         if (emailToFetch) baseParams.set("email", emailToFetch);
         baseParams.set("folder", folder);
 
-        let showedDiskCache = false;
+        let showedInstantCache = false;
+        const storageKey = `sumios_email_cache_${emailToFetch || "default"}_${folder}`;
         if (!pageToken && !isSilent) {
-          setLoadingMessages(true);
           try {
-            const cacheRes = await fetch(
-              `/api/email/inbox?${baseParams.toString()}&cacheOnly=true`
-            );
-            if (cacheRes.ok) {
-              const cacheData = await cacheRes.json();
-              if (cacheData.hasCache && Array.isArray(cacheData.messages)) {
-                setMessages(cacheData.messages);
-                setNextPageToken(cacheData.nextPageToken || undefined);
+            const rawLocal = typeof window !== "undefined" ? sessionStorage.getItem(storageKey) : null;
+            if (rawLocal) {
+              const parsedLocal = JSON.parse(rawLocal);
+              if (Array.isArray(parsedLocal?.messages) && parsedLocal.messages.length > 0) {
+                setMessages(parsedLocal.messages);
+                setNextPageToken(parsedLocal.nextPageToken || undefined);
                 setLoadingMessages(false);
                 setIsSyncingSilent(true);
-                showedDiskCache = true;
+                showedInstantCache = true;
               }
             }
           } catch {}
+
+          if (!showedInstantCache) {
+            setLoadingMessages(true);
+          }
         } else if (pageToken) {
           setLoadingMore(true);
         } else if (isSilent) {
@@ -138,8 +140,19 @@ export default function EmailPage() {
             });
           } else {
             setMessages(data.messages);
+            try {
+              if (typeof window !== "undefined") {
+                sessionStorage.setItem(
+                  storageKey,
+                  JSON.stringify({
+                    messages: data.messages,
+                    nextPageToken: data.nextPageToken || undefined,
+                  })
+                );
+              }
+            } catch {}
           }
-        } else if (!pageToken && !isSilent && !showedDiskCache) {
+        } else if (!pageToken && !isSilent && !showedInstantCache) {
           setMessages([]);
         }
       } catch (err) {

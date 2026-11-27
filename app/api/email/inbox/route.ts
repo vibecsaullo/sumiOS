@@ -73,11 +73,11 @@ export async function GET(req: NextRequest) {
     if (!conn.accessToken.startsWith("mock_")) {
       try {
         if (conn.provider === "google") {
-          const res = await fetchGoogleInboxMessages(conn, 25, folderParam, pageToken);
+          const res = await fetchGoogleInboxMessages(conn, 15, folderParam, pageToken);
           messages = applyOverridesToMessages(conn.emailAddress, folderParam, res.messages);
           nextPageToken = res.nextPageToken;
         } else {
-          const msMsgs = await fetchMicrosoftInboxMessages(conn, 25, folderParam);
+          const msMsgs = await fetchMicrosoftInboxMessages(conn, 15, folderParam);
           messages = applyOverridesToMessages(conn.emailAddress, folderParam, msMsgs);
         }
 
