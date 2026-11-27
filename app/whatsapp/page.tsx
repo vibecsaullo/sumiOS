@@ -3,6 +3,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   MessageCircle,
+  MessageSquare,
+  Inbox,
+  FolderKanban,
+  PanelRight,
   Search,
   RefreshCw,
   LogOut,
@@ -14,6 +18,12 @@ import {
   ShieldCheck,
   Phone,
   Video,
+  Image as ImageIcon,
+  Music,
+  Mic,
+  Play,
+  Pause,
+  SquarePen,
   X,
   FileText,
   Loader2,
@@ -66,6 +76,10 @@ interface AttachmentDraft {
   mimeType: string;
 }
 
+const WAVEFORM_BARS = [
+  32, 65, 45, 88, 52, 74, 38, 95, 62, 42, 78, 84, 48, 92, 58, 36, 72, 64, 40, 82, 54, 68, 44, 50,
+];
+
 function getAvatarBadgeColor(color: WhatsAppChat["color"]) {
   switch (color) {
     case "mint":
@@ -83,6 +97,23 @@ function getAvatarBadgeColor(color: WhatsAppChat["color"]) {
   }
 }
 
+function getPinnedCardGradient(color: WhatsAppChat["color"]) {
+  switch (color) {
+    case "mint":
+      return "from-[#14532d] via-[#1b4332] to-[#0e0e11]";
+    case "lavender":
+      return "from-[#4c1d95] via-[#3b1c71] to-[#0e0e11]";
+    case "ice":
+      return "from-[#0c4a6e] via-[#164e63] to-[#0e0e11]";
+    case "amber":
+      return "from-[#78350f] via-[#5c2d16] to-[#0e0e11]";
+    case "coral":
+      return "from-[#7f1d1d] via-[#5c1919] to-[#0e0e11]";
+    default:
+      return "from-[#4c1d95] via-[#2e1065] to-[#0e0e11]";
+  }
+}
+
 // Helper to match phone numbers ignoring optional Brazilian 9th digit
 function matchesPhoneSearch(chatNum: string, queryDigits: string): boolean {
   if (!queryDigits) return false;
@@ -96,7 +127,134 @@ function matchesPhoneSearch(chatNum: string, queryDigits: string): boolean {
   return false;
 }
 
-// ─── 1. Memoized Chat List Item ──────────────────────────────────────────────
+function formatAudioSeconds(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
+
+// ─── 0. Styled Waveform Audio Player (Dribbble Reference Style) ──────────────
+interface WaveformAudioPlayerProps {
+  src: string;
+  isMe: boolean;
+  isPtt?: boolean;
+}
+
+const WaveformAudioPlayer = React.memo(function WaveformAudioPlayer({
+  src,
+  isMe,
+}: WaveformAudioPlayerProps) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+
+  const togglePlay = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+    } else {
+      el.play().catch(() => {});
+    }
+  };
+
+  return (
+    <div
+      className={`flex items-center gap-3 py-1.5 px-2 rounded-2xl min-w-[220px] sm:min-w-[250px] ${
+        isMe ? "bg-black/15" : "bg-black/20"
+      }`}
+    >
+      <audio
+        ref={audioRef}
+        src={src}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setProgress(0);
+          setCurrentTime(0);
+        }}
+        onLoadedMetadata={(e) => {
+          const d = (e.target as HTMLAudioElement).duration;
+          if (Number.isFinite(d)) setDuration(d);
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.target as HTMLAudioElement;
+          setCurrentTime(el.currentTime);
+          if (el.duration && Number.isFinite(el.duration)) {
+            setProgress((el.currentTime / el.duration) * 100);
+          }
+        }}
+        className="hidden"
+      />
+
+      <button
+        type="button"
+        onClick={togglePlay}
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer shadow-sm ${
+          isMe
+            ? "bg-white text-[#6c5ce7]"
+            : "bg-[#6c5ce7] text-white hover:bg-[#5b4bc4]"
+        }`}
+      >
+        {playing ? (
+          <Pause className="w-4 h-4 fill-current" />
+        ) : (
+          <Play className="w-4 h-4 fill-current ml-0.5" />
+        )}
+      </button>
+
+      <div
+        className="flex-1 flex items-center gap-[3px] h-7 cursor-pointer"
+        onClick={(e) => {
+          const el = audioRef.current;
+          if (!el || !el.duration) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          el.currentTime = ratio * el.duration;
+        }}
+      >
+        {WAVEFORM_BARS.map((heightPct, idx) => {
+          const barPct = (idx / WAVEFORM_BARS.length) * 100;
+          const isPlayed = barPct <= progress;
+          return (
+            <span
+              key={idx}
+              style={{ height: `${heightPct}%` }}
+              className={`flex-1 rounded-full transition-colors ${
+                isMe
+                  ? isPlayed
+                    ? "bg-white"
+                    : "bg-white/35"
+                  : isPlayed
+                  ? "bg-[#8b7cf6]"
+                  : "bg-white/20"
+              }`}
+            />
+          );
+        })}
+      </div>
+
+      <span
+        className={`text-[11px] font-semibold tabular-nums shrink-0 ${
+          isMe ? "text-white/90" : "text-[#a1a1aa]"
+        }`}
+      >
+        {playing || currentTime > 0
+          ? formatAudioSeconds(currentTime)
+          : duration > 0
+          ? formatAudioSeconds(duration)
+          : "0:15"}
+      </span>
+    </div>
+  );
+});
+
+// ─── 1. Memoized Chat List Item (Dribbble Rounded-14 Avatar & Badges) ────────
 interface ChatListItemProps {
   chat: WhatsAppChat;
   isActive: boolean;
@@ -127,13 +285,13 @@ const ChatListItem = React.memo(function ChatListItem({
         e.preventDefault();
         onOpenMenu(chat.id);
       }}
-      className={`group relative w-full flex items-center gap-3 p-3 rounded-[20px] transition-colors cursor-pointer select-none ${
+      className={`group relative w-full flex items-center gap-3 p-2.5 rounded-[18px] transition-all cursor-pointer select-none ${
         isActive
-          ? "bg-white/[0.12] border border-white/20 shadow-sm"
+          ? "bg-[#22232e] border border-white/10 shadow-md"
           : "hover:bg-white/[0.04] border border-transparent"
       }`}
     >
-      {/* Avatar */}
+      {/* Avatar rounded-[14px] */}
       <div className="relative shrink-0">
         {chat.avatar ? (
           <img
@@ -141,14 +299,14 @@ const ChatListItem = React.memo(function ChatListItem({
             alt={chat.name}
             loading="lazy"
             decoding="async"
-            className="w-11 h-11 rounded-full object-cover shadow-sm"
+            className="w-11 h-11 rounded-[14px] object-cover shadow-sm"
             onError={(e) => {
               (e.target as HTMLImageElement).style.display = "none";
             }}
           />
         ) : (
           <div
-            className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-xs ${getAvatarBadgeColor(
+            className={`w-11 h-11 rounded-[14px] flex items-center justify-center font-bold text-xs ${getAvatarBadgeColor(
               chat.color
             )} shadow-sm`}
           >
@@ -156,7 +314,7 @@ const ChatListItem = React.memo(function ChatListItem({
           </div>
         )}
         {isOnline && (
-          <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#16a34a] ring-2 ring-[#18191e]" />
+          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#16a34a] ring-2 ring-[#15161b]" />
         )}
       </div>
 
@@ -164,7 +322,7 @@ const ChatListItem = React.memo(function ChatListItem({
       <div className="flex-1 min-w-0 text-left">
         <div className="flex items-center justify-between gap-1 mb-0.5">
           <div className="flex items-center gap-1.5 min-w-0">
-            <h4 className="text-xs sm:text-[13px] font-bold text-white truncate">
+            <h4 className="text-[13px] font-bold text-white truncate">
               {chat.name}
             </h4>
             {chat.isFavorite && (
@@ -174,9 +332,11 @@ const ChatListItem = React.memo(function ChatListItem({
             {chat.isBlocked && <Ban className="w-3 h-3 text-red-400 shrink-0" />}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {chat.pinned && <Pin className="w-3 h-3 text-pastel-mint-accent rotate-45" />}
-            <span className="text-[10px] text-[#71717a] font-medium">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {chat.unreadCount === 0 && (
+              <CheckCheck className="w-3.5 h-3.5 text-[#6c5ce7] shrink-0" />
+            )}
+            <span className="text-[10.5px] text-[#71717a] font-medium">
               {chat.timestamp}
             </span>
           </div>
@@ -188,8 +348,9 @@ const ChatListItem = React.memo(function ChatListItem({
               digitando...
             </p>
           ) : isRecording ? (
-            <p className="text-xs text-[#4ade80] font-semibold truncate leading-tight">
-              gravando áudio...
+            <p className="text-xs text-[#4ade80] font-semibold truncate leading-tight flex items-center gap-1">
+              <Mic className="w-3 h-3 shrink-0" />
+              <span>Gravando áudio...</span>
             </p>
           ) : (
             <p className="text-xs text-[#a1a1aa] truncate leading-tight">
@@ -199,14 +360,17 @@ const ChatListItem = React.memo(function ChatListItem({
 
           <div className="flex items-center gap-1 shrink-0">
             {chat.lists && chat.lists.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#ece8fd] text-[#4c1d95] max-w-[75px] truncate">
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#ece8fd] text-[#4c1d95] max-w-[70px] truncate">
                 {chat.lists[0]}
               </span>
             )}
             {chat.unreadCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#d8f3e5] text-[#14532d]">
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold bg-[#f97316] text-white flex items-center justify-center shadow-sm">
                 {chat.unreadCount}
               </span>
+            )}
+            {chat.pinned && (
+              <Pin className="w-3.5 h-3.5 text-[#8b7cf6] rotate-45 shrink-0" />
             )}
 
             <button
@@ -229,10 +393,13 @@ const ChatListItem = React.memo(function ChatListItem({
   );
 });
 
-// ─── 2. Memoized Message Bubble (Direct Stream Media & Reply Quote) ──────────
+// ─── 2. Memoized Message Bubble (Lavender Sent Bubble + Waveform Audio) ──────
 interface MessageBubbleProps {
   msg: WhatsAppMessage;
   activeChatName: string;
+  activeChatAvatar?: string;
+  activeChatInitials?: string;
+  activeChatColor?: WhatsAppChat["color"];
   localMediaData?: string;
   isHighlighted?: boolean;
   onReply: (msg: WhatsAppMessage) => void;
@@ -242,6 +409,9 @@ interface MessageBubbleProps {
 const MessageBubble = React.memo(function MessageBubble({
   msg,
   activeChatName,
+  activeChatAvatar,
+  activeChatInitials,
+  activeChatColor = "lavender",
   localMediaData,
   isHighlighted,
   onReply,
@@ -262,11 +432,34 @@ const MessageBubble = React.memo(function MessageBubble({
   return (
     <div
       id={`msg-${msg.id}`}
-      className={`group flex flex-col ${isMe ? "items-end" : "items-start"} transition-all duration-300 ${
-        isHighlighted ? "scale-[1.01]" : ""
-      }`}
+      className={`group flex items-end gap-2.5 ${
+        isMe ? "justify-end" : "justify-start"
+      } transition-all duration-300 ${isHighlighted ? "scale-[1.01]" : ""}`}
     >
-      <div className="relative flex items-center gap-1.5 max-w-[78%]">
+      {/* Avatar pequeno ao lado do balão recebido */}
+      {!isMe && (
+        <div className="shrink-0 mb-0.5">
+          {activeChatAvatar ? (
+            <img
+              src={activeChatAvatar}
+              alt={activeChatName}
+              loading="lazy"
+              decoding="async"
+              className="w-7 h-7 rounded-[10px] object-cover shadow-sm"
+            />
+          ) : (
+            <div
+              className={`w-7 h-7 rounded-[10px] flex items-center justify-center font-bold text-[10px] ${getAvatarBadgeColor(
+                activeChatColor
+              )}`}
+            >
+              {activeChatInitials || activeChatName.slice(0, 2).toUpperCase()}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="relative flex items-center gap-1.5 max-w-[82%] sm:max-w-[75%]">
         {/* Botão Responder (aparece à esquerda nas minhas mensagens) */}
         {isMe && (
           <button
@@ -280,37 +473,37 @@ const MessageBubble = React.memo(function MessageBubble({
         )}
 
         <div
-          className={`p-3.5 shadow-md transition-all duration-300 ${
+          className={`px-4 py-3 shadow-md transition-all duration-300 ${
             isHighlighted
-              ? "ring-2 ring-[#4ade80] bg-[#4ade80]/20 text-white rounded-2xl"
+              ? "ring-2 ring-[#4ade80] bg-[#4ade80]/20 text-white rounded-[20px]"
               : isMe
-              ? "bg-[#d8f3e5]/10 border border-[#d8f3e5]/25 text-white rounded-2xl rounded-tr-none"
-              : "bg-[#1c1d24] border border-white/[0.08] text-white/90 rounded-2xl rounded-tl-none"
+              ? "bg-[#6c5ce7] text-white rounded-[20px] rounded-tr-md shadow-[#6c5ce7]/20"
+              : "bg-[#22232c] border border-white/[0.06] text-white/95 rounded-[20px] rounded-tl-md"
           }`}
         >
-          {/* Bloco de Citação dentro do balão (Igual ao Print 2 do WhatsApp Web) */}
+          {/* Bloco de Citação dentro do balão */}
           {msg.replyTo && (
             <div
               onClick={() => onJumpToMessage(msg.replyTo?.id)}
               title={msg.replyTo.id ? "Ir para a mensagem original" : undefined}
-              className={`bg-black/30 hover:bg-black/40 border-l-4 ${
-                isQuotedMe ? "border-l-[#f472b6]" : "border-l-[#4ade80]"
+              className={`bg-black/25 hover:bg-black/35 border-l-4 ${
+                isQuotedMe ? "border-l-[#ffdcd5]" : "border-l-[#d8f3e5]"
               } rounded-xl px-3 py-2 mb-2 text-xs cursor-pointer transition-colors select-none`}
             >
               <p
-                className={`font-bold text-[12px] leading-snug mb-0.5 ${
-                  isQuotedMe ? "text-[#f472b6]" : "text-[#4ade80]"
+                className={`font-bold text-[11.5px] leading-snug mb-0.5 ${
+                  isQuotedMe ? "text-[#ffdcd5]" : "text-[#d8f3e5]"
                 }`}
               >
                 {quotedSender}
               </p>
-              <p className="text-[#d4d4d8] text-[12.5px] line-clamp-3 leading-snug">
+              <p className="text-white/85 text-[12px] line-clamp-3 leading-snug">
                 {msg.replyTo.text}
               </p>
             </div>
           )}
 
-          {/* 1. Mídia: Imagem (Renderização Direta Automática) */}
+          {/* 1. Mídia: Imagem */}
           {msg.mediaType === "image" && mediaUrl && (
             <div className="mb-2">
               <img
@@ -318,39 +511,36 @@ const MessageBubble = React.memo(function MessageBubble({
                 alt={msg.text || "Imagem WhatsApp"}
                 loading="lazy"
                 decoding="async"
-                className="max-w-[280px] max-h-[320px] rounded-2xl object-cover cursor-pointer border border-white/10 hover:opacity-95 transition-opacity"
+                className="max-w-[270px] sm:max-w-[300px] max-h-[320px] rounded-[18px] object-cover cursor-pointer border border-white/10 hover:opacity-95 transition-opacity"
                 onClick={() => window.open(mediaUrl, "_blank")}
               />
             </div>
           )}
 
-          {/* 2. Mídia: Áudio ou Mensagem de voz (PTT) (Renderização Direta Automática) */}
+          {/* 2. Mídia: Áudio ou Mensagem de voz com Waveform */}
           {(msg.mediaType === "audio" || msg.mediaType === "audio_ptt") && mediaUrl && (
-            <div className="mb-2">
-              <div className="p-2.5 rounded-2xl bg-black/25 border border-white/10 flex flex-col gap-1.5 min-w-[240px]">
-                <span className="text-[11px] font-bold text-pastel-lavender-accent flex items-center gap-1.5">
-                  <span>
-                    {msg.mediaType === "audio_ptt" ? "🎤 Mensagem de voz" : "🎵 Áudio"}
-                  </span>
-                </span>
-                <audio controls preload="metadata" src={mediaUrl} className="w-60 h-9" />
-              </div>
+            <div className="mb-1">
+              <WaveformAudioPlayer
+                src={mediaUrl}
+                isMe={isMe}
+                isPtt={msg.mediaType === "audio_ptt"}
+              />
             </div>
           )}
 
-          {/* 3. Mídia: Vídeo (Renderização Direta Automática) */}
+          {/* 3. Mídia: Vídeo */}
           {msg.mediaType === "video" && mediaUrl && (
             <div className="mb-2">
               <video
                 controls
                 preload="metadata"
                 src={mediaUrl}
-                className="max-w-[280px] max-h-[320px] rounded-2xl border border-white/10"
+                className="max-w-[270px] sm:max-w-[300px] max-h-[320px] rounded-[18px] border border-white/10"
               />
             </div>
           )}
 
-          {/* 4. Mídia: Documento (Link Direto de Download) */}
+          {/* 4. Mídia: Documento */}
           {msg.mediaType === "document" && mediaUrl && (
             <div className="mb-2">
               <a
@@ -358,10 +548,10 @@ const MessageBubble = React.memo(function MessageBubble({
                 download={msg.fileName || "arquivo"}
                 className="p-2.5 rounded-2xl bg-black/25 hover:bg-black/35 border border-white/10 flex items-center gap-2.5 text-xs text-white transition-colors"
               >
-                <FileText className="w-4 h-4 text-pastel-ice-accent shrink-0" />
+                <FileText className="w-4 h-4 text-[#ece8fd] shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold truncate">{msg.fileName || "arquivo"}</p>
-                  <span className="text-[10px] text-pastel-mint-accent flex items-center gap-1 mt-0.5">
+                  <span className="text-[10px] text-[#d8f3e5] flex items-center gap-1 mt-0.5">
                     <Download className="w-3 h-3" />
                     <span>Baixar arquivo</span>
                   </span>
@@ -370,7 +560,7 @@ const MessageBubble = React.memo(function MessageBubble({
             </div>
           )}
 
-          {/* 5. Mídia: Sticker (Renderização Direta Automática) */}
+          {/* 5. Mídia: Sticker */}
           {msg.mediaType === "sticker" && mediaUrl && (
             <div className="mb-2">
               <img
@@ -378,7 +568,7 @@ const MessageBubble = React.memo(function MessageBubble({
                 alt="Figurinha"
                 loading="lazy"
                 decoding="async"
-                className="w-36 h-36 object-contain"
+                className="w-36 h-36 object-contain rounded-[18px]"
               />
             </div>
           )}
@@ -401,23 +591,27 @@ const MessageBubble = React.memo(function MessageBubble({
               </p>
             )}
 
-          {/* Timestamp & Status Check (✓, ✓✓ cinza, ✓✓ azul) */}
-          <div className="flex items-center justify-end gap-1.5 mt-1 text-[10px] text-[#71717a]">
+          {/* Timestamp & Status Check */}
+          <div
+            className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] ${
+              isMe ? "text-white/75" : "text-[#71717a]"
+            }`}
+          >
             <span>{msg.timestamp}</span>
             {isMe && (
               <span className="inline-flex items-center">
                 {msg.status === "failed" ? (
-                  <span className="text-red-400 font-bold" title={msg.errorText}>
-                    ⚠️ Falha ao enviar
+                  <span className="text-red-200 font-bold" title={msg.errorText}>
+                    ⚠️ Falha
                   </span>
                 ) : msg.status === "pending" ? (
-                  <Clock className="w-3 h-3 text-[#71717a]" />
+                  <Clock className="w-3 h-3 text-white/70" />
                 ) : msg.status === "read" ? (
-                  <CheckCheck className="w-3.5 h-3.5 text-[#38bdf8]" />
+                  <CheckCheck className="w-3.5 h-3.5 text-[#7dd3fc]" />
                 ) : msg.status === "delivered" ? (
-                  <CheckCheck className="w-3.5 h-3.5 text-[#71717a]" />
+                  <CheckCheck className="w-3.5 h-3.5 text-white/80" />
                 ) : (
-                  <Check className="w-3.5 h-3.5 text-[#71717a]" />
+                  <Check className="w-3.5 h-3.5 text-white/80" />
                 )}
               </span>
             )}
@@ -440,7 +634,7 @@ const MessageBubble = React.memo(function MessageBubble({
   );
 });
 
-// ─── 3. Isolated Memoized Chat Input Footer (Zero lag on typing) ─────────────
+// ─── 3. Isolated Memoized Chat Input Footer (Dribbble Pill Bar) ──────────────
 interface ChatInputFooterProps {
   activeChatName: string;
   isSending: boolean;
@@ -505,18 +699,18 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   };
 
   return (
-    <div className="p-3 sm:p-4 border-t border-white/[0.08] bg-[#131316] shrink-0">
-      {/* Barra de Reply acima do input (Igual ao Print 1 do WhatsApp Web) */}
+    <div className="p-3 sm:p-4 border-t border-white/[0.06] bg-[#15161b] shrink-0">
+      {/* Barra de Reply acima do input */}
       {replyingTo && (
         <div
-          className={`mb-2.5 px-3.5 py-2.5 rounded-2xl bg-[#18191e] border border-white/10 border-l-4 ${
-            replyingTo.sender === "me" ? "border-l-[#f472b6]" : "border-l-[#38bdf8]"
+          className={`mb-2.5 px-3.5 py-2.5 rounded-2xl bg-[#1f2029] border border-white/10 border-l-4 ${
+            replyingTo.sender === "me" ? "border-l-[#6c5ce7]" : "border-l-[#4ade80]"
           } flex items-center justify-between text-xs text-white`}
         >
           <div className="min-w-0 pr-3 flex-1">
             <p
               className={`font-bold text-[12px] leading-snug ${
-                replyingTo.sender === "me" ? "text-[#f472b6]" : "text-[#38bdf8]"
+                replyingTo.sender === "me" ? "text-[#a29bfe]" : "text-[#4ade80]"
               }`}
             >
               {replyingTo.sender === "me" ? "Você" : activeChatName}
@@ -538,7 +732,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
 
       {/* Attachment Preview Bar */}
       {selectedAttachment && (
-        <div className="mb-2.5 px-3.5 py-2 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center justify-between text-xs text-white max-w-md">
+        <div className="mb-2.5 px-3.5 py-2 rounded-2xl bg-[#1f2029] border border-white/10 flex items-center justify-between text-xs text-white max-w-md">
           <div className="flex items-center gap-2.5 truncate">
             {selectedAttachment.type === "image" && selectedAttachment.base64 ? (
               <img
@@ -547,7 +741,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
                 className="w-9 h-9 rounded-lg object-cover border border-white/10 shrink-0"
               />
             ) : (
-              <Paperclip className="w-4 h-4 text-pastel-mint-accent shrink-0" />
+              <Paperclip className="w-4 h-4 text-[#a29bfe] shrink-0" />
             )}
             <div className="min-w-0">
               <p className="font-semibold truncate">{selectedAttachment.name}</p>
@@ -566,12 +760,15 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex items-center gap-2">
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-[20px] bg-[#1f2029] border border-white/[0.08] focus-within:border-[#6c5ce7]/60 px-3 py-1.5 flex items-center gap-2 transition-colors"
+      >
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
           title="Anexar imagem, áudio ou documento"
-          className="w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          className="w-9 h-9 rounded-full hover:bg-white/10 text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
         >
           <Paperclip className="w-4 h-4" />
         </button>
@@ -585,22 +782,22 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
         <input
           ref={textInputRef}
           type="text"
-          placeholder="Mensagem..."
+          placeholder="Escreva sua mensagem..."
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
-          className="flex-1 bg-white/[0.05] border border-white/10 focus:border-white/25 rounded-full px-5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 outline-none transition-colors"
+          className="flex-1 bg-transparent px-2 py-2 text-xs sm:text-sm text-white placeholder-[#71717a] outline-none"
         />
 
         <button
           type="submit"
           disabled={isSending || (!inputText.trim() && !selectedAttachment)}
           title="Enviar mensagem"
-          className="w-10 h-10 rounded-full bg-white text-black hover:bg-white/90 flex items-center justify-center transition-transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+          className="w-9 h-9 rounded-full bg-[#6c5ce7] hover:bg-[#5b4bc4] text-white flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0 shadow-md shadow-[#6c5ce7]/25 cursor-pointer"
         >
           {isSending ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : (
-            <Send className="w-4 h-4" strokeWidth={2.4} />
+            <Send className="w-4 h-4" strokeWidth={2.3} />
           )}
         </button>
       </form>
@@ -627,6 +824,8 @@ export default function WhatsAppPage() {
   const [activeFilter, setActiveFilter] = useState<ChatFilterTab>("all");
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<"list" | "chat">("list");
+  const [showInfoPanel, setShowInfoPanel] = useState<boolean>(true);
+  const [showRailListsPopover, setShowRailListsPopover] = useState<boolean>(false);
   const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
   const [visibleMsgLimit, setVisibleMsgLimit] = useState<number>(50);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -675,12 +874,13 @@ export default function WhatsAppPage() {
       setOpenMenuChatId(null);
       setMenuSource(null);
       setActiveSubmenu(null);
+      setShowRailListsPopover(false);
     };
-    if (openMenuChatId) {
+    if (openMenuChatId || showRailListsPopover) {
       window.addEventListener("click", handleClickOutside);
       return () => window.removeEventListener("click", handleClickOutside);
     }
-  }, [openMenuChatId]);
+  }, [openMenuChatId, showRailListsPopover]);
 
   // Helper to format a chat object
   const buildChatObject = useCallback((c: any, index: number): WhatsAppChat => {
@@ -1106,7 +1306,6 @@ export default function WhatsAppPage() {
   const handleLoadOlderMessages = useCallback(async () => {
     if (!activeChatId) return;
 
-    // Se houver mensagens no cache local ainda ocultas pela janela progressiva, exibe +50 primeiro
     if (messages.length > visibleMsgLimit) {
       skipNextBottomScrollRef.current = true;
       setVisibleMsgLimit((prev) => prev + 50);
@@ -1387,9 +1586,11 @@ export default function WhatsAppPage() {
   // Counters for filter tabs
   const counts = useMemo(() => {
     const unarchived = chats.filter((c) => !c.archived);
+    const totalUnreadSum = unarchived.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
     return {
       all: unarchived.length,
       unread: unarchived.filter((c) => c.unreadCount > 0).length,
+      totalUnreadSum,
       favorites: unarchived.filter((c) => c.isFavorite).length,
       archived: chats.filter((c) => c.archived).length,
     };
@@ -1426,7 +1627,22 @@ export default function WhatsAppPage() {
     );
   }, [chats, activeFilter, searchQuery, cleanSearchDigits]);
 
-  // Filter contacts inside "+ Nova Conversa" modal (including 9th digit tolerance!)
+  // Quick carousel contacts (top recent/favorites for mobile Dribbble header)
+  const quickCarouselChats = useMemo(() => {
+    const unarchived = chats.filter((c) => !c.archived);
+    const favs = unarchived.filter((c) => c.isFavorite || c.pinned);
+    const rest = unarchived.filter((c) => !c.isFavorite && !c.pinned);
+    return [...favs, ...rest].slice(0, 12);
+  }, [chats]);
+
+  // Pinned or Favorite chats for the mobile 2-column visual cards section
+  const pinnedOrFavChats = useMemo(() => {
+    return chats
+      .filter((c) => !c.archived && (c.pinned || c.isFavorite))
+      .slice(0, 4);
+  }, [chats]);
+
+  // Filter contacts inside "+ Nova Conversa" modal
   const cleanTypedNumber = useMemo(
     () => newChatQuery.replace(/\D/g, ""),
     [newChatQuery]
@@ -1454,6 +1670,26 @@ export default function WhatsAppPage() {
     () => chats.find((c) => c.id === activeChatId) || null,
     [chats, activeChatId]
   );
+
+  // Real media statistics & photo thumbnails for the Right "Info do Contato / Grupo" panel
+  const mediaStats = useMemo(() => {
+    const photos = messages.filter(
+      (m) => m.mediaType === "image" && m.id && !m.id.startsWith("temp-")
+    );
+    const videos = messages.filter((m) => m.mediaType === "video");
+    const audios = messages.filter(
+      (m) => m.mediaType === "audio" || m.mediaType === "audio_ptt"
+    );
+    const docs = messages.filter((m) => m.mediaType === "document");
+
+    return {
+      photosCount: photos.length,
+      recentPhotos: photos.slice(-4).reverse(),
+      videosCount: videos.length,
+      audiosCount: audios.length,
+      docsCount: docs.length,
+    };
+  }, [messages]);
 
   const handleSelectChat = useCallback((chatId: string) => {
     setActiveChatId(chatId);
@@ -1721,79 +1957,141 @@ export default function WhatsAppPage() {
     [activeSubmenu, customLists, executeChatAction, newListName]
   );
 
-  return (
-    <div className="space-y-4 sm:space-y-6 animate-fade-in pb-4 lg:pb-12 select-none">
-      {/* ---------------------------------------------------- */}
-      {/* 1. TOP HEADER DISPLAY                                */}
-      {/* ---------------------------------------------------- */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 pt-1">
-        <div>
-          <span className="text-[10.5px] sm:text-[11.5px] font-bold uppercase tracking-widest text-[#71717a]">
-            ATENDIMENTO EM TEMPO REAL
+  // Render "+ Nova Conversa" Popover/Modal content
+  const renderNewChatPopover = () =>
+    showNewChatModal && (
+      <div className="mx-3 mt-2 mb-2 p-3.5 rounded-[22px] bg-[#131316] border border-white/15 shadow-2xl space-y-3 z-30">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-white flex items-center gap-1.5">
+            <UserPlus className="w-3.5 h-3.5 text-[#a29bfe]" />
+            <span>Nova Conversa</span>
           </span>
-          <h1 className="text-2xl sm:text-[34px] font-bold text-white tracking-[-0.035em] mt-0.5 leading-tight flex items-center gap-2.5 sm:gap-3">
-            <span>WhatsApp</span>
-            {isSessionActive && !isReconnecting && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-[#16a34a]/15 text-[#4ade80] border border-[#16a34a]/30">
-                <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
-                <span>Online</span>
-              </span>
-            )}
-            {isReconnecting && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                <RefreshCw className="w-3 h-3 animate-spin text-amber-400" />
-                <span>Reconectando...</span>
-              </span>
-            )}
-          </h1>
-          <p className="hidden sm:block text-xs sm:text-[14px] text-[#a1a1aa] mt-1">
-            Conexão direta oficial via WhatsApp Web com atualização instantânea, filtros e ações.
-          </p>
+          <button
+            type="button"
+            onClick={() => setShowNewChatModal(false)}
+            className="w-6 h-6 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#a1a1aa] hover:text-white flex items-center justify-center"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
 
-        {isSessionActive && profile && (
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            <div className="flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#18191e] border border-white/10 text-[11px] sm:text-xs font-semibold text-white shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-pastel-mint-accent shrink-0" />
-              <span className="truncate max-w-[130px] sm:max-w-none">{profile.number}</span>
-              <span className="text-[#71717a] font-normal hidden sm:inline">({profile.name})</span>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#71717a] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Digite um número (ex: 66999235004) ou nome..."
+            value={newChatQuery}
+            onChange={(e) => setNewChatQuery(e.target.value)}
+            autoFocus
+            className="w-full bg-[#1f2029] border border-white/10 focus:border-[#6c5ce7] rounded-2xl pl-8 pr-3 py-2 text-xs text-white placeholder-[#71717a] outline-none"
+          />
+        </div>
+
+        {cleanTypedNumber.length >= 8 && (
+          <button
+            type="button"
+            disabled={isResolvingChat}
+            onClick={() =>
+              handleStartConversation({
+                number: cleanTypedNumber,
+                name: `+${
+                  cleanTypedNumber.length <= 11
+                    ? `55${cleanTypedNumber}`
+                    : cleanTypedNumber
+                }`,
+              })
+            }
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#6c5ce7]/20 hover:bg-[#6c5ce7]/30 border border-[#6c5ce7]/40 text-xs text-white transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <div className="flex items-center gap-2 truncate">
+              {isResolvingChat ? (
+                <Loader2 className="w-3.5 h-3.5 text-[#a29bfe] animate-spin shrink-0" />
+              ) : (
+                <Phone className="w-3.5 h-3.5 text-[#a29bfe] shrink-0" />
+              )}
+              <span className="font-semibold truncate">
+                {isResolvingChat
+                  ? "Localizando conversa..."
+                  : `Abrir conversa com +${cleanTypedNumber}`}
+              </span>
             </div>
-
-            <button
-              type="button"
-              onClick={handleDisconnect}
-              disabled={isDisconnecting}
-              title="Desconectar WhatsApp"
-              className="flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full bg-white/[0.06] hover:bg-red-500/20 text-[11px] sm:text-xs font-semibold text-[#a1a1aa] hover:text-red-400 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{isDisconnecting ? "Saindo..." : "Desconectar"}</span>
-            </button>
-          </div>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#6c5ce7] text-white">
+              Abrir
+            </span>
+          </button>
         )}
-      </div>
 
+        <div className="max-h-48 overflow-y-auto space-y-1 pr-1 no-scrollbar">
+          {loadingContacts ? (
+            <div className="py-4 text-center text-xs text-[#71717a] flex items-center justify-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Carregando agenda...</span>
+            </div>
+          ) : filteredContacts.length === 0 ? (
+            <div className="py-3 text-center text-[11px] text-[#71717a]">
+              {cleanTypedNumber.length >= 8
+                ? "Clique acima para localizar ou abrir conversa com o número."
+                : "Digite um nome da agenda ou número com DDD."}
+            </div>
+          ) : (
+            filteredContacts.map((ct) => (
+              <button
+                key={ct.id}
+                type="button"
+                onClick={() => handleStartConversation(ct)}
+                className="w-full flex items-center gap-2.5 p-2 rounded-2xl hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
+              >
+                {ct.avatar ? (
+                  <img
+                    src={ct.avatar}
+                    alt={ct.name}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-8 h-8 rounded-[10px] object-cover shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-[10px] bg-[#ece8fd] text-[#4c1d95] font-bold text-[10px] flex items-center justify-center shrink-0">
+                    {ct.isGroup ? (
+                      <Users className="w-3.5 h-3.5" />
+                    ) : (
+                      ct.name.slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-white truncate">{ct.name}</p>
+                  <p className="text-[10px] text-[#71717a] truncate">{ct.number}</p>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="animate-fade-in select-none">
       {/* ---------------------------------------------------- */}
-      {/* 2. ESTADO 1: DESCONECTADO (TELA DE CONEXÃO COM QR)   */}
+      {/* 1. ESTADO DESCONECTADO (TELA DE CONEXÃO COM QR)      */}
       {/* ---------------------------------------------------- */}
       {!loadingStatus && !isSessionActive && (
-        <div className="pt-6 sm:pt-10 pb-12">
+        <div className="pt-4 sm:pt-8 pb-12">
           <div className="bg-[#18191e] border border-white/10 rounded-[32px] p-8 sm:p-12 max-w-md mx-auto text-center shadow-2xl relative overflow-hidden">
-            <div className="relative mb-5 mx-auto w-16 h-16 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-white shadow-inner">
-              <MessageCircle className="w-8 h-8 text-[#22c55e]" strokeWidth={1.8} />
+            <div className="relative mb-5 mx-auto w-16 h-16 rounded-2xl bg-[#6c5ce7]/15 border border-[#6c5ce7]/30 flex items-center justify-center text-white shadow-inner">
+              <MessageCircle className="w-8 h-8 text-[#a29bfe]" strokeWidth={1.8} />
             </div>
 
             <h2 className="text-2xl font-extrabold text-white tracking-tight">
               Conecte seu WhatsApp
             </h2>
             <p className="text-xs sm:text-sm text-[#a1a1aa] mt-2 leading-relaxed">
-              Escaneie o código QR oficial do WhatsApp Web para sincronizar seus contatos e conversas.
+              Escaneie o código QR oficial do WhatsApp Web para sincronizar seus contatos e conversas em tempo real.
             </p>
 
             <div className="my-7 p-4 bg-white rounded-[24px] shadow-xl inline-block border-4 border-white/10 min-w-[280px] min-h-[280px]">
               {loadingQr ? (
                 <div className="w-64 h-64 flex flex-col items-center justify-center gap-3 text-zinc-600">
-                  <Loader2 className="w-8 h-8 animate-spin text-[#16a34a]" />
+                  <Loader2 className="w-8 h-8 animate-spin text-[#6c5ce7]" />
                   <span className="text-xs font-medium">Iniciando sessão WhatsApp...</span>
                 </div>
               ) : qrCode ? (
@@ -1804,7 +2102,7 @@ export default function WhatsAppPage() {
                 />
               ) : (
                 <div className="w-64 h-64 flex flex-col items-center justify-center gap-3 text-zinc-600">
-                  <Loader2 className="w-6 h-6 animate-spin text-[#16a34a]" />
+                  <Loader2 className="w-6 h-6 animate-spin text-[#6c5ce7]" />
                   <p className="text-xs font-medium">Aguardando geração do QR Code...</p>
                 </div>
               )}
@@ -1812,13 +2110,13 @@ export default function WhatsAppPage() {
 
             <div className="text-left bg-[#131316] border border-white/[0.06] rounded-[22px] p-4 text-xs space-y-2 text-[#d4d4d8]">
               <div className="flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-white/10 text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-full bg-[#6c5ce7] text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
                   1
                 </span>
                 <span>Abra o WhatsApp no seu celular</span>
               </div>
               <div className="flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-white/10 text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-full bg-[#6c5ce7] text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
                   2
                 </span>
                 <span>
@@ -1827,7 +2125,7 @@ export default function WhatsAppPage() {
                 </span>
               </div>
               <div className="flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-white/10 text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-full bg-[#6c5ce7] text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
                   3
                 </span>
                 <span>Aponte a câmera para este QR Code</span>
@@ -1839,7 +2137,7 @@ export default function WhatsAppPage() {
                 type="button"
                 onClick={fetchQrCode}
                 disabled={loadingQr}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-white text-[#0e0e11] hover:bg-neutral-100 font-bold text-xs sm:text-sm transition-colors shadow-md cursor-pointer disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-[#6c5ce7] hover:bg-[#5b4bc4] text-white font-bold text-xs sm:text-sm transition-colors shadow-md cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-4 h-4 ${loadingQr ? "animate-spin" : ""}`} />
                 <span>{loadingQr ? "Atualizando..." : "Recarregar QR Code"}</span>
@@ -1850,288 +2148,528 @@ export default function WhatsAppPage() {
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* 3. ESTADO 2: CONECTADO (CENTRAL DE MENSAGENS COMPLETA)*/}
+      {/* 2. ESTADO CONECTADO (DRIBBBLE DESKTOP + MOBILE APP)  */}
       {/* ---------------------------------------------------- */}
       {isSessionActive && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 h-[calc(100dvh-230px)] lg:h-[calc(100vh-220px)] min-h-[450px] lg:min-h-[540px] overflow-hidden">
-          {/* Coluna Esquerda: Lista de Conversas */}
-          <div
-            className={`${
-              mobileView === "chat" && activeChat ? "hidden lg:flex" : "flex"
-            } lg:col-span-4 bg-[#18191e] border border-white/[0.08] rounded-[24px] sm:rounded-[28px] p-3.5 sm:p-4 flex-col h-full min-h-0 overflow-hidden shadow-xl relative`}
-          >
-            {/* Top Bar inside Left Column */}
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#16a34a]" />
-                <span className="text-xs font-bold text-white uppercase tracking-wider">
-                  Conversas ({counts.all})
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleOpenNewChatModal}
-                  title="Iniciar nova conversa"
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#d8f3e5] hover:bg-[#c2ebd7] text-[#14532d] font-bold text-[11px] transition-colors shadow-sm cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-                  <span>Nova Conversa</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleForceSync(false)}
-                  disabled={isSyncing}
-                  title="Sincronizar contatos, grupos e histórico"
-                  className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin text-[#4ade80]" : ""}`} />
-                </button>
-              </div>
-            </div>
-
-            {/* Modal / Popover de "+ Nova Conversa" */}
-            {showNewChatModal && (
-              <div className="mt-3 p-3.5 rounded-[22px] bg-[#131316] border border-white/15 shadow-2xl space-y-3 z-30">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <UserPlus className="w-3.5 h-3.5 text-pastel-mint-accent" />
-                    <span>Nova Conversa</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowNewChatModal(false)}
-                    className="w-6 h-6 rounded-full bg-white/[0.06] hover:bg-white/10 text-[#a1a1aa] hover:text-white flex items-center justify-center"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#71717a] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    placeholder="Digite um número (ex: 66999235004) ou nome..."
-                    value={newChatQuery}
-                    onChange={(e) => setNewChatQuery(e.target.value)}
-                    autoFocus
-                    className="w-full bg-[#18191e] border border-white/10 focus:border-white/25 rounded-full pl-8 pr-3 py-2 text-xs text-white placeholder-[#71717a] outline-none"
-                  />
-                </div>
-
-                {cleanTypedNumber.length >= 8 && (
-                  <button
-                    type="button"
-                    disabled={isResolvingChat}
-                    onClick={() =>
-                      handleStartConversation({
-                        number: cleanTypedNumber,
-                        name: `+${
-                          cleanTypedNumber.length <= 11
-                            ? `55${cleanTypedNumber}`
-                            : cleanTypedNumber
-                        }`,
-                      })
-                    }
-                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#d8f3e5]/15 hover:bg-[#d8f3e5]/25 border border-[#d8f3e5]/30 text-xs text-white transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      {isResolvingChat ? (
-                        <Loader2 className="w-3.5 h-3.5 text-[#4ade80] animate-spin shrink-0" />
-                      ) : (
-                        <Phone className="w-3.5 h-3.5 text-[#4ade80] shrink-0" />
-                      )}
-                      <span className="font-semibold truncate">
-                        {isResolvingChat
-                          ? "Localizando conversa..."
-                          : `Abrir conversa com +${cleanTypedNumber}`}
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d]">
-                      Abrir
-                    </span>
-                  </button>
-                )}
-
-                <div className="max-h-48 overflow-y-auto space-y-1 pr-1 no-scrollbar">
-                  {loadingContacts ? (
-                    <div className="py-4 text-center text-xs text-[#71717a] flex items-center justify-center gap-2">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Carregando agenda...</span>
-                    </div>
-                  ) : filteredContacts.length === 0 ? (
-                    <div className="py-3 text-center text-[11px] text-[#71717a]">
-                      {cleanTypedNumber.length >= 8
-                        ? "Clique acima para localizar ou abrir conversa com o número."
-                        : "Digite um nome da agenda ou número com DDD."}
-                    </div>
-                  ) : (
-                    filteredContacts.map((ct) => (
-                      <button
-                        key={ct.id}
-                        type="button"
-                        onClick={() => handleStartConversation(ct)}
-                        className="w-full flex items-center gap-2.5 p-2 rounded-2xl hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
-                      >
-                        {ct.avatar ? (
-                          <img
-                            src={ct.avatar}
-                            alt={ct.name}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-8 h-8 rounded-full object-cover shrink-0"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-[#ece8fd] text-[#4c1d95] font-bold text-[10px] flex items-center justify-center shrink-0">
-                            {ct.isGroup ? (
-                              <Users className="w-3.5 h-3.5" />
-                            ) : (
-                              ct.name.slice(0, 2).toUpperCase()
-                            )}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-white truncate">{ct.name}</p>
-                          <p className="text-[10px] text-[#71717a] truncate">{ct.number}</p>
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Search Input in Pill */}
-            <div className="relative mt-3 mb-2">
-              <Search className="w-4 h-4 text-[#71717a] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Buscar contato, número ou mensagem..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[#131316] border border-white/[0.08] focus:border-white/20 rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-white placeholder-[#71717a] outline-none transition-colors"
-              />
-            </div>
-
-            {/* Botão inteligente quando digita um telefone na busca geral */}
-            {cleanSearchDigits.length >= 8 && (
-              <button
-                type="button"
-                disabled={isResolvingChat}
-                onClick={() =>
-                  handleStartConversation({
-                    number: cleanSearchDigits,
-                  })
+        <div className="h-[calc(100dvh-150px)] lg:h-[calc(100dvh-120px)] min-h-[540px] lg:min-h-[580px] rounded-[24px] lg:rounded-[28px] bg-[#131316] border border-white/[0.08] overflow-hidden flex shadow-2xl relative">
+          {/* ==================================================== */}
+          {/* A. RAIL VERTICAL DE PASTAS (DESKTOP >= 1024px)       */}
+          {/* ==================================================== */}
+          <aside className="hidden lg:flex w-[76px] shrink-0 bg-[#0e0e11] border-r border-white/[0.06] flex-col items-center justify-between py-4 z-20">
+            <div className="flex flex-col items-center gap-2.5 w-full px-2">
+              {/* Brand / Status Icon */}
+              <div
+                title={
+                  isReconnecting
+                    ? "Reconectando ao WhatsApp..."
+                    : profile
+                    ? `Conectado: ${profile.number} (${profile.name})`
+                    : "WhatsApp Online"
                 }
-                className="mb-2 w-full flex items-center justify-between px-3.5 py-2 rounded-2xl bg-[#d8f3e5]/15 hover:bg-[#d8f3e5]/25 border border-[#d8f3e5]/30 text-xs text-white transition-colors cursor-pointer"
+                className="w-11 h-11 rounded-2xl bg-[#18191e] border border-white/10 flex items-center justify-center mb-2 relative shadow-md"
               >
-                <div className="flex items-center gap-2 truncate">
-                  {isResolvingChat ? (
-                    <Loader2 className="w-3.5 h-3.5 text-[#4ade80] animate-spin shrink-0" />
-                  ) : (
-                    <Phone className="w-3.5 h-3.5 text-[#4ade80] shrink-0" />
-                  )}
-                  <span className="font-semibold truncate">
-                    {isResolvingChat
-                      ? "Buscando contato no WhatsApp..."
-                      : `Abrir conversa com +${cleanSearchDigits}`}
-                  </span>
-                </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d]">
-                  Abrir
-                </span>
-              </button>
-            )}
+                <MessageCircle className="w-5 h-5 text-[#a29bfe]" strokeWidth={2.2} />
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-[#0e0e11] ${
+                    isReconnecting ? "bg-amber-400 animate-ping" : "bg-[#16a34a]"
+                  }`}
+                />
+              </div>
 
-            {/* Filter Pills: Todas | Não lidas | Favoritos | Arquivadas | Listas */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-2.5 mb-1 no-scrollbar shrink-0">
+              {/* 1. Todas */}
               <button
                 type="button"
                 onClick={() => setActiveFilter("all")}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                className={`relative w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                   activeFilter === "all"
-                    ? "bg-white text-[#0e0e11] shadow-sm"
-                    : "bg-white/[0.06] text-[#a1a1aa] hover:bg-white/10 hover:text-white"
+                    ? "bg-[#22232e] text-white shadow-sm"
+                    : "text-[#71717a] hover:text-white hover:bg-white/[0.04]"
                 }`}
               >
-                Todas
+                <MessageSquare className="w-4 h-4" />
+                <span className="text-[10px] font-bold">Todas</span>
+                {counts.totalUnreadSum > 0 && (
+                  <span className="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#f97316] text-white font-extrabold text-[9px] flex items-center justify-center shadow">
+                    {counts.totalUnreadSum > 99 ? "99+" : counts.totalUnreadSum}
+                  </span>
+                )}
               </button>
 
+              {/* 2. Não lidas */}
               <button
                 type="button"
                 onClick={() => setActiveFilter("unread")}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`relative w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                   activeFilter === "unread"
-                    ? "bg-[#d8f3e5] text-[#14532d] shadow-sm"
-                    : "bg-white/[0.06] text-[#a1a1aa] hover:bg-white/10 hover:text-white"
+                    ? "bg-[#22232e] text-white shadow-sm"
+                    : "text-[#71717a] hover:text-white hover:bg-white/[0.04]"
                 }`}
               >
-                <span>Não lidas</span>
+                <Inbox className="w-4 h-4" />
+                <span className="text-[10px] font-bold">Não lidas</span>
                 {counts.unread > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-black/20">
+                  <span className="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#4ade80] text-[#052e16] font-extrabold text-[9px] flex items-center justify-center">
                     {counts.unread}
                   </span>
                 )}
               </button>
 
+              {/* 3. Favoritos */}
+              <button
+                type="button"
+                onClick={() => setActiveFilter("favorites")}
+                className={`relative w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                  activeFilter === "favorites"
+                    ? "bg-[#22232e] text-amber-300 shadow-sm"
+                    : "text-[#71717a] hover:text-white hover:bg-white/[0.04]"
+                }`}
+              >
+                <Star className="w-4 h-4" />
+                <span className="text-[10px] font-bold">Favoritos</span>
+                {counts.favorites > 0 && (
+                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400/20 text-amber-300 font-extrabold text-[9px] flex items-center justify-center">
+                    {counts.favorites}
+                  </span>
+                )}
+              </button>
+
+              {/* 4. Listas (Popover) */}
+              <div className="relative w-full">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowRailListsPopover((prev) => !prev);
+                  }}
+                  className={`relative w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                    activeFilter.startsWith("list:")
+                      ? "bg-[#22232e] text-[#a29bfe] shadow-sm"
+                      : "text-[#71717a] hover:text-white hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <FolderKanban className="w-4 h-4" />
+                  <span className="text-[10px] font-bold truncate max-w-[60px]">
+                    {activeFilter.startsWith("list:")
+                      ? activeFilter.slice(5)
+                      : "Listas"}
+                  </span>
+                </button>
+
+                {showRailListsPopover && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute left-16 top-0 w-48 bg-[#18191e] border border-white/15 rounded-2xl shadow-2xl p-2 z-50 space-y-1"
+                  >
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#71717a] px-2 py-1">
+                      Filtrar por Lista
+                    </p>
+                    {customLists.map((listName) => {
+                      const key: ChatFilterTab = `list:${listName}`;
+                      const isSel = activeFilter === key;
+                      return (
+                        <button
+                          key={listName}
+                          type="button"
+                          onClick={() => {
+                            setActiveFilter(key);
+                            setShowRailListsPopover(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                            isSel
+                              ? "bg-[#6c5ce7] text-white"
+                              : "text-[#d4d4d8] hover:bg-white/[0.06]"
+                          }`}
+                        >
+                          <span className="truncate">{listName}</span>
+                          {isSel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 5. Arquivadas */}
+              <button
+                type="button"
+                onClick={() => setActiveFilter("archived")}
+                className={`relative w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                  activeFilter === "archived"
+                    ? "bg-[#22232e] text-white shadow-sm"
+                    : "text-[#71717a] hover:text-white hover:bg-white/[0.04]"
+                }`}
+              >
+                <Archive className="w-4 h-4" />
+                <span className="text-[10px] font-bold">Arquivo</span>
+                {counts.archived > 0 && (
+                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-white/15 text-white font-bold text-[9px] flex items-center justify-center">
+                    {counts.archived}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Rodapé da Rail: Status Online + Botão Desconectar */}
+            <div className="flex flex-col items-center gap-3 w-full px-2">
+              <div
+                title={
+                  profile
+                    ? `Conectado: ${profile.number} (${profile.name})`
+                    : "Sessão ativa"
+                }
+                className="flex flex-col items-center gap-1 text-[10px] text-[#a1a1aa]"
+              >
+                <span className="relative flex h-2.5 w-2.5">
+                  <span
+                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                      isReconnecting ? "bg-amber-400" : "bg-[#4ade80]"
+                    }`}
+                  />
+                  <span
+                    className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                      isReconnecting ? "bg-amber-500" : "bg-[#16a34a]"
+                    }`}
+                  />
+                </span>
+                <span className="text-[9px] font-semibold text-[#71717a] truncate max-w-[64px]">
+                  {isReconnecting ? "Sync..." : profile?.number?.slice(-4) || "Online"}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                disabled={isDisconnecting}
+                title="Desconectar WhatsApp"
+                className="w-full py-2.5 rounded-2xl text-[#71717a] hover:text-red-400 hover:bg-red-500/10 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span className="text-[9.5px] font-bold">Sair</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* ==================================================== */}
+          {/* B. COLUNA DE CONVERSAS (DESKTOP + MOBILE TELA 1)     */}
+          {/* ==================================================== */}
+          <div
+            className={`${
+              mobileView === "chat" && activeChat ? "hidden lg:flex" : "flex"
+            } w-full lg:w-[320px] xl:w-[340px] shrink-0 bg-[#15161b] border-r border-white/[0.06] flex-col h-full min-h-0 overflow-hidden`}
+          >
+            {/* ── MOBILE HEADER ("Mensagens" + Botões quadrados arredondados) ── */}
+            <div className="lg:hidden px-4 pt-4 pb-2 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-2xl font-extrabold text-white tracking-tight">
+                  Mensagens
+                </h1>
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ${
+                    isReconnecting ? "bg-amber-400 animate-ping" : "bg-[#16a34a]"
+                  }`}
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleForceSync(false)}
+                  disabled={isSyncing}
+                  title="Sincronizar"
+                  className="w-10 h-10 rounded-2xl bg-[#18191e] border border-white/[0.08] text-[#a1a1aa] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 ${
+                      isSyncing ? "animate-spin text-[#4ade80]" : ""
+                    }`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenNewChatModal}
+                  title="Nova Conversa"
+                  className="w-10 h-10 rounded-2xl bg-[#6c5ce7] text-white flex items-center justify-center shadow-md shadow-[#6c5ce7]/25 cursor-pointer"
+                >
+                  <SquarePen className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  disabled={isDisconnecting}
+                  title="Desconectar WhatsApp"
+                  className="w-10 h-10 rounded-2xl bg-[#18191e] border border-white/[0.08] text-[#71717a] hover:text-red-400 flex items-center justify-center cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* ── MOBILE: CARROSSEL HORIZONTAL DE CONTATOS RÁPIDOS ── */}
+            {quickCarouselChats.length > 0 && (
+              <div className="lg:hidden px-4 py-2 flex items-center gap-3 overflow-x-auto no-scrollbar shrink-0">
+                {quickCarouselChats.map((c) => {
+                  const pres = presenceByChat[c.id];
+                  const isOn =
+                    c.online ||
+                    pres === "available" ||
+                    pres === "composing" ||
+                    pres === "recording";
+                  const firstName = c.name.split(" ")[0] || c.name;
+
+                  return (
+                    <button
+                      key={`quick-${c.id}`}
+                      type="button"
+                      onClick={() => handleSelectChat(c.id)}
+                      className="flex flex-col items-center gap-1 shrink-0 group cursor-pointer"
+                    >
+                      <div className="relative">
+                        {c.avatar ? (
+                          <img
+                            src={c.avatar}
+                            alt={c.name}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-14 h-14 rounded-[18px] object-cover border border-white/10 shadow-md group-active:scale-95 transition-transform"
+                          />
+                        ) : (
+                          <div
+                            className={`w-14 h-14 rounded-[18px] flex items-center justify-center font-bold text-sm ${getAvatarBadgeColor(
+                              c.color
+                            )} shadow-md`}
+                          >
+                            {c.isGroup ? <Users className="w-5 h-5" /> : c.initials}
+                          </div>
+                        )}
+                        {isOn && (
+                          <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#16a34a] ring-2 ring-[#15161b]" />
+                        )}
+                      </div>
+                      <span className="text-[11px] font-semibold text-[#d4d4d8] max-w-[58px] truncate">
+                        {firstName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* ── TOPO DA COLUNA (BUSCA PILL + NOVA CONVERSA + SYNC) ── */}
+            <div className="p-3 pb-2 flex items-center gap-2 shrink-0">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#71717a] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Buscar ou iniciar conversa..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-[#1f2029] border border-white/[0.06] focus:border-[#6c5ce7]/60 rounded-2xl pl-9 pr-3 py-2 text-xs text-white placeholder-[#71717a] outline-none transition-colors"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleOpenNewChatModal}
+                title="Iniciar nova conversa"
+                className="hidden lg:flex w-9 h-9 rounded-2xl bg-[#6c5ce7] hover:bg-[#5b4bc4] text-white items-center justify-center transition-colors shadow-sm cursor-pointer shrink-0"
+              >
+                <SquarePen className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleForceSync(false)}
+                disabled={isSyncing}
+                title="Sincronizar contatos, grupos e fotos"
+                className="hidden lg:flex w-9 h-9 rounded-2xl bg-[#1f2029] hover:bg-white/10 text-[#a1a1aa] hover:text-white items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    isSyncing ? "animate-spin text-[#4ade80]" : ""
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Modal / Popover de "+ Nova Conversa" */}
+            {renderNewChatPopover()}
+
+            {/* Botão inteligente quando digita um telefone na busca geral */}
+            {cleanSearchDigits.length >= 8 && (
+              <div className="px-3 mb-2">
+                <button
+                  type="button"
+                  disabled={isResolvingChat}
+                  onClick={() =>
+                    handleStartConversation({
+                      number: cleanSearchDigits,
+                    })
+                  }
+                  className="w-full flex items-center justify-between px-3.5 py-2 rounded-2xl bg-[#6c5ce7]/20 hover:bg-[#6c5ce7]/30 border border-[#6c5ce7]/40 text-xs text-white transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    {isResolvingChat ? (
+                      <Loader2 className="w-3.5 h-3.5 text-[#a29bfe] animate-spin shrink-0" />
+                    ) : (
+                      <Phone className="w-3.5 h-3.5 text-[#a29bfe] shrink-0" />
+                    )}
+                    <span className="font-semibold truncate">
+                      {isResolvingChat
+                        ? "Buscando contato no WhatsApp..."
+                        : `Abrir conversa com +${cleanSearchDigits}`}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#6c5ce7] text-white">
+                    Abrir
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Pills de Filtro (Sempre visíveis no Mobile e como apoio rápido) */}
+            <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveFilter("all")}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  activeFilter === "all"
+                    ? "bg-[#6c5ce7] text-white shadow-sm"
+                    : "bg-[#1f2029] text-[#a1a1aa] hover:text-white"
+                }`}
+              >
+                Todas ({counts.all})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveFilter("unread")}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-colors cursor-pointer ${
+                  activeFilter === "unread"
+                    ? "bg-[#d8f3e5] text-[#14532d]"
+                    : "bg-[#1f2029] text-[#a1a1aa] hover:text-white"
+                }`}
+              >
+                <span>Não lidas</span>
+                {counts.unread > 0 && (
+                  <span className="px-1.5 rounded-full text-[10px] bg-black/20">
+                    {counts.unread}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveFilter("favorites")}
                 className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-colors cursor-pointer ${
                   activeFilter === "favorites"
-                    ? "bg-[#ffe9a8] text-[#78350f] shadow-sm"
-                    : "bg-white/[0.06] text-[#a1a1aa] hover:bg-white/10 hover:text-white"
+                    ? "bg-[#ffe9a8] text-[#78350f]"
+                    : "bg-[#1f2029] text-[#a1a1aa] hover:text-white"
                 }`}
               >
                 <Star className="w-3 h-3" />
                 <span>Favoritos</span>
-                {counts.favorites > 0 && (
-                  <span className="text-[10px] opacity-80">({counts.favorites})</span>
-                )}
               </button>
-
               <button
                 type="button"
                 onClick={() => setActiveFilter("archived")}
                 className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-colors cursor-pointer ${
                   activeFilter === "archived"
-                    ? "bg-[#ece8fd] text-[#4c1d95] shadow-sm"
-                    : "bg-white/[0.06] text-[#a1a1aa] hover:bg-white/10 hover:text-white"
+                    ? "bg-[#ece8fd] text-[#4c1d95]"
+                    : "bg-[#1f2029] text-[#a1a1aa] hover:text-white"
                 }`}
               >
                 <Archive className="w-3 h-3" />
                 <span>Arquivadas</span>
-                {counts.archived > 0 && (
-                  <span className="px-1.5 rounded-full text-[10px] bg-black/20">
-                    {counts.archived}
-                  </span>
-                )}
               </button>
-
-              {customLists.map((listName) => {
-                const listKey: ChatFilterTab = `list:${listName}`;
-                const isSelected = activeFilter === listKey;
-                return (
-                  <button
-                    key={listName}
-                    type="button"
-                    onClick={() => setActiveFilter(listKey)}
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                      isSelected
-                        ? "bg-[#cff0f8] text-[#0c4a6e] shadow-sm"
-                        : "bg-white/[0.06] text-[#a1a1aa] hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    {listName}
-                  </button>
-                );
-              })}
             </div>
 
-            {/* Conversations Scrollable List (Memoized Items) */}
-            <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1 no-scrollbar">
+            {/* ── LISTA ROLÁVEL (INCLUI SEÇÃO "FIXADAS" 2-COLUNAS NO MOBILE) ── */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-2.5 pb-4 space-y-1 no-scrollbar">
+              {/* Mobile Pinned Chats Grid (2 colunas de cards visuais altos estilo Dribbble) */}
+              {pinnedOrFavChats.length > 0 &&
+                activeFilter === "all" &&
+                !searchQuery.trim() && (
+                  <div className="lg:hidden px-1.5 pt-1 pb-3 space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#a1a1aa]">
+                      <Pin className="w-3.5 h-3.5 text-[#a29bfe] rotate-45" />
+                      <span>Fixadas & Favoritas</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {pinnedOrFavChats.slice(0, 2).map((pChat) => {
+                        const pres = presenceByChat[pChat.id];
+                        const isOn =
+                          pChat.online ||
+                          pres === "available" ||
+                          pres === "composing" ||
+                          pres === "recording";
+
+                        return (
+                          <div
+                            key={`pinned-card-${pChat.id}`}
+                            onClick={() => handleSelectChat(pChat.id)}
+                            className={`h-40 rounded-[24px] relative overflow-hidden cursor-pointer border border-white/10 shadow-lg bg-gradient-to-b ${getPinnedCardGradient(
+                              pChat.color
+                            )} group`}
+                          >
+                            {pChat.avatar ? (
+                              <img
+                                src={pChat.avatar}
+                                alt={pChat.name}
+                                loading="lazy"
+                                decoding="async"
+                                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            ) : (
+                              <div className="absolute inset-0 flex items-center justify-center text-3xl font-extrabold text-white/30">
+                                {pChat.initials}
+                              </div>
+                            )}
+
+                            {/* Gradiente escuro na base */}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
+
+                            {/* Topo do card: Badge de Não Lidas ou Check + Online dot */}
+                            <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
+                              {pChat.unreadCount > 0 ? (
+                                <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#131316]/90 text-white font-extrabold text-[10px] flex items-center justify-center shadow">
+                                  {pChat.unreadCount}
+                                </span>
+                              ) : (
+                                <span className="w-6 h-6 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center">
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#4ade80]" />
+                                </span>
+                              )}
+
+                              {isOn && (
+                                <span className="w-3 h-3 rounded-full bg-[#16a34a] ring-2 ring-black/60" />
+                              )}
+                            </div>
+
+                            {/* Base do card: Nome + Prévia */}
+                            <div className="absolute bottom-3 left-3 right-3 text-left">
+                              <h4 className="text-xs font-extrabold text-white truncate">
+                                {pChat.name}
+                              </h4>
+                              <p className="text-[10.5px] text-white/75 truncate mt-0.5">
+                                {pres === "composing"
+                                  ? "digitando..."
+                                  : pChat.lastMessage || "Toque para abrir"}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+              {/* Label "Todas as conversas" no mobile */}
+              <div className="lg:hidden px-1.5 pt-1 pb-1 flex items-center justify-between text-xs font-bold text-[#a1a1aa]">
+                <span className="flex items-center gap-1.5">
+                  <MessageSquare className="w-3.5 h-3.5 text-[#a29bfe]" />
+                  <span>Todas as conversas</span>
+                </span>
+                <span className="text-[11px] text-[#71717a]">{filteredChats.length}</span>
+              </div>
+
               {filteredChats.length === 0 ? (
                 <div className="p-8 text-center text-xs text-[#71717a]">
                   {activeFilter === "archived"
@@ -2159,23 +2697,25 @@ export default function WhatsAppPage() {
             </div>
           </div>
 
-          {/* Coluna Direita: Chat Ativo (8 colunas) */}
+          {/* ==================================================== */}
+          {/* C. ÁREA CENTRAL DO CHAT (DESKTOP + MOBILE TELA 2)    */}
+          {/* ==================================================== */}
           <div
             className={`${
               mobileView === "list" || !activeChat ? "hidden lg:flex" : "flex"
-            } lg:col-span-8 bg-[#18191e] border border-white/[0.08] rounded-[24px] sm:rounded-[28px] flex-col h-full min-h-0 shadow-xl overflow-hidden`}
+            } flex-1 flex-col min-w-0 min-h-0 h-full bg-[#18191e] overflow-hidden`}
           >
             {activeChat ? (
               <>
-                {/* Header do Chat */}
-                <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] flex items-center justify-between bg-[#131316]/70 relative">
-                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                {/* Header Limpo do Chat */}
+                <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/[0.06] flex items-center justify-between bg-[#15161b]/80 backdrop-blur-md relative shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     {/* Botão ← Voltar no Mobile */}
                     <button
                       type="button"
                       onClick={() => setMobileView("list")}
                       title="Voltar para conversas"
-                      className="lg:hidden w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                      className="lg:hidden w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <ArrowLeft className="w-4 h-4" />
                     </button>
@@ -2187,31 +2727,35 @@ export default function WhatsAppPage() {
                           alt={activeChat.name}
                           loading="lazy"
                           decoding="async"
-                          className="w-10 h-10 rounded-full object-cover shadow-sm"
+                          className="w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] object-cover shadow-sm"
                           onError={(e) => {
                             (e.target as HTMLImageElement).style.display = "none";
                           }}
                         />
                       ) : (
                         <div
-                          className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs ${getAvatarBadgeColor(
+                          className={`w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] flex items-center justify-center font-bold text-xs ${getAvatarBadgeColor(
                             activeChat.color
                           )} shadow-sm`}
                         >
-                          {activeChat.isGroup ? <Users className="w-5 h-5" /> : activeChat.initials}
+                          {activeChat.isGroup ? (
+                            <Users className="w-5 h-5" />
+                          ) : (
+                            activeChat.initials
+                          )}
                         </div>
                       )}
                       {(activeChat.online ||
                         activePresence === "available" ||
                         activePresence === "composing" ||
                         activePresence === "recording") && (
-                        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-[#131316]" />
+                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#16a34a] ring-2 ring-[#15161b]" />
                       )}
                     </div>
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-white tracking-tight leading-snug truncate">
+                        <h3 className="text-sm sm:text-lg font-bold text-white tracking-tight leading-snug truncate">
                           {activeChat.name}
                         </h3>
                         {activeChat.isFavorite && (
@@ -2228,7 +2772,7 @@ export default function WhatsAppPage() {
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#71717a] flex items-center gap-1.5 mt-0.5">
+                      <p className="text-[11px] sm:text-xs text-[#a1a1aa] flex items-center gap-1.5 mt-0.5 truncate">
                         {activePresence === "composing" ? (
                           <span className="text-[#4ade80] font-semibold animate-pulse">
                             digitando...
@@ -2238,19 +2782,20 @@ export default function WhatsAppPage() {
                             gravando áudio...
                           </span>
                         ) : activePresence === "available" || activeChat.online ? (
-                          <span className="text-[#4ade80] font-semibold">online</span>
+                          <span className="text-[#4ade80] font-semibold">Online</span>
                         ) : (
-                          <span className="text-pastel-mint-accent">
-                            {activeChat.isGroup ? "Grupo do WhatsApp" : "WhatsApp Web"}
+                          <span className="text-[#a29bfe] font-medium">
+                            {activeChat.isGroup ? "Grupo do WhatsApp" : "WhatsApp"}
                           </span>
                         )}
                         <span>·</span>
-                        <span>{activeChat.number}</span>
+                        <span className="text-[#71717a] truncate">{activeChat.number}</span>
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 relative">
+                  {/* Botões Circulares Minimalistas à Direita */}
+                  <div className="flex items-center gap-2 relative shrink-0">
                     <button
                       type="button"
                       onClick={() => executeChatAction(activeChat.id, "toggleFavorite")}
@@ -2259,7 +2804,7 @@ export default function WhatsAppPage() {
                           ? "Remover dos Favoritos"
                           : "Adicionar aos Favoritos"
                       }
-                      className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-9 h-9 rounded-full bg-white/[0.05] hover:bg-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
                     >
                       <Star
                         className={`w-4 h-4 ${
@@ -2267,23 +2812,20 @@ export default function WhatsAppPage() {
                         }`}
                       />
                     </button>
+
                     <button
                       type="button"
-                      onClick={() =>
-                        executeChatAction(
-                          activeChat.id,
-                          activeChat.archived ? "unarchive" : "archive"
-                        )
-                      }
-                      title={activeChat.archived ? "Desarquivar conversa" : "Arquivar conversa"}
-                      className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
+                      onClick={() => setShowInfoPanel((prev) => !prev)}
+                      title="Mostrar/Ocultar Painel de Informações"
+                      className={`hidden xl:flex w-9 h-9 rounded-full items-center justify-center transition-colors cursor-pointer ${
+                        showInfoPanel
+                          ? "bg-[#6c5ce7] text-white"
+                          : "bg-white/[0.05] hover:bg-white/10 text-white"
+                      }`}
                     >
-                      {activeChat.archived ? (
-                        <ArchiveRestore className="w-4 h-4 text-pastel-amber-accent" />
-                      ) : (
-                        <Archive className="w-4 h-4" />
-                      )}
+                      <PanelRight className="w-4 h-4" />
                     </button>
+
                     <button
                       type="button"
                       onClick={(e) => {
@@ -2298,7 +2840,7 @@ export default function WhatsAppPage() {
                         }
                       }}
                       title="Mais ações da conversa"
-                      className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-9 h-9 rounded-full bg-white/[0.05] hover:bg-white/10 text-white flex items-center justify-center transition-colors cursor-pointer"
                     >
                       <MoreVertical className="w-4 h-4" />
                     </button>
@@ -2311,32 +2853,32 @@ export default function WhatsAppPage() {
 
                 {/* Área de Mensagens */}
                 <div
-                  className="flex-1 min-h-0 p-3.5 sm:p-6 overflow-y-auto space-y-3 sm:space-y-3.5 bg-[#0e0e11]/50 no-scrollbar"
+                  className="flex-1 min-h-0 px-4 sm:px-6 py-5 overflow-y-auto space-y-3.5 bg-[#18191e] no-scrollbar"
                   style={{
-                    backgroundImage: `radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)`,
-                    backgroundSize: "28px 28px",
+                    backgroundImage: `radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px)`,
+                    backgroundSize: "26px 26px",
                   }}
                 >
-                  <div className="text-center my-2">
+                  <div className="text-center my-1">
                     <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10.5px] text-[#71717a] bg-[#131316] border border-white/[0.06]">
-                      <ShieldCheck className="w-3.5 h-3.5 text-pastel-mint-accent" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#a29bfe]" />
                       <span>Mensagens protegidas com criptografia de ponta a ponta</span>
                     </span>
                   </div>
 
-                  {/* Botão de Puxar Histórico Antigo do WhatsApp ("Carregar mensagens anteriores") */}
+                  {/* Botão de Puxar Histórico Antigo do WhatsApp */}
                   {messages.length > 0 && (
                     <div className="text-center my-2">
                       <button
                         type="button"
                         onClick={handleLoadOlderMessages}
                         disabled={loadingOlderHistory}
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold text-white bg-white/[0.07] hover:bg-white/15 border border-white/10 transition-colors cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold text-white bg-white/[0.06] hover:bg-white/12 border border-white/10 transition-colors cursor-pointer disabled:opacity-50"
                       >
                         {loadingOlderHistory ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-pastel-mint-accent" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#a29bfe]" />
                         ) : (
-                          <History className="w-3.5 h-3.5 text-pastel-mint-accent" />
+                          <History className="w-3.5 h-3.5 text-[#a29bfe]" />
                         )}
                         <span>
                           {loadingOlderHistory
@@ -2351,7 +2893,7 @@ export default function WhatsAppPage() {
 
                   {loadingMessages ? (
                     <div className="flex items-center justify-center py-12 text-zinc-500 gap-2 text-xs">
-                      <Loader2 className="w-4 h-4 animate-spin text-pastel-mint-accent" />
+                      <Loader2 className="w-4 h-4 animate-spin text-[#a29bfe]" />
                       <span>Carregando histórico...</span>
                     </div>
                   ) : visibleMessages.length === 0 ? (
@@ -2364,6 +2906,9 @@ export default function WhatsAppPage() {
                         key={msg.id}
                         msg={msg}
                         activeChatName={activeChat.name}
+                        activeChatAvatar={activeChat.avatar}
+                        activeChatInitials={activeChat.initials}
+                        activeChatColor={activeChat.color}
                         localMediaData={loadedMedia[msg.id]}
                         isHighlighted={highlightedMsgId === msg.id}
                         onReply={setReplyingTo}
@@ -2374,8 +2919,23 @@ export default function WhatsAppPage() {
 
                   {/* Balão Animado de "Digitando..." / "Gravando áudio..." */}
                   {(activePresence === "composing" || activePresence === "recording") && (
-                    <div className="flex flex-col items-start">
-                      <div className="bg-[#1c1d24] border border-white/[0.08] rounded-2xl rounded-tl-none px-4 py-3 shadow-md flex items-center gap-2">
+                    <div className="flex items-end gap-2.5">
+                      {activeChat.avatar ? (
+                        <img
+                          src={activeChat.avatar}
+                          alt={activeChat.name}
+                          className="w-7 h-7 rounded-[10px] object-cover shrink-0"
+                        />
+                      ) : (
+                        <div
+                          className={`w-7 h-7 rounded-[10px] flex items-center justify-center font-bold text-[10px] ${getAvatarBadgeColor(
+                            activeChat.color
+                          )}`}
+                        >
+                          {activeChat.initials}
+                        </div>
+                      )}
+                      <div className="bg-[#22232c] border border-white/[0.06] rounded-[20px] rounded-tl-md px-4 py-3 shadow-md flex items-center gap-2">
                         <div className="flex items-center gap-1">
                           <span
                             className="w-2 h-2 rounded-full bg-[#4ade80] animate-bounce"
@@ -2413,14 +2973,271 @@ export default function WhatsAppPage() {
               </>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[#71717a]">
-                <MessageCircle className="w-12 h-12 mb-3 text-zinc-600" />
-                <h3 className="text-white font-bold text-base">Nenhuma conversa selecionada</h3>
+                <div className="w-16 h-16 rounded-3xl bg-[#22232c] border border-white/[0.06] flex items-center justify-center mb-4">
+                  <MessageCircle className="w-8 h-8 text-[#a29bfe]" />
+                </div>
+                <h3 className="text-white font-bold text-base">
+                  Nenhuma conversa selecionada
+                </h3>
                 <p className="text-xs text-[#a1a1aa] mt-1 max-w-xs">
-                  Clique em <strong>+ Nova Conversa</strong> à esquerda ou selecione um chat para enviar mensagens.
+                  Selecione um contato à esquerda ou clique no botão de nova mensagem para iniciar.
                 </p>
               </div>
             )}
           </div>
+
+          {/* ==================================================== */}
+          {/* D. PAINEL DIREITO — INFO DO CONTATO / GRUPO (XL)     */}
+          {/* ==================================================== */}
+          {activeChat && showInfoPanel && (
+            <aside className="hidden xl:flex w-[290px] shrink-0 bg-[#131316] border-l border-white/[0.06] flex-col p-4 gap-4 overflow-y-auto no-scrollbar">
+              {/* Card Superior: Arquivos & Mídias */}
+              <div className="bg-[#18191e] rounded-[24px] p-4 border border-white/[0.06] space-y-3.5 shadow-lg">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-extrabold text-white tracking-tight">
+                    Arquivos & Mídias
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowInfoPanel(false)}
+                    title="Fechar painel"
+                    className="w-6 h-6 rounded-full hover:bg-white/10 text-[#71717a] hover:text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Fotos Recentes (Mini Grid 2 Colunas) */}
+                {mediaStats.recentPhotos.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {mediaStats.recentPhotos.slice(0, 2).map((p) => {
+                      const url = `/api/whatsapp/media?id=${encodeURIComponent(p.id)}`;
+                      return (
+                        <img
+                          key={`thumb-${p.id}`}
+                          src={url}
+                          alt="Mídia"
+                          loading="lazy"
+                          onClick={() => window.open(url, "_blank")}
+                          className="w-full h-20 rounded-2xl object-cover border border-white/10 cursor-pointer hover:opacity-90 transition-opacity"
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Contadores Reais de Mídia da Conversa */}
+                <div className="space-y-2 pt-1 text-xs">
+                  <div className="flex items-center justify-between py-1.5 px-2.5 rounded-xl bg-white/[0.03]">
+                    <div className="flex items-center gap-2.5 text-[#d4d4d8]">
+                      <ImageIcon className="w-4 h-4 text-[#a29bfe]" />
+                      <span>Fotos</span>
+                    </div>
+                    <span className="font-bold text-white">{mediaStats.photosCount}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-1.5 px-2.5 rounded-xl bg-white/[0.03]">
+                    <div className="flex items-center gap-2.5 text-[#d4d4d8]">
+                      <Video className="w-4 h-4 text-[#38bdf8]" />
+                      <span>Vídeos</span>
+                    </div>
+                    <span className="font-bold text-white">{mediaStats.videosCount}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-1.5 px-2.5 rounded-xl bg-white/[0.03]">
+                    <div className="flex items-center gap-2.5 text-[#d4d4d8]">
+                      <Music className="w-4 h-4 text-[#4ade80]" />
+                      <span>Áudios / Voz</span>
+                    </div>
+                    <span className="font-bold text-white">{mediaStats.audiosCount}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-1.5 px-2.5 rounded-xl bg-white/[0.03]">
+                    <div className="flex items-center gap-2.5 text-[#d4d4d8]">
+                      <FileText className="w-4 h-4 text-amber-300" />
+                      <span>Documentos</span>
+                    </div>
+                    <span className="font-bold text-white">{mediaStats.docsCount}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card Inferior Pastel Lavanda (Inspirado na Referência Dribbble) */}
+              <div className="bg-[#ece8fd] text-[#1e1b4b] rounded-[24px] p-4 flex-1 flex flex-col justify-between shadow-xl">
+                <div className="space-y-3">
+                  {/* Resumo do Contato */}
+                  <div className="flex items-center gap-3 pb-3 border-b border-[#1e1b4b]/10">
+                    {activeChat.avatar ? (
+                      <img
+                        src={activeChat.avatar}
+                        alt={activeChat.name}
+                        className="w-12 h-12 rounded-[16px] object-cover shadow-sm shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-[16px] bg-[#6c5ce7] text-white font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm">
+                        {activeChat.initials}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h5 className="font-extrabold text-sm text-[#1e1b4b] truncate">
+                        {activeChat.name}
+                      </h5>
+                      <p className="text-[11px] font-semibold text-[#4c1d95]/80 truncate">
+                        {activeChat.number}
+                      </p>
+                      {activeChat.lists && activeChat.lists.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {activeChat.lists.map((l) => (
+                            <span
+                              key={l}
+                              className="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-[#6c5ce7] text-white"
+                            >
+                              {l}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Ações Rápidas Contrastadas */}
+                  <div className="space-y-1.5 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => executeChatAction(activeChat.id, "toggleFavorite")}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/60 hover:bg-white text-[#1e1b4b] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Star
+                          className={`w-3.5 h-3.5 ${
+                            activeChat.isFavorite
+                              ? "text-amber-500 fill-amber-500"
+                              : "text-[#4c1d95]"
+                          }`}
+                        />
+                        <span>
+                          {activeChat.isFavorite ? "Favoritado" : "Favoritar contato"}
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        executeChatAction(
+                          activeChat.id,
+                          activeChat.muted ? "unmute" : "mute",
+                          { durationMs: 8 * 60 * 60 * 1000 }
+                        )
+                      }
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/60 hover:bg-white text-[#1e1b4b] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        {activeChat.muted ? (
+                          <Bell className="w-3.5 h-3.5 text-[#4c1d95]" />
+                        ) : (
+                          <BellOff className="w-3.5 h-3.5 text-[#4c1d95]" />
+                        )}
+                        <span>
+                          {activeChat.muted ? "Reativar som" : "Silenciar (8h)"}
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        executeChatAction(
+                          activeChat.id,
+                          activeChat.archived ? "unarchive" : "archive"
+                        )
+                      }
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/60 hover:bg-white text-[#1e1b4b] transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Archive className="w-3.5 h-3.5 text-[#4c1d95]" />
+                        <span>
+                          {activeChat.archived ? "Desarquivar" : "Arquivar conversa"}
+                        </span>
+                      </span>
+                    </button>
+
+                    {/* Tags / Listas rápidas */}
+                    <div className="pt-1">
+                      <span className="text-[10px] uppercase tracking-wider font-extrabold text-[#4c1d95]/70 px-1">
+                        Listas CRM
+                      </span>
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {customLists.map((listName) => {
+                          const active = activeChat.lists?.includes(listName);
+                          return (
+                            <button
+                              key={`info-list-${listName}`}
+                              type="button"
+                              onClick={() =>
+                                executeChatAction(activeChat.id, "assignList", {
+                                  listName,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition-colors cursor-pointer ${
+                                active
+                                  ? "bg-[#6c5ce7] text-white shadow-sm"
+                                  : "bg-white/60 hover:bg-white text-[#1e1b4b]"
+                              }`}
+                            >
+                              {active ? `✓ ${listName}` : `+ ${listName}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Rodapé do Card Lavanda: Limpar & Bloquear */}
+                <div className="pt-3 mt-3 border-t border-[#1e1b4b]/10 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Deseja limpar as mensagens da conversa com ${activeChat.name}?`
+                        )
+                      ) {
+                        executeChatAction(activeChat.id, "clear");
+                      }
+                    }}
+                    className="flex-1 py-2 px-2.5 rounded-xl bg-white/50 hover:bg-white text-[#1e1b4b] text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    <span>Limpar</span>
+                  </button>
+
+                  {!activeChat.isGroup && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const act = activeChat.isBlocked ? "unblock" : "block";
+                        if (
+                          confirm(
+                            activeChat.isBlocked
+                              ? `Desbloquear ${activeChat.name}?`
+                              : `Bloquear ${activeChat.name}?`
+                          )
+                        ) {
+                          executeChatAction(activeChat.id, act);
+                        }
+                      }}
+                      className="flex-1 py-2 px-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-900 text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>{activeChat.isBlocked ? "Desbloq." : "Bloquear"}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </aside>
+          )}
         </div>
       )}
     </div>
