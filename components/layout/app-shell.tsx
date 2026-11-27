@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { usePathname } from "next/navigation";
 import { SidebarDock } from "./sidebar-dock";
 import { TopNavbar } from "./top-navbar";
 import { QuickCreateModal } from "@/components/modals/quick-create-modal";
@@ -11,6 +12,15 @@ interface AppShellProps {
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const pathname = usePathname();
+
+  if (pathname?.startsWith("/whatsapp")) {
+    return (
+      <div className="min-h-dvh w-full bg-[#f8f9fc] text-[#18181b] font-sans antialiased overflow-hidden selection:bg-[#6c63ff]/20">
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-h-screen bg-canvas text-white font-sans antialiased overflow-x-hidden selection:bg-[#7c5cfc]/30">
