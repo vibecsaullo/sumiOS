@@ -29,7 +29,6 @@ interface DockItem {
 
 export const SidebarDock: React.FC = () => {
   const pathname = usePathname();
-  const isHome = pathname === "/";
   const [whatsappStatus, setWhatsappStatus] = useState<"disconnected" | "connected">("disconnected");
   const [whatsappUnread, setWhatsappUnread] = useState(0);
 
@@ -90,12 +89,7 @@ export const SidebarDock: React.FC = () => {
     <>
       {/* ─── DESKTOP VERTICAL DOCK (hidden md:flex) ─── */}
       <aside
-        className={cn(
-          "fixed left-4 top-4 bottom-4 w-16 rounded-[28px] hidden md:flex flex-col items-center justify-between py-5 z-40 shadow-2xl select-none",
-          isHome
-            ? "bg-[#131316] border border-white/[0.08]"
-            : "bg-[#1e1f26] border border-black/10"
-        )}
+        className="fixed left-4 top-4 bottom-4 w-16 rounded-[28px] hidden md:flex flex-col items-center justify-between py-5 z-40 shadow-2xl select-none bg-[#1e1f26] border border-black/10"
         aria-label="Barra de ferramentas lateral"
       >
         {/* Top / Main Navigation Icons */}
@@ -113,9 +107,7 @@ export const SidebarDock: React.FC = () => {
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
                   isActive
-                    ? isHome
-                      ? "bg-white text-[#131316] shadow-sm"
-                      : "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
+                    ? "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
                     : "text-[#94a3b8] hover:text-white hover:bg-white/[0.08]"
                 )}
               >
@@ -125,22 +117,10 @@ export const SidebarDock: React.FC = () => {
                 {item.label === "WhatsApp" && (
                   <>
                     {whatsappStatus === "connected" && (
-                      <span
-                        className={cn(
-                          "absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 animate-pulse",
-                          isHome ? "ring-[#131316]" : "ring-[#1e1f26]"
-                        )}
-                      />
+                      <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-[#1e1f26] animate-pulse" />
                     )}
                     {whatsappUnread > 0 && (
-                      <span
-                        className={cn(
-                          "absolute -top-1 -right-1 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border",
-                          isHome
-                            ? "bg-pastel-mint text-pastel-mint-text border-[#131316]"
-                            : "bg-[#ff6b3d] text-white border-[#1e1f26]"
-                        )}
-                      >
+                      <span className="absolute -top-1 -right-1 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border bg-[#ff6b3d] text-white border-[#1e1f26]">
                         {whatsappUnread}
                       </span>
                     )}
@@ -187,9 +167,7 @@ export const SidebarDock: React.FC = () => {
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
                   isActive
-                    ? isHome
-                      ? "bg-white text-[#131316] shadow-sm"
-                      : "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
+                    ? "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
                     : "text-[#94a3b8] hover:text-white hover:bg-white/[0.08]"
                 )}
               >
@@ -204,14 +182,14 @@ export const SidebarDock: React.FC = () => {
 
           <button
             type="button"
-            title={isHome ? "Modo Escuro Ativo" : "Modo Claro SumiOS"}
+            title="Modo Claro SumiOS"
             className="w-10 h-10 rounded-full flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition-colors"
           >
             <Sun className="w-4 h-4" strokeWidth={1.8} />
           </button>
 
           <div className="pt-1">
-            <div className="w-9 h-9 rounded-full bg-pastel-mint text-pastel-mint-text font-bold text-xs flex items-center justify-center shadow-md ring-2 ring-white/10">
+            <div className="w-9 h-9 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-xs flex items-center justify-center shadow-md ring-2 ring-white/10">
               SS
             </div>
           </div>
@@ -220,10 +198,7 @@ export const SidebarDock: React.FC = () => {
 
       {/* ─── MOBILE FLOATING BOTTOM NAVIGATION BAR (flex md:hidden) ─── */}
       <nav
-        className={cn(
-          "fixed bottom-3 left-3 right-3 h-14 backdrop-blur-xl border border-white/10 rounded-full px-3 flex md:hidden items-center justify-around z-50 shadow-2xl select-none",
-          isHome ? "bg-[#131316]/95" : "bg-[#1e1f26]/95"
-        )}
+        className="fixed bottom-3 left-3 right-3 h-14 backdrop-blur-xl border border-white/10 rounded-full px-3 flex md:hidden items-center justify-around z-50 shadow-2xl select-none bg-[#1e1f26]/95"
         aria-label="Navegação inferior mobile"
       >
         {mobileNavItems.map((item) => {
@@ -239,9 +214,7 @@ export const SidebarDock: React.FC = () => {
               className={cn(
                 "relative w-10 h-10 rounded-full flex items-center justify-center transition-colors",
                 isActive
-                  ? isHome
-                    ? "bg-white text-[#131316] shadow-sm"
-                    : "bg-[#6c63ff] text-white shadow-sm"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
                   : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
               )}
             >
@@ -279,9 +252,7 @@ export const SidebarDock: React.FC = () => {
           className={cn(
             "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
             isConfigActive
-              ? isHome
-                ? "bg-white text-[#131316] shadow-sm"
-                : "bg-[#6c63ff] text-white shadow-sm"
+              ? "bg-[#6c63ff] text-white shadow-sm"
               : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
           )}
         >

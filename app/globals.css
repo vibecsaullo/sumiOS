@@ -3,16 +3,16 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #0e0e11;
-  --bg-sidebar: #131316;
-  --bg-card-dark: #18191e;
-  --bg-card-hover: #22232a;
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-medium: rgba(255, 255, 255, 0.14);
-  --text-primary: #ffffff;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --accent-purple: #7c5cfc;
+  --bg-canvas: #f8f9fc;
+  --bg-sidebar: #1e1f26;
+  --bg-card-dark: #ffffff;
+  --bg-card-hover: #f4f5f9;
+  --border-subtle: #eef0f6;
+  --border-medium: #d8dce8;
+  --text-primary: #18181b;
+  --text-secondary: #64748b;
+  --text-muted: #94a3b8;
+  --accent-purple: #6c63ff;
 }
 
 * {
@@ -41,22 +41,22 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(100, 116, 139, 0.25);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(100, 116, 139, 0.4);
 }
 
 ::selection {
-  background-color: rgba(124, 92, 252, 0.4);
-  color: #ffffff;
+  background-color: rgba(108, 99, 255, 0.2);
+  color: #18181b;
 }
 
 /* Magic AI Button Gradient */
 .bg-magic-gradient {
-  background: linear-gradient(110deg, #7c5cfc, #ff3d99, #ff6b5c, #7c5cfc);
+  background: linear-gradient(110deg, #6c63ff, #ff3d99, #ff6b3d, #6c63ff);
   background-size: 200% 200%;
   animation: magicShift 4s ease infinite;
 }

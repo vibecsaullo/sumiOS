@@ -12,11 +12,8 @@ import {
   CheckCircle2,
   Circle,
   Film,
-  Sparkles,
   ArrowUpRight,
   Layers,
-  ChevronRight,
-  Plus,
 } from "lucide-react";
 import { PastelCard } from "@/components/ui/pastel-card";
 import { DarkCard } from "@/components/ui/dark-card";
@@ -82,13 +79,13 @@ export default function HomePage() {
       {/* Top Greeting Header */}
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
         <div>
-          <span className="text-[12px] font-bold uppercase tracking-widest text-[#71717a]">
+          <span className="text-[12px] font-bold uppercase tracking-widest text-[#94a3b8]">
             SEXTA, 16 DE OUTUBRO
           </span>
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight mt-1">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#18181b] tracking-tight mt-1">
             Boas-vindas, Saullo
           </h1>
-          <p className="text-[15px] text-[#a1a1aa] mt-1.5">
+          <p className="text-[15px] text-[#64748b] font-medium mt-1.5">
             Seu estúdio está pronto para o primeiro projeto.
           </p>
         </div>
@@ -110,7 +107,7 @@ export default function HomePage() {
       {/* Hero 2-Card Row: Frase do Dia + Saúde do Estúdio */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Frase do Dia Card */}
-        <div className="lg:col-span-7 rounded-card p-5 sm:p-8 bg-[#ffdcd5] text-[#7f1d1d] flex flex-col justify-between min-h-[200px] sm:min-h-[220px] shadow-sm relative overflow-hidden group">
+        <div className="lg:col-span-7 rounded-card p-5 sm:p-8 bg-[#ffdcd5] text-[#7f1d1d] border border-[#f8c4ba] flex flex-col justify-between min-h-[200px] sm:min-h-[220px] shadow-sm relative overflow-hidden group">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Quote className="w-4 h-4 opacity-80" strokeWidth={2.2} />
@@ -133,49 +130,49 @@ export default function HomePage() {
         </div>
 
         {/* Saúde do Estúdio Card */}
-        <div className="lg:col-span-5 rounded-card p-5 sm:p-8 bg-[#ffffff] text-[#131316] flex flex-col justify-between min-h-[200px] sm:min-h-[220px] shadow-sm">
+        <div className="lg:col-span-5 rounded-card p-5 sm:p-8 bg-white border border-[#eef0f6] text-[#18181b] flex flex-col justify-between min-h-[200px] sm:min-h-[220px] shadow-sm">
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-black/5 text-[#131316]">
+              <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#f1effe] text-[#6c63ff]">
                 Saúde do Estúdio
               </span>
-              <div className="w-8 h-8 rounded-full bg-black/5 flex items-center justify-center font-bold text-sm">
+              <div className="w-8 h-8 rounded-full bg-[#f1effe] text-[#6c63ff] flex items-center justify-center font-bold text-sm">
                 (•‿•)
               </div>
             </div>
 
-            <h3 className="text-xl font-bold tracking-tight mt-3">
+            <h3 className="text-xl font-extrabold tracking-tight mt-3 text-[#18181b]">
               Vamos começar?
             </h3>
-            <p className="text-xs text-[#71717a] mt-1 leading-relaxed">
+            <p className="text-xs text-[#64748b] mt-1 leading-relaxed">
               Seu estúdio ainda está vazio. Crie o primeiro projeto, que eu
               cuido dos prazos.
             </p>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-black/[0.08]">
-            <div className="flex items-center justify-between text-xs mb-1.5 font-semibold">
-              <span className="text-[#71717a]">Progresso de Setup</span>
-              <span>{progressPercent}%</span>
+          <div className="mt-4 pt-3 border-t border-[#eef0f6]">
+            <div className="flex items-center justify-between text-xs mb-1.5 font-bold">
+              <span className="text-[#64748b]">Progresso de Setup</span>
+              <span className="text-[#6c63ff]">{progressPercent}%</span>
             </div>
-            <div className="w-full h-1.5 bg-black/10 rounded-full overflow-hidden">
+            <div className="w-full h-1.5 bg-[#f1effe] rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#131316] rounded-full transition-all duration-300"
+                className="h-full bg-[#6c63ff] rounded-full transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 mt-3 pt-2 text-[11px] text-[#71717a]">
+            <div className="grid grid-cols-3 gap-2 mt-3 pt-2 text-[11px] text-[#64748b]">
               <div>
-                <span className="font-semibold text-[#131316] block">Projetos</span>
+                <span className="font-bold text-[#18181b] block">Projetos</span>
                 <span>Nenhum ainda</span>
               </div>
               <div>
-                <span className="font-semibold text-[#131316] block">Dinheiro</span>
+                <span className="font-bold text-[#18181b] block">Dinheiro</span>
                 <span>Nada ainda</span>
               </div>
               <div>
-                <span className="font-semibold text-[#131316] block">Etapas</span>
+                <span className="font-bold text-[#18181b] block">Etapas</span>
                 <span>Nenhum ainda</span>
               </div>
             </div>
@@ -186,26 +183,26 @@ export default function HomePage() {
       {/* "Vamos montar o seu estúdio" Checklist Card */}
       <section>
         <DarkCard variant="card" className="p-5 sm:p-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-5 border-b border-white/[0.08]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-5 border-b border-[#eef0f6]">
             <div>
-              <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+              <h2 className="text-lg sm:text-xl font-extrabold text-[#18181b] tracking-tight">
                 Vamos montar o seu estúdio
               </h2>
-              <p className="text-xs sm:text-[13px] text-[#a1a1aa] mt-0.5">
+              <p className="text-xs sm:text-[13px] text-[#64748b] mt-0.5">
                 Cinco passos, na ordem de um cliente de verdade.
               </p>
             </div>
             <div className="flex items-center gap-2 self-start sm:self-auto">
-              <span className="text-xs font-semibold px-3 py-1 rounded-full bg-white/10 text-white">
+              <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#f1effe] text-[#6c63ff]">
                 {completedSteps.length} de {checklistSteps.length} concluídos ({progressPercent}%)
               </span>
             </div>
           </div>
 
           {/* Progress track */}
-          <div className="w-full h-1 bg-white/[0.06] rounded-full my-4 overflow-hidden">
+          <div className="w-full h-1.5 bg-[#f1effe] rounded-full my-4 overflow-hidden">
             <div
-              className="h-full bg-pastel-mint-accent transition-all duration-300"
+              className="h-full bg-[#6c63ff] transition-all duration-300"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
@@ -213,7 +210,6 @@ export default function HomePage() {
           {/* Checklist Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
             {checklistSteps.map((step) => {
-              const Icon = step.icon;
               const isDone = completedSteps.includes(step.id);
 
               return (
@@ -221,8 +217,8 @@ export default function HomePage() {
                   key={step.id}
                   className={`p-4 rounded-[22px] border transition-all duration-200 flex items-center justify-between ${
                     isDone
-                      ? "bg-white/[0.04] border-white/15 opacity-75"
-                      : "bg-[#131316] border-white/[0.06] hover:border-white/20 hover:bg-[#18191e]"
+                      ? "bg-[#f8f9fc] border-[#eef0f6] opacity-75"
+                      : "bg-[#f8f9fc] border-[#eef0f6] hover:border-[#6c63ff]/40 hover:bg-[#f1effe]/40 shadow-2xs"
                   }`}
                 >
                   <div className="flex items-center gap-3.5 flex-1 min-w-0 pr-3">
@@ -234,12 +230,12 @@ export default function HomePage() {
                     >
                       {isDone ? (
                         <CheckCircle2
-                          className="w-5 h-5 text-pastel-mint-accent"
+                          className="w-5 h-5 text-[#16a34a]"
                           strokeWidth={2}
                         />
                       ) : (
                         <Circle
-                          className="w-5 h-5 text-[#71717a] hover:text-white"
+                          className="w-5 h-5 text-[#94a3b8] hover:text-[#6c63ff]"
                           strokeWidth={1.8}
                         />
                       )}
@@ -248,13 +244,13 @@ export default function HomePage() {
                     <div className="min-w-0">
                       <Link
                         href={step.href}
-                        className={`font-semibold text-[13.5px] hover:underline block truncate ${
-                          isDone ? "line-through text-[#a1a1aa]" : "text-white"
+                        className={`font-bold text-[13.5px] hover:underline block truncate ${
+                          isDone ? "line-through text-[#94a3b8]" : "text-[#18181b]"
                         }`}
                       >
                         {step.title}
                       </Link>
-                      <p className="text-xs text-[#71717a] truncate mt-0.5">
+                      <p className="text-xs text-[#64748b] truncate mt-0.5">
                         {step.desc}
                       </p>
                     </div>
@@ -262,7 +258,7 @@ export default function HomePage() {
 
                   <Link
                     href={step.href}
-                    className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-[#a1a1aa] hover:text-white shrink-0 transition-colors"
+                    className="w-8 h-8 rounded-full bg-white border border-[#eef0f6] hover:bg-[#6c63ff] hover:border-[#6c63ff] flex items-center justify-center text-[#64748b] hover:text-white shrink-0 transition-colors shadow-2xs"
                   >
                     <ArrowUpRight className="w-4 h-4" strokeWidth={1.8} />
                   </Link>
@@ -291,6 +287,7 @@ export default function HomePage() {
           progressPercent={0}
           footerText="R$ 0 de R$ 5 mil"
           footerMeta="Depois elas vêm."
+          className="border border-[#eef0f6]"
         />
 
         <PastelCard
@@ -305,6 +302,7 @@ export default function HomePage() {
           label="Lucro do mês"
           value="R$ 0"
           footerText="Nenhum projeto fechado no mês"
+          className="border border-[#eef0f6]"
         />
       </section>
 
@@ -312,11 +310,11 @@ export default function HomePage() {
       <section className="space-y-4 pt-2">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-extrabold text-[#18181b] tracking-tight">
               Suas ferramentas
             </h2>
           </div>
-          <span className="text-xs sm:text-[13px] text-[#71717a] font-medium">
+          <span className="text-xs sm:text-[13px] text-[#64748b] font-semibold">
             Para criar, atender e apresentar
           </span>
         </div>
@@ -328,18 +326,18 @@ export default function HomePage() {
               <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
                 <GitFork className="w-5 h-5 text-white" strokeWidth={2} />
               </div>
-              <Button
-                size="sm"
-                className="bg-white text-[#00b8e6] hover:bg-neutral-100 text-xs px-3.5 py-1"
+              <Link
+                href="/quadros"
+                className="bg-white text-[#00b8e6] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
               >
                 Criar
-              </Button>
+              </Link>
             </div>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight">
                 Quadros
               </h3>
-              <p className="text-xs text-white/80 mt-1 leading-snug">
+              <p className="text-xs text-white/85 mt-1 leading-snug">
                 A tela sem fim pra pensar antes de decidir.
               </p>
             </div>
@@ -351,87 +349,87 @@ export default function HomePage() {
               <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
                 <FileText className="w-5 h-5 text-white" strokeWidth={2} />
               </div>
-              <Button
-                size="sm"
-                className="bg-white text-[#10b981] hover:bg-neutral-100 text-xs px-3.5 py-1"
+              <Link
+                href="/formularios"
+                className="bg-white text-[#10b981] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
               >
                 Atender
-              </Button>
+              </Link>
             </div>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight">
                 Formulários
               </h3>
-              <p className="text-xs text-white/80 mt-1 leading-snug">
+              <p className="text-xs text-white/85 mt-1 leading-snug">
                 Briefing que o cliente responde sem reclamar.
               </p>
             </div>
           </div>
 
           {/* Contratos */}
-          <div className="rounded-[24px] p-5 bg-[#a855f7] text-white flex flex-col justify-between min-h-[190px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
+          <div className="rounded-[24px] p-5 bg-[#6c63ff] text-white flex flex-col justify-between min-h-[190px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
             <div className="flex items-center justify-between">
               <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
                 <Edit3 className="w-5 h-5 text-white" strokeWidth={2} />
               </div>
-              <Button
-                size="sm"
-                className="bg-white text-[#a855f7] hover:bg-neutral-100 text-xs px-3.5 py-1"
+              <Link
+                href="/contratos"
+                className="bg-white text-[#6c63ff] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
               >
                 Atender
-              </Button>
+              </Link>
             </div>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight">
                 Contratos
               </h3>
-              <p className="text-xs text-white/80 mt-1 leading-snug">
+              <p className="text-xs text-white/85 mt-1 leading-snug">
                 Contrato assinado sem imprimir nada.
               </p>
             </div>
           </div>
 
           {/* MotionBox */}
-          <div className="rounded-[24px] p-5 bg-[#f97316] text-white flex flex-col justify-between min-h-[190px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
+          <div className="rounded-[24px] p-5 bg-[#ff6b3d] text-white flex flex-col justify-between min-h-[190px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
             <div className="flex items-center justify-between">
               <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
                 <Film className="w-5 h-5 text-white" strokeWidth={2} />
               </div>
-              <Button
-                size="sm"
-                className="bg-white text-[#f97316] hover:bg-neutral-100 text-xs px-3.5 py-1"
+              <Link
+                href="/motionbox"
+                className="bg-white text-[#ff6b3d] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
               >
                 Criar
-              </Button>
+              </Link>
             </div>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight">
                 MotionBox
               </h3>
-              <p className="text-xs text-white/80 mt-1 leading-snug">
+              <p className="text-xs text-white/85 mt-1 leading-snug">
                 Animação pronta esperando as suas fotos. Sai em MP4.
               </p>
             </div>
           </div>
 
           {/* Grid */}
-          <div className="rounded-[24px] p-5 bg-[#facc15] text-[#131316] flex flex-col justify-between min-h-[190px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
+          <div className="rounded-[24px] p-5 bg-[#ffe9a8] text-[#78350f] flex flex-col justify-between min-h-[190px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
             <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-full bg-black/10 flex items-center justify-center">
-                <Layers className="w-5 h-5 text-[#131316]" strokeWidth={2} />
+              <div className="w-10 h-10 rounded-full bg-[#78350f]/10 flex items-center justify-center">
+                <Layers className="w-5 h-5 text-[#78350f]" strokeWidth={2} />
               </div>
-              <Button
-                size="sm"
-                className="bg-[#131316] text-white hover:bg-black text-xs px-3.5 py-1"
+              <Link
+                href="/estudio"
+                className="bg-[#18181b] text-white hover:bg-black text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
               >
                 Criar
-              </Button>
+              </Link>
             </div>
             <div>
-              <h3 className="text-base font-bold text-[#131316] tracking-tight">
+              <h3 className="text-base font-bold text-[#78350f] tracking-tight">
                 Grid
               </h3>
-              <p className="text-xs text-[#131316]/80 mt-1 leading-snug">
+              <p className="text-xs text-[#78350f]/80 mt-1 leading-snug">
                 Seu logo em SVG vira vídeo animado.
               </p>
             </div>
