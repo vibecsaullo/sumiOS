@@ -278,7 +278,9 @@ const ChatListItem = React.memo(function ChatListItem({
 }: ChatListItemProps) {
   const isComposing = presence === "composing";
   const isRecording = presence === "recording";
-  const isOnline = chat.online || presence === "available" || isComposing || isRecording;
+  const isOnline =
+    !chat.isGroup &&
+    (Boolean(chat.online) || presence === "available" || isComposing || isRecording);
 
   return (
     <div
@@ -317,7 +319,7 @@ const ChatListItem = React.memo(function ChatListItem({
             {chat.isGroup ? <Users className="w-5 h-5" /> : chat.initials}
           </div>
         )}
-        {isOnline && (
+        {!chat.isGroup && isOnline && (
           <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#16a34a] ring-2 ring-white" />
         )}
       </div>
@@ -920,6 +922,8 @@ export default function WhatsAppPage() {
         : name.slice(0, 2).toUpperCase());
     const color = c.color || PASTEL_COLORS[index % PASTEL_COLORS.length];
 
+    const isGroup = !!c.isGroup || Boolean(c.id?.endsWith("@g.us"));
+
     return {
       id: c.id,
       name,
@@ -931,8 +935,8 @@ export default function WhatsAppPage() {
       timestamp: c.timestamp || "",
       _ts: Number(c._ts) || 0,
       unreadCount: c.unreadCount || 0,
-      online: !!c.online,
-      isGroup: !!c.isGroup || c.id.endsWith("@g.us"),
+      online: !isGroup && Boolean(c.online),
+      isGroup,
       archived: Boolean(c.archived),
       pinned: Boolean(c.pinned),
       muted: Boolean(c.muted),
@@ -1279,9 +1283,6 @@ export default function WhatsAppPage() {
               return next.sort((a, b) => (a._ts || 0) - (b._ts || 0));
             });
           }
-          if (chatId && message?.sender === "client") {
-            setPresenceByChat((prev) => ({ ...prev, [chatId]: "available" }));
-          }
           fetchChats();
         } else if (type === "message_status" && payload) {
           const { chatId, messageId, status: newStatus } = payload;
@@ -1293,18 +1294,75 @@ export default function WhatsAppPage() {
         } else if (type === "presence" && payload) {
           const { chatId, presence } = payload;
           if (!chatId) return;
-          setPresenceByChat((prev) => ({ ...prev, [chatId]: presence }));
+          const isGroupChat = chatId.endsWith("@g.us");
 
           if (presenceTimersRef.current[chatId]) {
             clearTimeout(presenceTimersRef.current[chatId]);
+            delete presenceTimersRef.current[chatId];
           }
+
+          if (isGroupChat) {
+            if (presence === "composing" || presence === "recording") {
+              setPresenceByChat((prev) => ({ ...prev, [chatId]: presence }));
+              presenceTimersRef.current[chatId] = setTimeout(() => {
+                setPresenceByChat((prev) => {
+                  const next = { ...prev };
+                  delete next[chatId];
+                  return next;
+                });
+              }, 6000);
+            } else {
+              setPresenceByChat((prev) => {
+                const next = { ...prev };
+                delete next[chatId];
+                return next;
+              });
+            }
+            return;
+          }
+
+          if (presence === "unavailable") {
+            setPresenceByChat((prev) => {
+              const next = { ...prev };
+              delete next[chatId];
+              return next;
+            });
+            setChats((prev) =>
+              prev.map((c) => (c.id === chatId ? { ...c, online: false } : c))
+            );
+            return;
+          }
+
+          setPresenceByChat((prev) => ({ ...prev, [chatId]: presence }));
+
           if (presence === "composing" || presence === "recording") {
             presenceTimersRef.current[chatId] = setTimeout(() => {
               setPresenceByChat((prev) => ({
                 ...prev,
                 [chatId]: prev[chatId] === presence ? "available" : prev[chatId],
               }));
+              presenceTimersRef.current[chatId] = setTimeout(() => {
+                setPresenceByChat((prev) => {
+                  const next = { ...prev };
+                  delete next[chatId];
+                  return next;
+                });
+                setChats((prev) =>
+                  prev.map((c) => (c.id === chatId ? { ...c, online: false } : c))
+                );
+              }, 39000);
             }, 6000);
+          } else if (presence === "available") {
+            presenceTimersRef.current[chatId] = setTimeout(() => {
+              setPresenceByChat((prev) => {
+                const next = { ...prev };
+                delete next[chatId];
+                return next;
+              });
+              setChats((prev) =>
+                prev.map((c) => (c.id === chatId ? { ...c, online: false } : c))
+              );
+            }, 45000);
           }
         } else if (type === "history_sync") {
           if (activeChatIdRef.current) {
@@ -2451,10 +2509,11 @@ export default function WhatsAppPage() {
                 {quickCarouselChats.map((c) => {
                   const pres = presenceByChat[c.id];
                   const isOn =
-                    c.online ||
-                    pres === "available" ||
-                    pres === "composing" ||
-                    pres === "recording";
+                    !c.isGroup &&
+                    (Boolean(c.online) ||
+                      pres === "available" ||
+                      pres === "composing" ||
+                      pres === "recording");
                   const firstName = c.name.split(" ")[0] || c.name;
 
                   return (
@@ -2637,10 +2696,11 @@ export default function WhatsAppPage() {
                       {pinnedOrFavChats.slice(0, 2).map((pChat) => {
                         const pres = presenceByChat[pChat.id];
                         const isOn =
-                          pChat.online ||
-                          pres === "available" ||
-                          pres === "composing" ||
-                          pres === "recording";
+                          !pChat.isGroup &&
+                          (Boolean(pChat.online) ||
+                            pres === "available" ||
+                            pres === "composing" ||
+                            pres === "recording");
 
                         return (
                           <div
@@ -2788,12 +2848,13 @@ export default function WhatsAppPage() {
                           )}
                         </div>
                       )}
-                      {(activeChat.online ||
-                        activePresence === "available" ||
-                        activePresence === "composing" ||
-                        activePresence === "recording") && (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#16a34a] ring-2 ring-white" />
-                      )}
+                      {!activeChat.isGroup &&
+                        (Boolean(activeChat.online) ||
+                          activePresence === "available" ||
+                          activePresence === "composing" ||
+                          activePresence === "recording") && (
+                          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#16a34a] ring-2 ring-white" />
+                        )}
                     </div>
 
                     <div className="min-w-0">
@@ -2824,7 +2885,8 @@ export default function WhatsAppPage() {
                           <span className="text-[#16a34a] font-bold animate-pulse">
                             gravando áudio...
                           </span>
-                        ) : activePresence === "available" || activeChat.online ? (
+                        ) : !activeChat.isGroup &&
+                          (activePresence === "available" || Boolean(activeChat.online)) ? (
                           <span className="text-[#16a34a] font-bold">Online</span>
                         ) : (
                           <span className="text-[#64748b] font-medium">

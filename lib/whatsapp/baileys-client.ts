@@ -47,6 +47,7 @@ const g = global as typeof global & {
   waManualLogout: boolean
   waSyncRunning: boolean
   waAvatarCheckedAt: Record<string, number>
+  waOnlineUntil: Record<string, number>
 }
 
 g.waSocket = g.waSocket ?? null
@@ -75,6 +76,7 @@ g.waConnectStartedAt = g.waConnectStartedAt ?? 0
 g.waManualLogout = g.waManualLogout ?? false
 g.waSyncRunning = g.waSyncRunning ?? false
 g.waAvatarCheckedAt = g.waAvatarCheckedAt ?? {}
+g.waOnlineUntil = g.waOnlineUntil ?? {}
 
 function ensureDirs() {
   if (!fs.existsSync(BASE_WPP_DIR)) fs.mkdirSync(BASE_WPP_DIR, { recursive: true })
@@ -129,9 +131,14 @@ function loadLidMappingsFromSessionDir() {
 
 // ─── 1. Carregamento Síncrono Sob Demanda (loadCacheFromDiskOnce) ────────────
 export function loadCacheFromDiskOnce() {
-  // Se já carregou e já tem conversas em memória, apenas garante o profile
+  // Se já carregou e já tem conversas em memória, apenas garante o profile e limpa qualquer online residual sem TTL
   if (g.waCacheLoaded && g.waChats.length > 0) {
     restoreProfileFromCredsIfMissing()
+    const nowMs = Date.now()
+    for (const c of g.waChats) {
+      c.isGroup = Boolean(c.isGroup || c.id?.endsWith('@g.us'))
+      c.online = !c.isGroup && Boolean(g.waOnlineUntil[c.id] && g.waOnlineUntil[c.id] > nowMs)
+    }
     return
   }
   g.waCacheLoaded = true
@@ -153,7 +160,11 @@ export function loadCacheFromDiskOnce() {
       g.waAvatarsMap = { ...data.avatarsMap, ...g.waAvatarsMap }
     }
     if (Array.isArray(data.chats) && data.chats.length > 0 && g.waChats.length === 0) {
-      g.waChats = data.chats
+      g.waChats = data.chats.map((c: any) => ({
+        ...c,
+        online: false,
+        isGroup: Boolean(c.isGroup || c.id?.endsWith('@g.us')),
+      }))
     }
     if (data.messages && typeof data.messages === 'object') {
       for (const [cid, msgs] of Object.entries(data.messages)) {
@@ -192,12 +203,18 @@ export async function saveCacheToDisk() {
       trimmedRaw[k] = g.waRawMessages[k]
     }
 
+    const sanitizedChats = g.waChats.map((c: any) => ({
+      ...c,
+      online: false,
+      isGroup: Boolean(c.isGroup || c.id?.endsWith('@g.us')),
+    }))
+
     const payload = {
       updatedAt: Date.now(),
       contactsMap: g.waContactsMap,
       lidMap: g.waLidMap,
       avatarsMap: g.waAvatarsMap,
-      chats: g.waChats,
+      chats: sanitizedChats,
       messages: trimmedMessages,
       rawMessages: trimmedRaw,
       lastRawMessages: g.waLastRawMessages,
@@ -619,12 +636,20 @@ export function getChats() {
     startConnection().catch(() => {})
   }
   const meta = loadMetaStore()
-  const nowSec = Math.floor(Date.now() / 1000)
+  const nowMs = Date.now()
+  const nowSec = Math.floor(nowMs / 1000)
 
   const enriched = g.waChats.map(c => {
     const ts = toUnixSeconds(c._ts)
     const muteEnd = toUnixSeconds(c.muteEndTime)
     const mapped = g.waLidMap[c.id]
+    const isGroup = Boolean(c.isGroup || c.id.endsWith('@g.us'))
+    const isOnline =
+      !isGroup &&
+      Boolean(
+        (g.waOnlineUntil[c.id] && g.waOnlineUntil[c.id] > nowMs) ||
+          (mapped && g.waOnlineUntil[mapped] && g.waOnlineUntil[mapped] > nowMs)
+      )
     const memberLists = Object.entries(meta.lists)
       .filter(
         ([, ids]) =>
@@ -639,6 +664,8 @@ export function getChats() {
       avatar: g.waAvatarsMap[c.id] || (mapped ? g.waAvatarsMap[mapped] : null) || null,
       _ts: ts,
       timestamp: ts ? formatChatTimestamp(ts) : c.timestamp || '',
+      isGroup,
+      online: isOnline,
       archived: Boolean(c.archived),
       pinned: Boolean(c.pinned),
       muteEndTime: muteEnd,
@@ -659,10 +686,12 @@ export function getMetaLists(): string[] {
 
 export function getMessages(chatId: string) {
   loadCacheFromDiskOnce()
-  if (g.waSocket && g.waStatus === 'connected' && chatId) {
+  if (g.waSocket && g.waStatus === 'connected' && chatId && !chatId.endsWith('@g.us')) {
     g.waSocket.presenceSubscribe(chatId).catch(() => {})
     const mapped = g.waLidMap[chatId]
-    if (mapped) g.waSocket.presenceSubscribe(mapped).catch(() => {})
+    if (mapped && !mapped.endsWith('@g.us')) {
+      g.waSocket.presenceSubscribe(mapped).catch(() => {})
+    }
   }
 
   const directList = g.waMessages[chatId] || []
@@ -1440,6 +1469,7 @@ export async function disconnectSocket() {
   g.waRawMessages = {}
   g.waLastRawMessages = {}
   g.waLidMap = {}
+  g.waOnlineUntil = {}
   g.waReconnectAttempts = 0
   if (fs.existsSync(AUTH_DIR)) fs.rmSync(AUTH_DIR, { recursive: true, force: true })
   if (fs.existsSync(CACHE_FILE_PATH)) fs.rmSync(CACHE_FILE_PATH, { force: true })
@@ -1677,15 +1707,36 @@ export async function startConnection(): Promise<void> {
     const entries = Object.values(presences) as any[]
     const first = entries[0]
     const presence: string = first?.lastKnownPresence || 'unavailable'
-    const isOnline =
-      presence === 'available' || presence === 'composing' || presence === 'recording'
+    const isGroupEvent = id.endsWith('@g.us')
 
     const targetIds = [id, g.waLidMap[id]].filter(Boolean)
     for (const tid of targetIds) {
       const chatIdx = g.waChats.findIndex((c: any) => c.id === tid)
-      if (chatIdx >= 0) {
-        g.waChats[chatIdx].online = isOnline
+      const chat = chatIdx >= 0 ? g.waChats[chatIdx] : null
+      const isGroupChat = isGroupEvent || tid.endsWith('@g.us') || Boolean(chat?.isGroup)
+
+      if (isGroupChat) {
+        if (chat) chat.online = false
+        delete g.waOnlineUntil[tid]
+        if (
+          presence === 'composing' ||
+          presence === 'recording' ||
+          presence === 'unavailable' ||
+          presence === 'paused'
+        ) {
+          g.waEmitter.emit('presence', { chatId: tid, presence })
+        }
+        continue
       }
+
+      if (presence === 'available' || presence === 'composing' || presence === 'recording') {
+        g.waOnlineUntil[tid] = Date.now() + 45000
+        if (chat) chat.online = true
+      } else if (presence === 'unavailable') {
+        delete g.waOnlineUntil[tid]
+        if (chat) chat.online = false
+      }
+
       g.waEmitter.emit('presence', { chatId: tid, presence })
     }
   })
