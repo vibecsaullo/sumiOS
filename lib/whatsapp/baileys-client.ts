@@ -48,6 +48,7 @@ const g = global as typeof global & {
   waSyncRunning: boolean
   waAvatarCheckedAt: Record<string, number>
   waOnlineUntil: Record<string, number>
+  waLastEventAt: number
 }
 
 g.waSocket = g.waSocket ?? null
@@ -77,6 +78,7 @@ g.waManualLogout = g.waManualLogout ?? false
 g.waSyncRunning = g.waSyncRunning ?? false
 g.waAvatarCheckedAt = g.waAvatarCheckedAt ?? {}
 g.waOnlineUntil = g.waOnlineUntil ?? {}
+g.waLastEventAt = g.waLastEventAt ?? Date.now()
 
 function ensureDirs() {
   if (!fs.existsSync(BASE_WPP_DIR)) fs.mkdirSync(BASE_WPP_DIR, { recursive: true })
@@ -972,6 +974,7 @@ export async function runBackgroundSync(): Promise<void> {
         ),
       ])
       if (groups && typeof groups === 'object') {
+        g.waLastEventAt = Date.now()
         const existingMap = new Map(g.waChats.map((c: any) => [c.id, c]))
         for (const [groupId, meta] of Object.entries(groups) as Array<[string, any]>) {
           if (groupId && meta?.subject) {
@@ -1013,7 +1016,13 @@ export async function runBackgroundSync(): Promise<void> {
         g.waChats = sortChatsList(g.waChats)
         g.waEmitter.emit('chats_update')
       }
-    } catch {}
+    } catch {
+      // Socket zumbi detectado durante o sync em background (timeout de 6s ou erro no socket)
+      if (hasSavedSessionOnDisk() && g.waStatus === 'connected') {
+        await restartSocketKeepSession()
+        return
+      }
+    }
 
     // 2. Buscar fotos de perfil em lotes de 5 em paralelo com timeout de 2s e cache negativo de 1h
     const now = Date.now()
@@ -1047,7 +1056,7 @@ export async function runBackgroundSync(): Promise<void> {
   }
 }
 
-// ─── Sincronização Instantânea (< 200ms) + Background Sync ───────────────────
+// ─── Sincronização + Detecção Automática de Socket Zumbi ─────────────────────
 export async function forceSync() {
   loadCacheFromDiskOnce()
   loadLidMappingsFromSessionDir()
@@ -1061,7 +1070,29 @@ export async function forceSync() {
   scheduleSaveCacheToDisk()
   g.waEmitter.emit('chats_update')
 
-  // Disparar sincronização pesada (grupos + fotos de perfil em paralelo) em background sem bloquear a resposta!
+  // Verificar saúde do socket: se estiver desconectado ou sem resposta/eventos há > 3 min, testar ping real
+  if (hasSavedSessionOnDisk()) {
+    if (g.waStatus !== 'connected' || !g.waSocket) {
+      await restartSocketKeepSession()
+    } else {
+      const idleMs = Date.now() - (g.waLastEventAt || 0)
+      if (idleMs > 180000) {
+        try {
+          await Promise.race([
+            g.waSocket.groupFetchAllParticipating(),
+            new Promise<null>((_, reject) =>
+              setTimeout(() => reject(new Error('zombie_socket_timeout')), 6000)
+            ),
+          ])
+          g.waLastEventAt = Date.now()
+        } catch {
+          await restartSocketKeepSession()
+        }
+      }
+    }
+  }
+
+  // Disparar sincronização pesada (grupos + fotos de perfil + ping de saúde) em background sem bloquear a resposta!
   void runBackgroundSync()
 
   return {
@@ -1444,6 +1475,28 @@ export async function downloadMedia(msgId: string, _chatId?: string): Promise<st
   }
 }
 
+export async function restartSocketKeepSession(): Promise<void> {
+  if (!hasSavedSessionOnDisk()) return
+  g.waManualLogout = false
+  if (g.waReconnectTimer) {
+    clearTimeout(g.waReconnectTimer)
+    g.waReconnectTimer = null
+  }
+  if (g.waConnectTimeout) {
+    clearTimeout(g.waConnectTimeout)
+    g.waConnectTimeout = null
+  }
+  try {
+    g.waSocket?.end(undefined)
+  } catch {}
+  g.waSocket = null
+  g.waStatus = 'disconnected'
+  g.waQR = null
+  g.waOnlineUntil = {}
+  g.waReconnectAttempts = 0
+  await startConnection()
+}
+
 export async function disconnectSocket() {
   g.waManualLogout = true
   if (g.waReconnectTimer) {
@@ -1565,11 +1618,14 @@ export async function startConnection(): Promise<void> {
     browser: ['SumiOS', 'Chrome', '115.0'],
     generateHighQualityLinkPreview: true,
     syncFullHistory: true,
+    keepAliveIntervalMs: 25000,
+    connectTimeoutMs: 30000,
   })
   g.waSocket = sock
   sock.ev.on('creds.update', saveCreds)
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }: any) => {
+    g.waLastEventAt = Date.now()
     if (qr) {
       if (g.waConnectTimeout) {
         clearTimeout(g.waConnectTimeout)
@@ -1857,10 +1913,17 @@ export async function startConnection(): Promise<void> {
   }
 
   sock.ev.on('chats.set', ({ chats }: any) => {
+    g.waLastEventAt = Date.now()
     if (Array.isArray(chats)) applyChatsUpsertOrUpdate(chats)
   })
-  sock.ev.on('chats.upsert', (chats: any) => applyChatsUpsertOrUpdate(chats))
-  sock.ev.on('chats.update', (chats: any) => applyChatsUpsertOrUpdate(chats))
+  sock.ev.on('chats.upsert', (chats: any) => {
+    g.waLastEventAt = Date.now()
+    applyChatsUpsertOrUpdate(chats)
+  })
+  sock.ev.on('chats.update', (chats: any) => {
+    g.waLastEventAt = Date.now()
+    applyChatsUpsertOrUpdate(chats)
+  })
   sock.ev.on('chats.delete', (deletedIds: string[]) => {
     if (!Array.isArray(deletedIds)) return
     g.waChats = g.waChats.filter((c: any) => !deletedIds.includes(c.id))
@@ -1872,6 +1935,7 @@ export async function startConnection(): Promise<void> {
   })
 
   sock.ev.on('messaging-history.set', async ({ chats, contacts, messages }: any) => {
+    g.waLastEventAt = Date.now()
     if (Array.isArray(contacts)) registerContacts(contacts)
 
     const chatMap: Record<string, any> = {}
@@ -2025,6 +2089,7 @@ export async function startConnection(): Promise<void> {
   })
 
   sock.ev.on('messages.upsert', ({ messages: msgs, type }: any) => {
+    g.waLastEventAt = Date.now()
     if (type !== 'notify' && type !== 'append') return
     for (const msg of msgs) {
       if (!msg.message || !msg.key?.remoteJid || !isValidChatJid(msg.key.remoteJid)) continue

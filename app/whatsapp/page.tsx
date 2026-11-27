@@ -893,6 +893,7 @@ export default function WhatsAppPage() {
   const activeChatIdRef = useRef<string | null>(null);
   const sseRef = useRef<EventSource | null>(null);
   const hasInitialSyncedRef = useRef<boolean>(false);
+  const lastSyncTriggerAtRef = useRef<number>(0);
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -1245,11 +1246,34 @@ export default function WhatsAppPage() {
 
   // Automatic lightweight background sync when page opens already connected
   useEffect(() => {
-    if (status === "connected" && !hasInitialSyncedRef.current) {
+    if (isSessionActive && !hasInitialSyncedRef.current) {
       hasInitialSyncedRef.current = true;
+      lastSyncTriggerAtRef.current = Date.now();
       handleForceSync(true);
     }
-  }, [status, handleForceSync]);
+  }, [isSessionActive, handleForceSync]);
+
+  // Auto-sync when returning to the WhatsApp tab after > 2 minutes (recovers zombie sockets automatically)
+  useEffect(() => {
+    const checkVisibilityOrFocus = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      if (!isSessionActive) return;
+      const now = Date.now();
+      if (now - lastSyncTriggerAtRef.current > 120000) {
+        lastSyncTriggerAtRef.current = now;
+        handleForceSync(true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", checkVisibilityOrFocus);
+    window.addEventListener("focus", checkVisibilityOrFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", checkVisibilityOrFocus);
+      window.removeEventListener("focus", checkVisibilityOrFocus);
+    };
+  }, [isSessionActive, handleForceSync]);
 
   // Real-time Server-Sent Events (SSE) stream
   useEffect(() => {
