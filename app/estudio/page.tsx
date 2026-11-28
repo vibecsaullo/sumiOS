@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
+import { ClientItem } from "@/components/clientes/types";
 import {
   Plus,
   BookOpen,
@@ -107,6 +109,50 @@ export default function EstudioPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<StudioProject | null>(null);
   const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
   const [dragOverColumnId, setDragOverColumnId] = useState<StudioColumnId | null>(null);
+  const [clientToast, setClientToast] = useState<string | null>(null);
+
+  const ensureClientExistsForProject = (project: {
+    clientName: string;
+    title: string;
+    notes?: string;
+  }) => {
+    const cleanName = (project.clientName || "").trim();
+    if (!cleanName) return;
+    try {
+      const raw = localStorage.getItem("@sumios:clients-v2");
+      const existing: ClientItem[] = raw ? JSON.parse(raw) : [];
+      const list = Array.isArray(existing) ? existing : [];
+      const alreadyExists = list.some(
+        (c) =>
+          c.name.trim().toLowerCase() === cleanName.toLowerCase() ||
+          c.contact.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (alreadyExists) return;
+
+      const phoneMatch = project.notes?.match(/Telefone:\s*([^\n]+)/i);
+      const nowIso = new Date().toISOString();
+      const newClient: ClientItem = {
+        id: `c-${Date.now()}`,
+        name: cleanName,
+        contact: cleanName,
+        email: "",
+        phone: phoneMatch ? phoneMatch[1].trim() : "",
+        segment: "Outro",
+        status: "ativo",
+        manualBilled: 0,
+        notes: `Cliente criado automaticamente ao finalizar o projeto "${project.title}".`,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      localStorage.setItem("@sumios:clients-v2", JSON.stringify([newClient, ...list]));
+      setKnownClients((prev) => (prev.includes(cleanName) ? prev : [cleanName, ...prev]));
+      const msg = `Perfil de "${cleanName}" criado automaticamente em Clientes!`;
+      setClientToast(msg);
+      setTimeout(() => {
+        setClientToast((prev) => (prev === msg ? null : prev));
+      }, 4500);
+    } catch {}
+  };
 
   // Load persisted data
   useEffect(() => {
@@ -291,6 +337,10 @@ export default function EstudioPage() {
       };
       setProjects((prev) => [newProj, ...prev]);
     }
+
+    if (data.columnId === "finalizado") {
+      ensureClientExistsForProject(data);
+    }
   };
 
   const handleUseTemplate = (tpl: ProjectTemplate) => {
@@ -323,11 +373,15 @@ export default function EstudioPage() {
 
   const handleMoveColumn = (projectId: string, targetColumnId: StudioColumnId) => {
     const nowIso = new Date().toISOString();
+    const targetProject = projects.find((p) => p.id === projectId);
     setProjects((prev) =>
       prev.map((p) =>
         p.id === projectId ? { ...p, columnId: targetColumnId, updatedAt: nowIso } : p
       )
     );
+    if (targetColumnId === "finalizado" && targetProject) {
+      ensureClientExistsForProject(targetProject);
+    }
   };
 
   const handleToggleDeliverable = (projectId: string, deliverableId: string) => {
@@ -1065,6 +1119,19 @@ export default function EstudioPage() {
               </Button>
             </div>
           </div>
+        </div>
+      )}
+
+      {clientToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#18181b] text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-xl border border-white/10 flex items-center gap-3">
+          <span>{clientToast}</span>
+          <Link
+            href="/clientes"
+            className="px-3 py-1 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white font-bold text-[11px] flex items-center gap-1"
+          >
+            <span>Abrir Clientes</span>
+            <ArrowRight className="w-3 h-3" />
+          </Link>
         </div>
       )}
     </div>
