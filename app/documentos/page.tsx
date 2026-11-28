@@ -23,8 +23,14 @@ import {
   FolderOpen,
   ClipboardList,
   X,
+  ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  saveDocumentBlob,
+  getDocumentBlob,
+  deleteDocumentBlob,
+} from "@/lib/document-storage";
 import {
   DocumentCategory,
   StoredDocument,
@@ -209,6 +215,10 @@ export default function DocumentosPage() {
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<StoredDocument | null>(null);
+  const [deleteConfirmDoc, setDeleteConfirmDoc] = useState<StoredDocument | null>(null);
+  const [docUrls, setDocUrls] = useState<Record<string, string>>({});
+  const docUrlsRef = useRef<Record<string, string>>({});
+  const [docToast, setDocToast] = useState<string | null>(null);
   const dropzoneInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedSopId, setSelectedSopId] = useState<string>("sop-1");
@@ -216,6 +226,13 @@ export default function DocumentosPage() {
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [isSopModalOpen, setIsSopModalOpen] = useState(false);
   const [sopToEdit, setSopToEdit] = useState<SOPItem | null>(null);
+
+  const showDocToast = (msg: string) => {
+    setDocToast(msg);
+    setTimeout(() => {
+      setDocToast((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  };
 
   useEffect(() => {
     try {
@@ -228,6 +245,37 @@ export default function DocumentosPage() {
         setSops(JSON.parse(savedSops));
       }
     } catch {}
+  }, []);
+
+  // Carrega Object URLs do IndexedDB para os documentos salvos
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      for (const doc of documents) {
+        if (docUrlsRef.current[doc.id] || doc.url) continue;
+        try {
+          const blob = await getDocumentBlob(doc.id);
+          if (blob && !cancelled) {
+            const objUrl = URL.createObjectURL(blob);
+            docUrlsRef.current[doc.id] = objUrl;
+            setDocUrls((prev) => ({ ...prev, [doc.id]: objUrl }));
+          }
+        } catch {}
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [documents]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(docUrlsRef.current).forEach((u) => {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {}
+      });
+    };
   }, []);
 
   const saveDocuments = (newDocs: StoredDocument[]) => {
@@ -245,24 +293,81 @@ export default function DocumentosPage() {
   };
 
   // EIXO 1: FILES & CONTRACTS LOGIC
-  const handleSaveDoc = (docData: Omit<StoredDocument, "id" | "uploadedAt">) => {
+  const handleSaveDoc = async (
+    docData: Omit<StoredDocument, "id" | "uploadedAt"> & { file?: File }
+  ) => {
+    const { file, ...rest } = docData;
+    const id = `doc-${Date.now()}`;
     const newDoc: StoredDocument = {
-      ...docData,
-      id: `doc-${Date.now()}`,
+      ...rest,
+      id,
       uploadedAt: new Intl.DateTimeFormat("pt-BR", {
         day: "2-digit",
         month: "short",
         year: "numeric",
       }).format(new Date()),
     };
+
+    if (file) {
+      try {
+        await saveDocumentBlob(id, file);
+        const objUrl = URL.createObjectURL(file);
+        docUrlsRef.current[id] = objUrl;
+        setDocUrls((prev) => ({ ...prev, [id]: objUrl }));
+      } catch {
+        showDocToast("Não foi possível salvar o arquivo localmente.");
+      }
+    }
+
     saveDocuments([newDoc, ...documents]);
   };
 
-  const handleDeleteDoc = (id: string) => {
-    if (confirm("Deseja realmente remover este documento?")) {
-      saveDocuments(documents.filter((d) => d.id !== id));
-      if (previewDoc?.id === id) setPreviewDoc(null);
+  const confirmDeleteDoc = async () => {
+    if (!deleteConfirmDoc) return;
+    const id = deleteConfirmDoc.id;
+    saveDocuments(documents.filter((d) => d.id !== id));
+    if (previewDoc?.id === id) setPreviewDoc(null);
+    if (docUrlsRef.current[id]) {
+      try {
+        URL.revokeObjectURL(docUrlsRef.current[id]);
+      } catch {}
+      delete docUrlsRef.current[id];
+      setDocUrls((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
     }
+    await deleteDocumentBlob(id);
+    setDeleteConfirmDoc(null);
+  };
+
+  const handleDownloadDoc = async (doc: StoredDocument) => {
+    let url = docUrls[doc.id] || doc.url;
+    if (!url) {
+      try {
+        const blob = await getDocumentBlob(doc.id);
+        if (blob) {
+          url = URL.createObjectURL(blob);
+          docUrlsRef.current[doc.id] = url;
+          setDocUrls((prev) => ({ ...prev, [doc.id]: url! }));
+        }
+      } catch {}
+    }
+
+    if (!url) {
+      showDocToast(
+        "Este card é um exemplo sem arquivo anexado. Faça upload do arquivo para baixar."
+      );
+      return;
+    }
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = doc.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -291,7 +396,7 @@ export default function DocumentosPage() {
     }
   };
 
-  const handleProcessFiles = (files: FileList) => {
+  const handleProcessFiles = async (files: FileList) => {
     const newDocs: StoredDocument[] = [];
     const dateStr = new Intl.DateTimeFormat("pt-BR", {
       day: "2-digit",
@@ -299,7 +404,10 @@ export default function DocumentosPage() {
       year: "numeric",
     }).format(new Date());
 
-    Array.from(files).forEach((file, index) => {
+    const newUrls: Record<string, string> = {};
+
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
       const ext = file.name.split(".").pop()?.toLowerCase();
       let fileType: StoredDocument["fileType"] = "other";
       let category: StoredDocument["category"] = "drafts";
@@ -315,18 +423,33 @@ export default function DocumentosPage() {
         category = "assets";
       }
 
-      const sizeInMb = (file.size / (1024 * 1024)).toFixed(1);
+      const sizeStr =
+        file.size < 1024 * 1024
+          ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+          : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+
+      const id = `doc-${Date.now()}-${index}`;
+      try {
+        await saveDocumentBlob(id, file);
+        const objUrl = URL.createObjectURL(file);
+        docUrlsRef.current[id] = objUrl;
+        newUrls[id] = objUrl;
+      } catch {}
+
       newDocs.push({
-        id: `doc-${Date.now()}-${index}`,
+        id,
         name: file.name,
         clientName: "Estúdio Interno",
         category,
         fileType,
-        size: `${sizeInMb} MB`,
+        size: sizeStr,
         uploadedAt: dateStr,
       });
-    });
+    }
 
+    if (Object.keys(newUrls).length > 0) {
+      setDocUrls((prev) => ({ ...prev, ...newUrls }));
+    }
     saveDocuments([...newDocs, ...documents]);
   };
 
@@ -683,76 +806,127 @@ export default function DocumentosPage() {
               {filteredDocuments.map((doc) => {
                 const badge = getFormatBadge(doc.fileType);
                 const IconComponent = badge.icon;
+                const fileUrl = docUrls[doc.id] || doc.url;
 
                 return (
                   <div
                     key={doc.id}
-                    className="bg-white rounded-[22px] p-5 border border-[#eef0f6] flex flex-col justify-between hover:border-[#6c63ff]/40 shadow-2xs hover:shadow-md transition-all group"
+                    className="bg-white rounded-[22px] border border-[#eef0f6] overflow-hidden flex flex-col justify-between hover:border-[#6c63ff]/40 shadow-2xs hover:shadow-md transition-all group"
                   >
-                    <div>
-                      {/* Top Header Card */}
-                      <div className="flex items-start justify-between gap-3 mb-3">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`w-10 h-10 rounded-[14px] ${badge.bg} flex items-center justify-center shrink-0 shadow-2xs`}
-                          >
-                            <IconComponent className="w-5 h-5" strokeWidth={2} />
-                          </div>
-                          <div>
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider bg-[#f4f5f9] text-[#475569]">
-                              {doc.clientName}
-                            </span>
-                            <span className="text-[11px] text-[#94a3b8] ml-2 font-medium">
-                              {doc.uploadedAt}
-                            </span>
+                    {/* Inline Preview Banner (estilo WhatsApp) */}
+                    <div
+                      onClick={() => setPreviewDoc(doc)}
+                      className="relative h-36 bg-[#f8f9fc] border-b border-[#eef0f6] overflow-hidden cursor-pointer select-none"
+                    >
+                      {fileUrl && doc.fileType === "image" ? (
+                        <img
+                          src={fileUrl}
+                          alt={doc.name}
+                          className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-300"
+                        />
+                      ) : fileUrl && doc.fileType === "pdf" ? (
+                        <>
+                          <iframe
+                            src={`${fileUrl}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
+                            title={doc.name}
+                            className="w-full h-[280px] border-0 pointer-events-none bg-white"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/10 to-transparent pointer-events-none" />
+                        </>
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center p-4">
+                          <div className="w-28 h-24 rounded-xl bg-white border border-[#e2e8f0] shadow-xs p-2.5 flex flex-col justify-between">
+                            <div className="flex items-center justify-between">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold tracking-wider ${badge.bg}`}
+                              >
+                                {badge.label}
+                              </span>
+                              <IconComponent className="w-3.5 h-3.5 text-[#94a3b8]" strokeWidth={1.8} />
+                            </div>
+                            <div className="space-y-1.5">
+                              <div className="h-1.5 w-full rounded-full bg-[#eef0f6]" />
+                              <div className="h-1.5 w-4/5 rounded-full bg-[#eef0f6]" />
+                              <div className="h-1.5 w-3/5 rounded-full bg-[#f1f5f9]" />
+                            </div>
                           </div>
                         </div>
+                      )}
 
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDoc(doc.id)}
-                          title="Excluir arquivo"
-                          className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-red-50 hover:text-red-500 text-[#94a3b8] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" strokeWidth={1.8} />
-                        </button>
-                      </div>
-
-                      {/* File Name */}
-                      <h4
-                        className="text-[#18181b] font-bold text-sm tracking-tight line-clamp-2 mt-1 mb-2 hover:text-[#6c63ff] transition-colors cursor-pointer"
-                        onClick={() => setPreviewDoc(doc)}
+                      {/* Format Pill Top-Left */}
+                      <span
+                        className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider shadow-xs ${badge.bg}`}
                       >
-                        {doc.name}
-                      </h4>
-                    </div>
-
-                    {/* Bottom Metadata & Pill Actions */}
-                    <div className="pt-4 mt-3 border-t border-[#eef0f6] flex items-center justify-between gap-2">
-                      <span className="text-xs text-[#64748b] font-semibold">
-                        {doc.size}
+                        {badge.label}
                       </span>
 
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDoc(doc)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-semibold text-[#18181b] transition-all cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" strokeWidth={1.8} />
-                          <span>Visualizar</span>
-                        </button>
+                      {/* Delete Button Top-Right */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteConfirmDoc(doc);
+                        }}
+                        title="Excluir arquivo"
+                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/90 backdrop-blur-xs hover:bg-red-50 hover:text-red-500 text-[#64748b] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-xs"
+                      >
+                        <Trash2 className="w-4 h-4" strokeWidth={1.8} />
+                      </button>
+                    </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            alert(`Iniciando download do arquivo: ${doc.name}`);
-                          }}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#6c63ff] text-white hover:bg-[#5a52e0] text-xs font-bold transition-all cursor-pointer shadow-2xs"
-                        >
-                          <Download className="w-3.5 h-3.5" strokeWidth={2.2} />
-                          <span>Download</span>
-                        </button>
+                    {/* Card Body + Footer */}
+                    <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-start gap-2.5 mb-2">
+                          <div
+                            className={`w-9 h-9 rounded-[12px] ${badge.bg} flex items-center justify-center shrink-0 shadow-2xs`}
+                          >
+                            <IconComponent className="w-4 h-4" strokeWidth={2} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h4
+                              className="text-[#18181b] font-bold text-sm tracking-tight line-clamp-2 hover:text-[#6c63ff] transition-colors cursor-pointer"
+                              onClick={() => setPreviewDoc(doc)}
+                            >
+                              {doc.name}
+                            </h4>
+                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#f4f5f9] text-[#475569]">
+                                {doc.clientName}
+                              </span>
+                              <span className="text-[11px] text-[#94a3b8] font-medium">
+                                • {doc.uploadedAt}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bottom Metadata & Pill Actions */}
+                      <div className="pt-3.5 mt-3 border-t border-[#eef0f6] flex items-center justify-between gap-2">
+                        <span className="text-xs text-[#64748b] font-semibold">
+                          {doc.size}
+                        </span>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(doc)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-semibold text-[#18181b] transition-all cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" strokeWidth={1.8} />
+                            <span>Visualizar</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadDoc(doc)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#6c63ff] text-white hover:bg-[#5a52e0] text-xs font-bold transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Download className="w-3.5 h-3.5" strokeWidth={2.2} />
+                            <span>Download</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1078,81 +1252,153 @@ export default function DocumentosPage() {
       {/* ---------------------------------------------------- */}
       {/* PREVIEW MODAL (LIGHTBOX)                             */}
       {/* ---------------------------------------------------- */}
-      {previewDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
+      {previewDoc && (() => {
+        const previewUrl = docUrls[previewDoc.id] || previewDoc.url;
+        const badge = getFormatBadge(previewDoc.fileType);
+        const BadgeIcon = badge.icon;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
+            <div
+              className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
+              onClick={() => setPreviewDoc(null)}
+            />
+
+            <div className="relative w-[calc(100vw-24px)] max-w-4xl max-h-[90dvh] flex flex-col bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-7 shadow-2xl z-10 animate-scale-in space-y-5 text-[#18181b]">
+              <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6] shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-full ${badge.bg} flex items-center justify-center shrink-0`}
+                  >
+                    <BadgeIcon className="w-5 h-5" strokeWidth={2} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold text-[#18181b] tracking-tight truncate">
+                      {previewDoc.name}
+                    </h3>
+                    <p className="text-xs text-[#64748b]">
+                      {previewDoc.clientName} • {previewDoc.size} • {previewDoc.uploadedAt}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="w-9 h-9 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" strokeWidth={2} />
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-auto">
+                {previewUrl && previewDoc.fileType === "image" ? (
+                  <div className="rounded-[20px] bg-[#f8f9fc] border border-[#eef0f6] p-3 flex items-center justify-center">
+                    <img
+                      src={previewUrl}
+                      alt={previewDoc.name}
+                      className="max-h-[60vh] w-auto rounded-xl object-contain"
+                    />
+                  </div>
+                ) : previewUrl && previewDoc.fileType === "pdf" ? (
+                  <iframe
+                    src={previewUrl}
+                    title={previewDoc.name}
+                    className="w-full h-[60vh] rounded-[20px] border border-[#eef0f6] bg-[#f8f9fc]"
+                  />
+                ) : (
+                  <div className="p-8 rounded-[20px] bg-[#f8f9fc] border border-[#eef0f6] text-center space-y-3">
+                    <div
+                      className={`w-14 h-14 rounded-2xl ${badge.bg} flex items-center justify-center mx-auto`}
+                    >
+                      <BadgeIcon className="w-7 h-7" strokeWidth={1.8} />
+                    </div>
+                    <p className="text-sm font-bold text-[#18181b] break-all">
+                      {previewDoc.name}
+                    </p>
+                    <p className="text-xs text-[#64748b] max-w-md mx-auto">
+                      {previewUrl
+                        ? "Este formato não possui visualização direta no navegador. Clique em Baixar arquivo para abrir."
+                        : "Este item é um exemplo sem arquivo anexado. Envie o arquivo real para visualizar e baixar."}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 shrink-0">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPreviewDoc(null)}
+                >
+                  Fechar
+                </Button>
+                {previewUrl && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => window.open(previewUrl, "_blank")}
+                    icon={<ExternalLink className="w-4 h-4" strokeWidth={2} />}
+                  >
+                    Abrir em nova aba
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => handleDownloadDoc(previewDoc)}
+                  icon={<Download className="w-4 h-4 text-white" strokeWidth={2.2} />}
+                >
+                  Baixar arquivo
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none animate-fade-in">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
-            onClick={() => setPreviewDoc(null)}
+            onClick={() => setDeleteConfirmDoc(null)}
           />
-
-          <div className="relative w-[calc(100vw-24px)] max-w-lg bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-6 sm:p-8 shadow-2xl z-10 animate-scale-in space-y-6 text-[#18181b]">
-            <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6]">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`w-10 h-10 rounded-full ${getFormatBadge(previewDoc.fileType).bg} flex items-center justify-center`}
-                >
-                  <FileText className="w-5 h-5" strokeWidth={2} />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-[#18181b] tracking-tight">
-                    Visualizador de Documento
-                  </h3>
-                  <p className="text-xs text-[#64748b]">{previewDoc.clientName}</p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setPreviewDoc(null)}
-                className="w-9 h-9 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" strokeWidth={2} />
-              </button>
+          <div className="relative w-full max-w-sm bg-white border border-[#eef0f6] rounded-[26px] p-6 shadow-2xl z-10 animate-scale-in text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-red-50 text-red-500 flex items-center justify-center mx-auto">
+              <Trash2 className="w-5 h-5" strokeWidth={2} />
             </div>
-
-            <div className="space-y-4">
-              <div className="p-4 rounded-[20px] bg-[#f8f9fc] border border-[#eef0f6] space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#94a3b8]">
-                  NOME DO ARQUIVO
-                </span>
-                <p className="text-sm font-bold text-[#18181b] break-all">
-                  {previewDoc.name}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-[18px] bg-[#f8f9fc] border border-[#eef0f6]">
-                  <span className="text-[#64748b] block mb-1">Tamanho</span>
-                  <span className="font-bold text-[#18181b]">{previewDoc.size}</span>
-                </div>
-                <div className="p-3.5 rounded-[18px] bg-[#f8f9fc] border border-[#eef0f6]">
-                  <span className="text-[#64748b] block mb-1">Data de Upload</span>
-                  <span className="font-bold text-[#18181b]">{previewDoc.uploadedAt}</span>
-                </div>
-              </div>
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-[#18181b]">Tem certeza?</h3>
+              <p className="text-xs text-[#64748b] break-words">
+                Deseja excluir <span className="font-semibold text-[#18181b]">{deleteConfirmDoc.name}</span>? Esta ação não pode ser desfeita.
+              </p>
             </div>
-
-            <div className="pt-2 flex items-center justify-end gap-2">
+            <div className="flex items-center justify-center gap-2 pt-2">
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setPreviewDoc(null)}
+                onClick={() => setDeleteConfirmDoc(null)}
               >
-                Fechar
+                Não
               </Button>
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => {
-                  alert(`Iniciando download de ${previewDoc.name}`);
-                  setPreviewDoc(null);
-                }}
-                icon={<Download className="w-4 h-4 text-white" strokeWidth={2.2} />}
+                className="!bg-red-500 hover:!bg-red-600"
+                onClick={confirmDeleteDoc}
               >
-                Baixar arquivo
+                Sim, excluir
               </Button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Toast Feedback */}
+      {docToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#18181b] text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-xl border border-white/10">
+          {docToast}
         </div>
       )}
 

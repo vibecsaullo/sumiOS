@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 interface DocumentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (doc: Omit<StoredDocument, "id" | "uploadedAt">) => void;
+  onSave: (doc: Omit<StoredDocument, "id" | "uploadedAt"> & { file?: File }) => void;
   defaultCategory?: StoredDocument["category"];
 }
 
@@ -30,12 +30,21 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
   const [category, setCategory] = useState<StoredDocument["category"]>(defaultCategory);
   const [fileType, setFileType] = useState<StoredDocument["fileType"]>("pdf");
   const [size, setSize] = useState("1.8 MB");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
   if (!isOpen) return null;
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes < 1024 * 1024) {
+      return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setSelectedFile(file);
       setName(file.name);
       const ext = file.name.split(".").pop()?.toLowerCase();
       if (ext === "pdf") setFileType("pdf");
@@ -43,8 +52,7 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
       else if (["png", "jpg", "jpeg", "svg", "webp"].includes(ext || "")) setFileType("image");
       else setFileType("other");
 
-      const sizeInMb = (file.size / (1024 * 1024)).toFixed(1);
-      setSize(`${sizeInMb} MB`);
+      setSize(formatFileSize(file.size));
     }
   };
 
@@ -58,10 +66,12 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
       category,
       fileType,
       size: size || "1.2 MB",
+      file: selectedFile || undefined,
     });
 
     setName("");
     setClientName("");
+    setSelectedFile(null);
     onClose();
   };
 
