@@ -256,32 +256,47 @@ export const SidebarDock: React.FC = () => {
               onClick={() => setProfileOpen((prev) => !prev)}
               title={displayName}
               className={cn(
-                "w-9 h-9 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-xs flex items-center justify-center shadow-md ring-2 transition-all cursor-pointer",
+                "w-9 h-9 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-xs flex items-center justify-center shadow-md ring-2 transition-all cursor-pointer overflow-hidden",
                 profileOpen
                   ? "ring-[#6c63ff] scale-105"
                   : "ring-white/10 hover:ring-white/30"
               )}
             >
-              {initials}
+              {profile?.avatar_url ? (
+                <img
+                  src={profile.avatar_url}
+                  alt={displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                initials
+              )}
             </button>
 
             {profileOpen && (
               <div className="absolute left-14 bottom-0 w-60 bg-white border border-[#eef0f6] rounded-[24px] p-2 shadow-2xl z-50 animate-scale-in text-left">
                 <div className="px-3.5 py-2.5 border-b border-[#eef0f6]">
                   <p className="text-sm font-bold text-[#18181b] truncate">{displayName}</p>
-                  {displayEmail && (
-                    <p className="text-xs text-[#64748b] truncate">{displayEmail}</p>
+                  {profile?.role_title ? (
+                    <p className="text-xs text-[#6c63ff] font-semibold truncate">
+                      {profile.role_title}
+                    </p>
+                  ) : (
+                    displayEmail && (
+                      <p className="text-xs text-[#64748b] truncate">{displayEmail}</p>
+                    )
                   )}
                 </div>
 
                 <div className="py-1.5">
-                  <button
-                    type="button"
+                  <Link
+                    href="/perfil"
+                    onClick={() => setProfileOpen(false)}
                     className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
                   >
                     <User className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
-                    <span>Perfil do Operador</span>
-                  </button>
+                    <span>Editar perfil</span>
+                  </Link>
                   <button
                     type="button"
                     className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
@@ -433,12 +448,20 @@ export const SidebarDock: React.FC = () => {
               {/* Conta / Configurações / Sair no mobile */}
               <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 px-1">
                 <Link
-                  href="/configuracoes"
+                  href="/perfil"
                   onClick={() => setMoreOpen(false)}
                   className="flex items-center gap-2 min-w-0 text-white/90 hover:text-white"
                 >
-                  <span className="w-7 h-7 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-[10px] flex items-center justify-center shrink-0">
-                    {initials}
+                  <span className="w-7 h-7 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-[10px] flex items-center justify-center shrink-0 overflow-hidden">
+                    {profile?.avatar_url ? (
+                      <img
+                        src={profile.avatar_url}
+                        alt={displayName}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      initials
+                    )}
                   </span>
                   <span className="text-xs font-semibold truncate">{displayName}</span>
                 </Link>

@@ -9,6 +9,9 @@ export interface UserProfile {
   email: string;
   full_name: string;
   studio_name: string;
+  role_title?: string;
+  location?: string;
+  avatar_url?: string | null;
   monthly_goal: number;
   onboarding_done: boolean;
 }
@@ -156,6 +159,9 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         email: user.email || "",
         full_name: (user.user_metadata?.full_name as string) || "",
         studio_name: "",
+        role_title: "",
+        location: "",
+        avatar_url: null,
         monthly_goal: 0,
         onboarding_done: false,
       };

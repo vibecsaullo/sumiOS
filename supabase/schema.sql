@@ -8,12 +8,18 @@ create table if not exists public.profiles (
   email text not null,
   full_name text not null default '',
   studio_name text not null default '',
+  role_title text not null default '',
+  location text not null default '',
   avatar_url text,
   monthly_goal numeric default 0,
   onboarding_done boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Caso a tabela profiles já exista no Supabase, garanta as novas colunas:
+alter table public.profiles add column if not exists role_title text not null default '';
+alter table public.profiles add column if not exists location text not null default '';
 
 alter table public.profiles enable row level security;
 
