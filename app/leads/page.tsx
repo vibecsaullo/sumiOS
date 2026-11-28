@@ -274,6 +274,32 @@ export default function LeadsPage() {
             : l
         )
       );
+
+      // Sincroniza alterações com a aba Projetos (Estúdio) caso já tenha sido enviado
+      try {
+        const rawStudio = localStorage.getItem("@sumios:studio-projects-v2");
+        if (rawStudio) {
+          const parsedStudio: StudioProject[] = JSON.parse(rawStudio);
+          if (Array.isArray(parsedStudio)) {
+            let changed = false;
+            const nextStudio = parsedStudio.map((p) => {
+              if (p.sourceLeadId !== leadData.id) return p;
+              changed = true;
+              return {
+                ...p,
+                title: leadData.title,
+                clientName: leadData.clientName,
+                amount: leadData.value,
+                notes: leadData.notes ?? p.notes,
+                updatedAt: new Date().toISOString(),
+              };
+            });
+            if (changed) {
+              localStorage.setItem("@sumios:studio-projects-v2", JSON.stringify(nextStudio));
+            }
+          }
+        }
+      } catch {}
     } else {
       const newLead: Lead = {
         id: `lead-${Date.now()}`,

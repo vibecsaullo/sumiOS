@@ -246,9 +246,42 @@ export default function EstudioPage() {
     if (editingProject) {
       setProjects((prev) =>
         prev.map((p) =>
-          p.id === editingProject.id ? { ...p, ...data, updatedAt: nowIso } : p
+          p.id === editingProject.id
+            ? { ...p, ...data, sourceLeadId: p.sourceLeadId, updatedAt: nowIso }
+            : p
         )
       );
+
+      // Sincroniza alterações com a aba Leads (@sumios:leads-data-v2) se o card existir lá
+      try {
+        const rawLeads = localStorage.getItem("@sumios:leads-data-v2");
+        if (rawLeads) {
+          const parsedLeads = JSON.parse(rawLeads);
+          if (Array.isArray(parsedLeads)) {
+            let changed = false;
+            const nextLeads = parsedLeads.map((l: any) => {
+              const isLinked =
+                (editingProject.sourceLeadId && l.id === editingProject.sourceLeadId) ||
+                (!editingProject.sourceLeadId &&
+                  l.title?.toLowerCase() === editingProject.title.toLowerCase() &&
+                  l.clientName?.toLowerCase() === editingProject.clientName.toLowerCase());
+              if (!isLinked) return l;
+              changed = true;
+              return {
+                ...l,
+                title: data.title,
+                clientName: data.clientName,
+                value: data.amount,
+                notes: data.notes ?? l.notes,
+                updatedAt: "Atualizado agora",
+              };
+            });
+            if (changed) {
+              localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(nextLeads));
+            }
+          }
+        }
+      } catch {}
     } else {
       const newProj: StudioProject = {
         ...data,
