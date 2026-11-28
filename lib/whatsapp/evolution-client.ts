@@ -215,9 +215,36 @@ function extractText(message: any): string {
     (inner.documentMessage ? `📎 ${inner.documentMessage.fileName || 'Documento'}` : '') ||
     (inner.stickerMessage ? '🎨 Figurinha' : '') ||
     (inner.locationMessage ? '📍 Localização' : '') ||
-    (inner.contactMessage ? '👤 Contato' : '') ||
+    (inner.contactMessage ? `👤 ${inner.contactMessage.displayName || 'Contato'}` : '') ||
+    (inner.contactsArrayMessage ? `👤 ${inner.contactsArrayMessage.contacts?.[0]?.displayName || 'Contatos'}` : '') ||
     '[Mensagem]'
   )
+}
+
+function parseVcardPhone(vcard?: string): string {
+  if (!vcard) return ''
+  const telMatch = vcard.match(/TEL[^:]*:([^\r\n]+)/i)
+  return telMatch ? telMatch[1].trim() : ''
+}
+
+function extractContactCards(message: any): { name: string; phone: string }[] | undefined {
+  const inner = unwrapMessage(message)
+  if (!inner) return undefined
+  if (inner.contactMessage) {
+    return [
+      {
+        name: inner.contactMessage.displayName || 'Contato',
+        phone: parseVcardPhone(inner.contactMessage.vcard),
+      },
+    ]
+  }
+  if (Array.isArray(inner.contactsArrayMessage?.contacts)) {
+    return inner.contactsArrayMessage.contacts.map((c: any) => ({
+      name: c.displayName || 'Contato',
+      phone: parseVcardPhone(c.vcard),
+    }))
+  }
+  return undefined
 }
 
 function getMediaType(message: any): string | null {
@@ -302,6 +329,7 @@ function parseEvoMessage(raw: any) {
     text: extractText(msgContent),
     mediaType: getMediaType(msgContent),
     fileName: inner?.documentMessage?.fileName || null,
+    contactCard: extractContactCards(msgContent),
     replyTo,
     timestamp: formatTime(numTs),
     _ts: numTs,

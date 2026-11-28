@@ -414,6 +414,7 @@ interface MessageBubbleProps {
   onReply: (msg: WhatsAppMessage) => void;
   onJumpToMessage: (msgId?: string) => void;
   onDeleteMessage?: (msg: WhatsAppMessage) => void;
+  onStartContactChat?: (phone: string, name: string) => void;
 }
 
 const MessageBubble = React.memo(function MessageBubble({
@@ -427,6 +428,7 @@ const MessageBubble = React.memo(function MessageBubble({
   onReply,
   onJumpToMessage,
   onDeleteMessage,
+  onStartContactChat,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const isMe = msg.sender === "me";
@@ -639,8 +641,60 @@ const MessageBubble = React.memo(function MessageBubble({
             </div>
           )}
 
+          {/* 6. Cartão de Contato Compartilhado */}
+          {msg.contactCard && msg.contactCard.length > 0 && (
+            <div className="space-y-2 mb-1 min-w-[220px]">
+              {msg.contactCard.map((c, idx) => (
+                <div
+                  key={`${c.name}-${idx}`}
+                  className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${
+                    isMe
+                      ? "bg-black/15 border-white/15 text-white"
+                      : "bg-[#f8f9fc] border-[#eef0f6] text-[#18181b]"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                        isMe ? "bg-white text-[#6c63ff]" : "bg-[#ece8fd] text-[#4c1d95]"
+                      }`}
+                    >
+                      {c.name.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold truncate">{c.name}</p>
+                      {c.phone && (
+                        <p
+                          className={`text-[11px] truncate ${
+                            isMe ? "text-white/75" : "text-[#64748b]"
+                          }`}
+                        >
+                          {c.phone}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {c.phone && onStartContactChat && (
+                    <button
+                      type="button"
+                      onClick={() => onStartContactChat(c.phone, c.name)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
+                        isMe
+                          ? "bg-white text-[#6c63ff] hover:bg-white/90"
+                          : "bg-[#6c63ff] text-white hover:bg-[#5a52e0]"
+                      }`}
+                    >
+                      Conversar
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Message Text */}
           {msg.text &&
+            !(msg.contactCard && msg.contactCard.length > 0) &&
             (!msg.mediaType ||
               (msg.mediaType === "image" &&
                 msg.text !== "imagem.jpg" &&
@@ -731,7 +785,96 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   const [inputText, setInputText] = useState("");
   const [selectedAttachment, setSelectedAttachment] = useState<AttachmentDraft | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [fileAccept, setFileAccept] = useState<string>("*/*");
+  const [showDocsModal, setShowDocsModal] = useState(false);
+  const [sumiosDocs, setSumiosDocs] = useState<
+    Array<{ id: string; title: string; subtitle: string; kind: "doc" | "sop"; base64?: string; textContent?: string; mimeType?: string }>
+  >([]);
   const [isRecording, setIsRecording] = useState(false);
+
+  const openFilePickerWithAccept = (accept: string) => {
+    setFileAccept(accept);
+    setShowAttachMenu(false);
+    setTimeout(() => fileInputRef.current?.click(), 30);
+  };
+
+  const openSumiosDocsModal = () => {
+    setShowAttachMenu(false);
+    try {
+      const items: Array<{
+        id: string;
+        title: string;
+        subtitle: string;
+        kind: "doc" | "sop";
+        base64?: string;
+        textContent?: string;
+        mimeType?: string;
+      }> = [];
+      const rawDocs = typeof window !== "undefined" ? localStorage.getItem("@sumios:documents") : null;
+      if (rawDocs) {
+        const parsedDocs = JSON.parse(rawDocs);
+        if (Array.isArray(parsedDocs)) {
+          for (const d of parsedDocs) {
+            items.push({
+              id: d.id,
+              title: d.name || "Documento",
+              subtitle: `${d.clientName || "Geral"} · ${d.size || d.fileType || "Arquivo"}`,
+              kind: "doc",
+              base64: d.dataUrl || d.base64,
+              textContent: d.content || `Documento SumiOS: ${d.name}\nCliente: ${d.clientName || "-"}\nCategoria: ${d.category || "-"}`,
+              mimeType: d.mimeType || (d.fileType === "image" ? "image/png" : "application/pdf"),
+            });
+          }
+        }
+      }
+      const rawSops = typeof window !== "undefined" ? localStorage.getItem("@sumios:sops") : null;
+      if (rawSops) {
+        const parsedSops = JSON.parse(rawSops);
+        if (Array.isArray(parsedSops)) {
+          for (const s of parsedSops) {
+            items.push({
+              id: s.id,
+              title: s.title || "SOP",
+              subtitle: `SOP · ${s.category || "Processo"}`,
+              kind: "sop",
+              textContent: s.content || s.description || s.title,
+            });
+          }
+        }
+      }
+      setSumiosDocs(items);
+    } catch {
+      setSumiosDocs([]);
+    }
+    setShowDocsModal(true);
+  };
+
+  const handleSelectSumiosDoc = (item: (typeof sumiosDocs)[number]) => {
+    if (item.base64) {
+      setSelectedAttachment({
+        name: item.title,
+        type: item.mimeType?.startsWith("image/") ? "image" : "document",
+        size: "SumiOS Docs",
+        base64: item.base64,
+        mimeType: item.mimeType || "application/octet-stream",
+      });
+    } else {
+      const content = item.textContent || item.title;
+      const b64 =
+        typeof window !== "undefined"
+          ? `data:text/plain;base64,${btoa(unescape(encodeURIComponent(content)))}`
+          : "";
+      setSelectedAttachment({
+        name: item.title.includes(".") ? item.title : `${item.title}.txt`,
+        type: "document",
+        size: `${Math.max(1, Math.round(content.length / 1024))} KB`,
+        base64: b64,
+        mimeType: "text/plain",
+      });
+    }
+    setShowDocsModal(false);
+  };
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -921,6 +1064,90 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
         </div>
       )}
 
+      {/* Modal de Documentos do SumiOS */}
+      {showDocsModal && (
+        <div className="mb-2.5 p-3.5 rounded-2xl bg-white border border-[#eef0f6] shadow-2xl max-w-md">
+          <div className="flex items-center justify-between mb-2.5">
+            <div>
+              <p className="text-xs font-extrabold text-[#18181b]">
+                Enviar da aba Documentos
+              </p>
+              <p className="text-[10.5px] text-[#64748b]">
+                Contratos, arquivos e SOPs salvos no SumiOS
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDocsModal(false)}
+              className="w-6 h-6 rounded-full hover:bg-[#f4f5f9] text-[#64748b] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+            {sumiosDocs.length === 0 ? (
+              <p className="text-xs text-[#94a3b8] py-4 text-center">
+                Nenhum documento encontrado na aba Documentos ainda.
+              </p>
+            ) : (
+              sumiosDocs.map((doc) => (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => handleSelectSumiosDoc(doc)}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f1effe] border border-transparent hover:border-[#e2defc] flex items-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-[#6c63ff] shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#18181b] truncate">{doc.title}</p>
+                    <p className="text-[10.5px] text-[#64748b] truncate">{doc.subtitle}</p>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Menu de Escolha do Tipo de Anexo */}
+      {showAttachMenu && !isRecording && (
+        <div className="mb-2.5 p-2 rounded-2xl bg-white border border-[#eef0f6] shadow-xl flex flex-col gap-1 max-w-[250px]">
+          <button
+            type="button"
+            onClick={() => openFilePickerWithAccept("image/*,video/*")}
+            className="w-full px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold text-[#18181b] flex items-center gap-2.5 cursor-pointer text-left"
+          >
+            <ImageIcon className="w-4 h-4 text-[#6c63ff]" />
+            <span>Fotos e vídeos</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openFilePickerWithAccept(".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.csv,application/*")}
+            className="w-full px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold text-[#18181b] flex items-center gap-2.5 cursor-pointer text-left"
+          >
+            <FileText className="w-4 h-4 text-[#3b82f6]" />
+            <span>Documento do computador</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openFilePickerWithAccept("audio/*")}
+            className="w-full px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold text-[#18181b] flex items-center gap-2.5 cursor-pointer text-left"
+          >
+            <Music className="w-4 h-4 text-[#16a34a]" />
+            <span>Áudio</span>
+          </button>
+          <div className="h-[1px] bg-[#eef0f6] my-0.5" />
+          <button
+            type="button"
+            onClick={openSumiosDocsModal}
+            className="w-full px-3 py-2 rounded-xl bg-[#f1effe]/70 hover:bg-[#ece8fd] text-xs font-bold text-[#6c63ff] flex items-center gap-2.5 cursor-pointer text-left"
+          >
+            <FolderKanban className="w-4 h-4 text-[#6c63ff]" />
+            <span>Puxar da aba Documentos</span>
+          </button>
+        </div>
+      )}
+
       {/* Popover leve de Emojis Rápidos */}
       {showEmojiPicker && !isRecording && (
         <div className="mb-2.5 p-2.5 rounded-2xl bg-white border border-[#eef0f6] shadow-xl grid grid-cols-8 gap-1 max-w-[280px]">
@@ -974,15 +1201,25 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
         >
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Anexar imagem, áudio ou documento"
-            className="w-9 h-9 rounded-full hover:bg-black/5 text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            onClick={() => {
+              setShowAttachMenu((v) => !v);
+              setShowEmojiPicker(false);
+            }}
+            title="Escolher tipo de anexo"
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              showAttachMenu
+                ? "bg-[#f1effe] text-[#6c63ff]"
+                : "hover:bg-black/5 text-[#64748b] hover:text-[#18181b]"
+            }`}
           >
             <Paperclip className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => setShowEmojiPicker((v) => !v)}
+            onClick={() => {
+              setShowEmojiPicker((v) => !v);
+              setShowAttachMenu(false);
+            }}
             title="Inserir emoji"
             className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
               showEmojiPicker
@@ -995,6 +1232,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
           <input
             ref={fileInputRef}
             type="file"
+            accept={fileAccept}
             onChange={handleFileChange}
             className="hidden"
           />
@@ -3331,6 +3569,9 @@ export default function WhatsAppPage() {
                         onReply={setReplyingTo}
                         onJumpToMessage={handleJumpToMessage}
                         onDeleteMessage={handleDeleteMessage}
+                        onStartContactChat={(phone, name) =>
+                          handleStartConversation({ number: phone, name })
+                        }
                       />
                     ))
                   )}
