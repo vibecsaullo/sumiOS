@@ -34,7 +34,7 @@ export interface WhatsAppMessage {
   mediaType?: "image" | "video" | "audio" | "audio_ptt" | "document" | "sticker" | string | null;
   fileName?: string | null;
   mediaUrl?: string | null;
-  contactCard?: { name: string; phone: string }[];
+  contactCard?: { name: string; phone: string; org?: string; avatar?: string }[];
   _rawMessage?: any;
 }
 

@@ -431,6 +431,7 @@ const MessageBubble = React.memo(function MessageBubble({
   onStartContactChat,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
+  const [expandedContactIdx, setExpandedContactIdx] = useState<number | null>(null);
   const isMe = msg.sender === "me";
 
   const handleCopy = () => {
@@ -641,54 +642,97 @@ const MessageBubble = React.memo(function MessageBubble({
             </div>
           )}
 
-          {/* 6. Cartão de Contato Compartilhado */}
+          {/* 6. Cartão de Contato Compartilhado (Estilo WhatsApp Web do print) */}
           {msg.contactCard && msg.contactCard.length > 0 && (
-            <div className="space-y-2 mb-1 min-w-[220px]">
-              {msg.contactCard.map((c, idx) => (
-                <div
-                  key={`${c.name}-${idx}`}
-                  className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${
-                    isMe
-                      ? "bg-black/15 border-white/15 text-white"
-                      : "bg-[#f8f9fc] border-[#eef0f6] text-[#18181b]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                        isMe ? "bg-white text-[#6c63ff]" : "bg-[#ece8fd] text-[#4c1d95]"
-                      }`}
-                    >
-                      {c.name.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold truncate">{c.name}</p>
-                      {c.phone && (
-                        <p
-                          className={`text-[11px] truncate ${
-                            isMe ? "text-white/75" : "text-[#64748b]"
+            <div className="space-y-2 mb-1 min-w-[250px] sm:min-w-[280px]">
+              {msg.contactCard.map((c, idx) => {
+                const isExpanded = expandedContactIdx === idx;
+                return (
+                  <div
+                    key={`${c.name}-${idx}`}
+                    className={`rounded-2xl border overflow-hidden ${
+                      isMe
+                        ? "bg-black/15 border-white/15 text-white"
+                        : "bg-[#f8f9fc] border-[#eef0f6] text-[#18181b]"
+                    }`}
+                  >
+                    <div className="p-3 flex items-center gap-3">
+                      {c.avatar ? (
+                        <img
+                          src={c.avatar}
+                          alt={c.name}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-11 h-11 rounded-full object-cover shrink-0 shadow-sm"
+                        />
+                      ) : (
+                        <div
+                          className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                            isMe ? "bg-white text-[#6c63ff]" : "bg-[#ece8fd] text-[#4c1d95]"
                           }`}
                         >
-                          {c.phone}
-                        </p>
+                          {c.name.slice(0, 2).toUpperCase()}
+                        </div>
                       )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-bold truncate">{c.name}</p>
+                        {c.org && (
+                          <p
+                            className={`text-[11px] truncate ${
+                              isMe ? "text-white/75" : "text-[#64748b]"
+                            }`}
+                          >
+                            {c.org}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  {c.phone && onStartContactChat && (
-                    <button
-                      type="button"
-                      onClick={() => onStartContactChat(c.phone, c.name)}
-                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
-                        isMe
-                          ? "bg-white text-[#6c63ff] hover:bg-white/90"
-                          : "bg-[#6c63ff] text-white hover:bg-[#5a52e0]"
+
+                    {isExpanded && (c.phone || c.org) && (
+                      <div
+                        className={`px-3 pb-2.5 text-[11.5px] space-y-0.5 ${
+                          isMe ? "text-white/85" : "text-[#475569]"
+                        }`}
+                      >
+                        {c.phone && <p>Telefone: {c.phone}</p>}
+                        {c.org && <p>Empresa: {c.org}</p>}
+                      </div>
+                    )}
+
+                    <div
+                      className={`grid grid-cols-2 border-t text-xs font-bold ${
+                        isMe ? "border-white/15" : "border-[#eef0f6]"
                       }`}
                     >
-                      Conversar
-                    </button>
-                  )}
-                </div>
-              ))}
+                      <button
+                        type="button"
+                        disabled={!c.phone || !onStartContactChat}
+                        onClick={() => c.phone && onStartContactChat?.(c.phone, c.name)}
+                        className={`py-2.5 text-center transition-colors cursor-pointer disabled:opacity-40 border-r ${
+                          isMe
+                            ? "border-white/15 text-white hover:bg-white/10"
+                            : "border-[#eef0f6] text-[#16a34a] hover:bg-[#f1effe]"
+                        }`}
+                      >
+                        Conversar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedContactIdx(isExpanded ? null : idx)
+                        }
+                        className={`py-2.5 text-center transition-colors cursor-pointer ${
+                          isMe
+                            ? "text-white hover:bg-white/10"
+                            : "text-[#16a34a] hover:bg-[#f1effe]"
+                        }`}
+                      >
+                        {c.org ? "Mostrar empresa" : "Ver detalhes"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 

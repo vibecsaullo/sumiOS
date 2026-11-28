@@ -27,6 +27,7 @@ interface ChatMetaStore {
   favorites: string[]
   lists: Record<string, string[]>
   blocked: string[]
+  archived: string[]
 }
 
 const g = global as typeof global & {
@@ -105,11 +106,12 @@ function loadMetaStore(): ChatMetaStore {
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
         lists: parsed.lists && typeof parsed.lists === 'object' ? parsed.lists : {},
         blocked: Array.isArray(parsed.blocked) ? parsed.blocked : [],
+        archived: Array.isArray(parsed.archived) ? parsed.archived : [],
       }
       return g.evoMeta
     } catch {}
   }
-  g.evoMeta = { favorites: [], lists: { 'Leads Quentes': [], Clientes: [] }, blocked: [] }
+  g.evoMeta = { favorites: [], lists: { 'Leads Quentes': [], Clientes: [] }, blocked: [], archived: [] }
   return g.evoMeta
 }
 
@@ -227,22 +229,39 @@ function parseVcardPhone(vcard?: string): string {
   return telMatch ? telMatch[1].trim() : ''
 }
 
-function extractContactCards(message: any): { name: string; phone: string }[] | undefined {
+function parseVcardOrg(vcard?: string): string | undefined {
+  if (!vcard) return undefined
+  const bizMatch = vcard.match(/X-WA-BIZ-NAME[^:]*:([^\r\n]+)/i)
+  if (bizMatch?.[1]?.trim()) return bizMatch[1].trim()
+  const orgMatch = vcard.match(/ORG[^:]*:([^\r\n;]+)/i)
+  return orgMatch?.[1]?.trim() || undefined
+}
+
+function buildContactCardItem(c: any) {
+  const name = c.displayName || 'Contato'
+  const phone = parseVcardPhone(c.vcard)
+  const digits = phone.replace(/\D/g, '')
+  const jidGuess = digits ? `${digits}@s.whatsapp.net` : ''
+  const avatar =
+    (jidGuess && g.evoContacts[jidGuess]?.avatar) ||
+    (jidGuess && g.evoChats.find((ch) => ch.id === jidGuess)?.avatar) ||
+    undefined
+  return {
+    name,
+    phone,
+    org: parseVcardOrg(c.vcard),
+    avatar,
+  }
+}
+
+function extractContactCards(message: any): { name: string; phone: string; org?: string; avatar?: string }[] | undefined {
   const inner = unwrapMessage(message)
   if (!inner) return undefined
   if (inner.contactMessage) {
-    return [
-      {
-        name: inner.contactMessage.displayName || 'Contato',
-        phone: parseVcardPhone(inner.contactMessage.vcard),
-      },
-    ]
+    return [buildContactCardItem(inner.contactMessage)]
   }
   if (Array.isArray(inner.contactsArrayMessage?.contacts)) {
-    return inner.contactsArrayMessage.contacts.map((c: any) => ({
-      name: c.displayName || 'Contato',
-      phone: parseVcardPhone(c.vcard),
-    }))
+    return inner.contactsArrayMessage.contacts.map(buildContactCardItem)
   }
   return undefined
 }
@@ -457,6 +476,7 @@ export async function getStatusAsync() {
       g.evoStatus = 'connected'
       g.evoQR = null
       if (!g.evoProfile) await refreshInstanceProfile()
+      void ensureWebhookConfigured()
     } else if (state === 'connecting') {
       g.evoStatus = 'connecting'
     } else if (stateRes.status === 404 || state === 'close') {
@@ -511,6 +531,7 @@ function decorateChats(rawChats: any[]): any[] {
         isFavorite: meta.favorites.includes(c.id),
         lists: listNames,
         isBlocked: meta.blocked.includes(c.id),
+        archived: Boolean(c.archived || meta.archived?.includes(c.id)),
       }
     })
     .sort((a, b) => {
@@ -578,6 +599,13 @@ export async function fetchChatsFromEvolution(force = false) {
   }
 
   if (rawChats.length > 0) {
+    // Passada prévia para mapear todos os pares @lid <-> @s.whatsapp.net antes de unificar
+    for (const c of rawChats) {
+      const rId = c.remoteJid || c.id || ''
+      const aId = c.lastMessage?.key?.remoteJidAlt
+      if (rId && aId) linkAltJid(rId, aId)
+    }
+
     const unifiedMap = new Map<string, any>()
     for (const c of rawChats) {
       const rawId = c.remoteJid || c.id || ''
@@ -888,6 +916,12 @@ export async function performChatAction(chatId: string, action: string, payload?
     case 'unarchive': {
       const archive = action === 'archive'
       if (idx >= 0) g.evoChats[idx].archived = archive
+      if (archive) {
+        if (!meta.archived.includes(chatId)) meta.archived.push(chatId)
+      } else {
+        meta.archived = meta.archived.filter((id) => id !== chatId)
+      }
+      saveMetaStore(meta)
       await evoFetch(`/chat/archiveChat/${INSTANCE_NAME}`, {
         method: 'POST',
         body: JSON.stringify({ chat: chatId, archive }),
@@ -1017,46 +1051,76 @@ export function handleEvolutionWebhook(body: any) {
     return
   }
 
-  if (event === 'MESSAGES_UPSERT' && data?.key?.remoteJid) {
-    const rawJid = data.key.remoteJid
-    const chatId = toCanonicalChatId(rawJid, data.key.remoteJidAlt)
-    if (!data.key.fromMe && data.pushName && !g.evoContacts[chatId]?.name) {
-      g.evoContacts[chatId] = { ...g.evoContacts[chatId], name: data.pushName }
-    }
-    const parsed = parseEvoMessage(data)
-    parsed.chatId = chatId
-    if (!g.evoMessages[chatId]) g.evoMessages[chatId] = []
-    if (!g.evoMessages[chatId].find((m) => m.id === parsed.id)) {
-      g.evoMessages[chatId].push(parsed)
-    }
-
-    const idx = g.evoChats.findIndex((c) => c.id === chatId)
-    if (idx >= 0) {
-      g.evoChats[idx] = {
-        ...g.evoChats[idx],
-        lastMessage: parsed.text,
-        timestamp: parsed.timestamp,
-        unreadCount: parsed.sender === 'me' ? 0 : (g.evoChats[idx].unreadCount || 0) + 1,
-        _ts: parsed._ts,
+  if (event === 'CHATS_UPDATE' || event === 'CHATS_UPSERT') {
+    const items = Array.isArray(data) ? data : [data]
+    const meta = loadMetaStore()
+    let changed = false
+    for (const item of items) {
+      const rawId = item?.remoteJid || item?.id
+      if (!rawId) continue
+      const chatId = toCanonicalChatId(rawId)
+      if (item?.archived !== undefined || item?.archive !== undefined) {
+        const isArch = Boolean(item.archived ?? item.archive)
+        if (isArch && !meta.archived.includes(chatId)) {
+          meta.archived.push(chatId)
+          changed = true
+        } else if (!isArch && meta.archived.includes(chatId)) {
+          meta.archived = meta.archived.filter((id) => id !== chatId)
+          changed = true
+        }
+        const cIdx = g.evoChats.findIndex((c) => c.id === chatId)
+        if (cIdx >= 0) g.evoChats[cIdx].archived = isArch
       }
-    } else {
-      g.evoChats.unshift({
-        id: chatId,
-        name: data.pushName || g.evoContacts[chatId]?.name || chatId.split('@')[0],
-        number: chatId.split('@')[0],
-        avatar: g.evoContacts[chatId]?.avatar || null,
-        lastMessage: parsed.text,
-        timestamp: parsed.timestamp,
-        unreadCount: parsed.sender === 'me' ? 0 : 1,
-        online: false,
-        isGroup: chatId.endsWith('@g.us'),
-        archived: false,
-        pinned: false,
-        _ts: parsed._ts,
-      })
     }
+    if (changed) saveMetaStore(meta)
+    g.evoEmitter.emit('chats_update')
+    return
+  }
 
-    g.evoEmitter.emit('message', { chatId, message: parsed })
+  if (event === 'MESSAGES_UPSERT' && data) {
+    const items = Array.isArray(data) ? data : [data]
+    for (const item of items) {
+      if (!item?.key?.remoteJid) continue
+      const rawJid = item.key.remoteJid
+      const chatId = toCanonicalChatId(rawJid, item.key.remoteJidAlt)
+      if (!item.key.fromMe && item.pushName && !g.evoContacts[chatId]?.name) {
+        g.evoContacts[chatId] = { ...g.evoContacts[chatId], name: item.pushName }
+      }
+      const parsed = parseEvoMessage(item)
+      parsed.chatId = chatId
+      if (!g.evoMessages[chatId]) g.evoMessages[chatId] = []
+      if (!g.evoMessages[chatId].find((m) => m.id === parsed.id)) {
+        g.evoMessages[chatId].push(parsed)
+      }
+
+      const idx = g.evoChats.findIndex((c) => c.id === chatId)
+      if (idx >= 0) {
+        g.evoChats[idx] = {
+          ...g.evoChats[idx],
+          lastMessage: parsed.text,
+          timestamp: parsed.timestamp,
+          unreadCount: parsed.sender === 'me' ? 0 : (g.evoChats[idx].unreadCount || 0) + 1,
+          _ts: parsed._ts,
+        }
+      } else {
+        g.evoChats.unshift({
+          id: chatId,
+          name: item.pushName || g.evoContacts[chatId]?.name || chatId.split('@')[0],
+          number: chatId.split('@')[0],
+          avatar: g.evoContacts[chatId]?.avatar || null,
+          lastMessage: parsed.text,
+          timestamp: parsed.timestamp,
+          unreadCount: parsed.sender === 'me' ? 0 : 1,
+          online: false,
+          isGroup: chatId.endsWith('@g.us'),
+          archived: false,
+          pinned: false,
+          _ts: parsed._ts,
+        })
+      }
+
+      g.evoEmitter.emit('message', { chatId, message: parsed })
+    }
     g.evoEmitter.emit('chats_update')
     return
   }
