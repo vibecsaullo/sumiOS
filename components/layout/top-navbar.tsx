@@ -22,11 +22,8 @@ interface TopNavbarProps {
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
   const pathname = usePathname();
-  const isSubPage = pathname !== "/";
-  const [isHovered, setIsHovered] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const headerRef = useRef<HTMLElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
@@ -41,31 +38,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
     { label: "E-mail", href: "/email" },
   ];
 
-  const activePageLabel = (() => {
-    const match = navItems.find(
-      (item) => pathname === item.href || pathname.startsWith(item.href)
-    );
-    if (match) return match.label;
-    if (pathname.startsWith("/contratos")) return "Contratos";
-    if (pathname.startsWith("/configuracoes")) return "Configurações";
-    if (pathname.startsWith("/ajuda")) return "Ajuda";
-    return "Menu";
-  })();
-
-  useEffect(() => {
-    setIsHovered(false);
-    setProfileOpen(false);
-    setNotifOpen(false);
-  }, [pathname]);
-
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
-      if (
-        headerRef.current &&
-        !headerRef.current.contains(e.target as Node)
-      ) {
-        setIsHovered(false);
-      }
       if (
         profileRef.current &&
         !profileRef.current.contains(e.target as Node)
@@ -83,51 +57,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
-  const isExpanded = !isSubPage || isHovered || profileOpen || notifOpen;
-
   return (
-    <header
-      ref={headerRef}
-      onMouseEnter={() => {
-        if (isSubPage) setIsHovered(true);
-      }}
-      onMouseLeave={() => {
-        if (isSubPage && !profileOpen && !notifOpen) setIsHovered(false);
-      }}
-      className={cn(
-        "w-full select-none relative z-30",
-        isSubPage ? "h-12 flex items-center justify-center" : ""
-      )}
-    >
-      {/* Collapsed Minimalist Floating Pill (Subpages only) */}
-      {isSubPage && !isExpanded && (
-        <button
-          type="button"
-          onClick={() => setIsHovered(true)}
-          aria-label="Abrir barra de navegação"
-          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-[#eef0f6] shadow-sm hover:shadow-md hover:border-[#6c63ff]/30 transition-all duration-200 cursor-pointer"
-        >
-          <span className="w-5 h-5 rounded-full bg-[#1e1f26] text-white flex items-center justify-center shrink-0">
-            <InfinityIcon className="w-3 h-3 text-white" strokeWidth={2.3} />
-          </span>
-          <span className="text-xs font-extrabold text-[#18181b] tracking-tight">
-            {activePageLabel}
-          </span>
-          <ChevronDown className="w-3.5 h-3.5 text-[#64748b]" />
-        </button>
-      )}
-
+    <header className="w-full select-none relative z-30">
       {/* Row 1: Brand, Desktop Nav Capsule & Global Actions */}
-      <div
-        className={cn(
-          "w-full flex items-center justify-between px-4 py-3 md:px-6 lg:px-8 md:py-5 transition-all duration-200",
-          isSubPage
-            ? isExpanded
-              ? "fixed top-0 left-0 right-0 md:pl-28 bg-[#f8f9fc]/95 backdrop-blur-xl border-b border-[#eef0f6] shadow-lg z-40 opacity-100 translate-y-0"
-              : "fixed top-0 left-0 right-0 md:pl-28 pointer-events-none opacity-0 -translate-y-3 z-40"
-            : ""
-        )}
-      >
+      <div className="w-full flex items-center justify-between px-4 py-3 md:px-6 lg:px-8 md:py-5">
         {/* Left: Brand / Logo */}
         <div className="flex items-center gap-3">
           <Link
