@@ -7,6 +7,8 @@ export interface Lead {
   source: string; // ex: 'WhatsApp', 'Instagram', 'Indicação', 'LinkedIn', 'Site', 'Outro'
   updatedAt: string;
   notes?: string;
+  whatsappChatId?: string;
+  phone?: string;
 }
 
 export interface Column {

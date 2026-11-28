@@ -13,6 +13,7 @@ interface LeadModalProps {
   leadToEdit?: Lead | null;
   columns: Column[];
   defaultColumnId?: string;
+  defaultClientName?: string;
 }
 
 const SOURCES = [
@@ -32,6 +33,7 @@ export const LeadModal: React.FC<LeadModalProps> = ({
   leadToEdit,
   columns,
   defaultColumnId,
+  defaultClientName,
 }) => {
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
@@ -50,13 +52,13 @@ export const LeadModal: React.FC<LeadModalProps> = ({
       setNotes(leadToEdit.notes || "");
     } else {
       setTitle("");
-      setClientName("");
+      setClientName(defaultClientName || "");
       setValue("");
       setColumnId(defaultColumnId || (columns[0]?.id ?? ""));
       setSource("WhatsApp");
       setNotes("");
     }
-  }, [leadToEdit, defaultColumnId, columns, isOpen]);
+  }, [leadToEdit, defaultColumnId, defaultClientName, columns, isOpen]);
 
   if (!isOpen) return null;
 

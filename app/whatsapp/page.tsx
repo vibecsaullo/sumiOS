@@ -60,6 +60,16 @@ import {
   WhatsAppProfile,
   WhatsAppConnectionStatus,
 } from "@/lib/whatsapp/types";
+import type { Lead, Column } from "@/components/leads/types";
+import { LeadModal } from "@/components/leads/lead-modal";
+
+const DEFAULT_LEADS_COLUMNS: Column[] = [
+  { id: "chegou", title: "Chegou", subtitle: "Alguém te procurou", dotColor: "#6c63ff", order: 0 },
+  { id: "conversando", title: "Conversando", subtitle: "Você já respondeu", dotColor: "#06b6d4", order: 1 },
+  { id: "proposta", title: "Proposta enviada", subtitle: "A bola está com ela", dotColor: "#f59e0b", order: 2 },
+  { id: "reuniao", title: "Reunião", subtitle: "Marcada ou acontecida", dotColor: "#ff6b3d", order: 3 },
+  { id: "fechou", title: "Fechou", subtitle: "Virou trabalho", dotColor: "#16a34a", order: 4 },
+];
 
 const PASTEL_COLORS = ["mint", "lavender", "ice", "amber", "coral"] as const;
 
@@ -1350,6 +1360,142 @@ export default function WhatsAppPage() {
   const [chatSearchQuery, setChatSearchQuery] = useState("");
   const [showScrollDown, setShowScrollDown] = useState(false);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+
+  // Integração real com a aba Leads (@sumios:leads-columns-v2 & @sumios:leads-data-v2)
+  const [leadsColumns, setLeadsColumns] = useState<Column[]>(DEFAULT_LEADS_COLUMNS);
+  const [leadsData, setLeadsData] = useState<Lead[]>([]);
+  const [showLeadModal, setShowLeadModal] = useState(false);
+
+  const loadLeadsFromStorage = useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const rawCols = localStorage.getItem("@sumios:leads-columns-v2");
+      if (rawCols) {
+        const parsedCols = JSON.parse(rawCols);
+        if (Array.isArray(parsedCols) && parsedCols.length > 0) {
+          setLeadsColumns([...parsedCols].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
+        }
+      }
+      const rawLeads = localStorage.getItem("@sumios:leads-data-v2");
+      if (rawLeads) {
+        const parsedLeads = JSON.parse(rawLeads);
+        if (Array.isArray(parsedLeads)) {
+          setLeadsData(parsedLeads);
+        }
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadLeadsFromStorage();
+    window.addEventListener("focus", loadLeadsFromStorage);
+    window.addEventListener("storage", loadLeadsFromStorage);
+    return () => {
+      window.removeEventListener("focus", loadLeadsFromStorage);
+      window.removeEventListener("storage", loadLeadsFromStorage);
+    };
+  }, [loadLeadsFromStorage]);
+
+  const activeChatLead = useMemo(() => {
+    if (!activeChatId) return null;
+    const currentChat = chats.find((c) => c.id === activeChatId);
+    const cleanNum = (currentChat?.number || activeChatId.split("@")[0]).replace(/\D/g, "");
+    return (
+      leadsData.find(
+        (l) =>
+          l.whatsappChatId === activeChatId ||
+          (cleanNum.length >= 8 && l.phone && l.phone.replace(/\D/g, "").slice(-8) === cleanNum.slice(-8)) ||
+          (currentChat?.name && l.clientName.toLowerCase() === currentChat.name.toLowerCase())
+      ) || null
+    );
+  }, [activeChatId, chats, leadsData]);
+
+  const persistLeads = useCallback((nextLeads: Lead[]) => {
+    setLeadsData(nextLeads);
+    try {
+      localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(nextLeads));
+    } catch {}
+  }, []);
+
+  const handleMoveContactToLeadColumn = useCallback(
+    (columnId: string) => {
+      if (!activeChatId) return;
+      const currentChat = chats.find((c) => c.id === activeChatId);
+      const contactName = currentChat?.name || activeChatId.split("@")[0];
+      const contactPhone = currentChat?.number || activeChatId.split("@")[0];
+      const todayStr = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+
+      if (activeChatLead) {
+        const updated = leadsData.map((l) =>
+          l.id === activeChatLead.id
+            ? {
+                ...l,
+                columnId,
+                whatsappChatId: activeChatId,
+                phone: l.phone || contactPhone,
+                updatedAt: todayStr,
+              }
+            : l
+        );
+        persistLeads(updated);
+      } else {
+        const newLead: Lead = {
+          id: `lead-${Date.now()}`,
+          title: `Atendimento · ${contactName}`,
+          clientName: contactName,
+          value: 0,
+          columnId,
+          source: "WhatsApp",
+          updatedAt: todayStr,
+          whatsappChatId: activeChatId,
+          phone: contactPhone,
+        };
+        persistLeads([newLead, ...leadsData]);
+      }
+    },
+    [activeChatId, activeChatLead, chats, leadsData, persistLeads]
+  );
+
+  const handleSaveLeadFromWhatsApp = useCallback(
+    (payload: Omit<Lead, "id" | "updatedAt"> & { id?: string }) => {
+      const currentChat = chats.find((c) => c.id === activeChatId);
+      const contactPhone = currentChat?.number || (activeChatId ? activeChatId.split("@")[0] : "");
+      const todayStr = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+
+      if (payload.id) {
+        const updated = leadsData.map((l) =>
+          l.id === payload.id
+            ? {
+                ...l,
+                ...payload,
+                whatsappChatId: activeChatId || l.whatsappChatId,
+                phone: l.phone || contactPhone,
+                updatedAt: todayStr,
+              }
+            : l
+        );
+        persistLeads(updated);
+      } else {
+        const newLead: Lead = {
+          ...payload,
+          id: `lead-${Date.now()}`,
+          updatedAt: todayStr,
+          whatsappChatId: activeChatId || undefined,
+          phone: contactPhone || undefined,
+        };
+        persistLeads([newLead, ...leadsData]);
+      }
+    },
+    [activeChatId, chats, leadsData, persistLeads]
+  );
+
+  const handleDeleteLeadFromWhatsApp = useCallback(
+    (id: string) => {
+      persistLeads(leadsData.filter((l) => l.id !== id));
+      setShowLeadModal(false);
+    },
+    [leadsData, persistLeads]
+  );
 
   const handleDeleteMessage = useCallback(async (msg: WhatsAppMessage) => {
     if (!confirm("Apagar esta mensagem para todos?")) return;
@@ -3847,25 +3993,23 @@ export default function WhatsAppPage() {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        executeChatAction(
-                          activeChat.id,
-                          activeChat.muted ? "unmute" : "mute",
-                          { durationMs: 8 * 60 * 60 * 1000 }
-                        )
-                      }
+                      onClick={() => {
+                        loadLeadsFromStorage();
+                        setShowLeadModal(true);
+                      }}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-[#1e1b4b] transition-colors cursor-pointer shadow-2xs"
                     >
                       <span className="flex items-center gap-2">
-                        {activeChat.muted ? (
-                          <Bell className="w-3.5 h-3.5 text-[#6c63ff]" />
-                        ) : (
-                          <BellOff className="w-3.5 h-3.5 text-[#6c63ff]" />
-                        )}
-                        <span>
-                          {activeChat.muted ? "Reativar som" : "Silenciar (8h)"}
-                        </span>
+                        <FileText className="w-3.5 h-3.5 text-[#6c63ff]" />
+                        <span>Ficha do Lead</span>
                       </span>
+                      {activeChatLead && (
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#6c63ff]/15 text-[#6c63ff]">
+                          {activeChatLead.value > 0
+                            ? `R$ ${activeChatLead.value.toLocaleString("pt-BR")}`
+                            : "Salvo"}
+                        </span>
+                      )}
                     </button>
 
                     <button
@@ -3886,30 +4030,33 @@ export default function WhatsAppPage() {
                       </span>
                     </button>
 
-                    {/* Tags / Listas rápidas */}
+                    {/* Funil de Leads sincronizado com a aba Leads */}
                     <div className="pt-1">
                       <span className="text-[10px] uppercase tracking-wider font-extrabold text-[#4c1d95]/70 px-1">
-                        Listas CRM
+                        Funil de Leads
                       </span>
                       <div className="flex flex-wrap gap-1.5 mt-1">
-                        {customLists.map((listName) => {
-                          const active = activeChat.lists?.includes(listName);
+                        {leadsColumns.map((col) => {
+                          const isCurrentStage = activeChatLead?.columnId === col.id;
                           return (
                             <button
-                              key={`info-list-${listName}`}
+                              key={`lead-col-${col.id}`}
                               type="button"
-                              onClick={() =>
-                                executeChatAction(activeChat.id, "assignList", {
-                                  listName,
-                                })
-                              }
-                              className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition-colors cursor-pointer ${
-                                active
+                              onClick={() => handleMoveContactToLeadColumn(col.id)}
+                              title={col.subtitle || col.title}
+                              className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                                isCurrentStage
                                   ? "bg-[#6c63ff] text-white shadow-sm"
                                   : "bg-white/80 hover:bg-white text-[#1e1b4b]"
                               }`}
                             >
-                              {active ? `✓ ${listName}` : `+ ${listName}`}
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: isCurrentStage ? "#ffffff" : col.dotColor,
+                                }}
+                              />
+                              <span>{col.title}</span>
                             </button>
                           );
                         })}
@@ -3964,6 +4111,18 @@ export default function WhatsAppPage() {
           )}
         </div>
       )}
+
+      {/* Modal Ficha do Lead integrada com a aba Leads */}
+      <LeadModal
+        isOpen={showLeadModal}
+        onClose={() => setShowLeadModal(false)}
+        onSave={handleSaveLeadFromWhatsApp}
+        onDelete={handleDeleteLeadFromWhatsApp}
+        leadToEdit={activeChatLead}
+        columns={leadsColumns}
+        defaultColumnId={leadsColumns[0]?.id}
+        defaultClientName={activeChat?.name || ""}
+      />
     </div>
   );
 }
