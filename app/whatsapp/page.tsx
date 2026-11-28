@@ -443,7 +443,25 @@ const MessageBubble = React.memo(function MessageBubble({
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [expandedContactIdx, setExpandedContactIdx] = useState<number | null>(null);
+  const [myReaction, setMyReaction] = useState<string | null>(null);
   const isMe = msg.sender === "me";
+
+  const handleReact = async (emoji: string) => {
+    const next = myReaction === emoji ? "" : emoji;
+    setMyReaction(next || null);
+    try {
+      await fetch("/api/whatsapp/message-action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chatId: msg.chatId,
+          messageId: msg.id,
+          action: "react",
+          payload: { emoji: next, fromMe: isMe },
+        }),
+      });
+    } catch {}
+  };
 
   const handleCopy = () => {
     if (!msg.text) return;
@@ -791,6 +809,14 @@ const MessageBubble = React.memo(function MessageBubble({
               </span>
             )}
           </div>
+
+          {myReaction && (
+            <div className={`mt-1 flex ${isMe ? "justify-end" : "justify-start"}`}>
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-white border border-[#eef0f6] shadow-sm text-xs">
+                {myReaction}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Botões de ação (aparecem à direita nas mensagens recebidas) */}
@@ -813,6 +839,21 @@ const MessageBubble = React.memo(function MessageBubble({
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-[#16a34a]" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
+            )}
+            {!msg.id.startsWith("temp-") && (
+              <div className="hidden sm:flex items-center bg-white border border-[#eef0f6] rounded-full px-1 py-0.5 shadow-sm gap-0.5">
+                {["👍", "❤️", "😂", "🙏"].map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => handleReact(em)}
+                    className="w-6 h-6 rounded-full hover:bg-[#f1effe] text-xs flex items-center justify-center cursor-pointer"
+                    title={`Reagir com ${em}`}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         )}

@@ -30,6 +30,7 @@ interface ChatMetaStore {
   archived: string[]
   deleted: string[]
   clearedAt: Record<string, number>
+  mutedUntil: Record<string, number>
 }
 
 const g = global as typeof global & {
@@ -113,6 +114,7 @@ function loadMetaStore(): ChatMetaStore {
         archived: Array.isArray(parsed.archived) ? parsed.archived : [],
         deleted: Array.isArray(parsed.deleted) ? parsed.deleted : [],
         clearedAt: parsed.clearedAt && typeof parsed.clearedAt === 'object' ? parsed.clearedAt : {},
+        mutedUntil: parsed.mutedUntil && typeof parsed.mutedUntil === 'object' ? parsed.mutedUntil : {},
       }
       return g.evoMeta
     } catch {}
@@ -124,6 +126,7 @@ function loadMetaStore(): ChatMetaStore {
     archived: [],
     deleted: [],
     clearedAt: {},
+    mutedUntil: {},
   }
   return g.evoMeta
 }
@@ -549,6 +552,8 @@ function decorateChats(rawChats: any[]): any[] {
         lists: listNames,
         isBlocked: meta.blocked.includes(c.id),
         archived: Boolean(c.archived || meta.archived?.includes(c.id)),
+        muted: Boolean(meta.mutedUntil?.[c.id] && meta.mutedUntil[c.id] > now),
+        muteEndTime: meta.mutedUntil?.[c.id] || 0,
       }
     })
     .sort((a, b) => {
@@ -655,13 +660,30 @@ export async function fetchChatsFromEvolution(force = false) {
       const wasReadLocally = readAt > 0 && ts <= readAt
       const evoUnread =
         typeof c.unreadCount === 'number' && c.unreadCount >= 0 ? c.unreadCount : undefined
-      const preservedUnread = wasReadLocally
-        ? 0
-        : evoUnread !== undefined && evoUnread > 0
-        ? evoUnread
-        : prevInMem && prevInMem.unreadCount > 0 && ts >= (prevInMem._ts || 0)
-        ? prevInMem.unreadCount
-        : evoUnread ?? 0
+      let preservedUnread = 0
+      if (wasReadLocally) {
+        preservedUnread = 0
+      } else if (readAt > 0 && ts > readAt) {
+        // Já havia sido lida antes: contar apenas mensagens recebidas DEPOIS de readAt (evita somar 4 antigas + 1 nova = 5)
+        const newerInMem = (g.evoMessages[id] || []).filter(
+          (m) => m.sender === 'client' && (m._ts || 0) > readAt
+        ).length
+        preservedUnread =
+          newerInMem > 0
+            ? newerInMem
+            : prevInMem && prevInMem.unreadCount > 0
+            ? prevInMem.unreadCount
+            : lastFromMe
+            ? 0
+            : 1
+      } else {
+        preservedUnread =
+          evoUnread !== undefined && evoUnread > 0
+            ? evoUnread
+            : prevInMem && prevInMem.unreadCount > 0 && ts >= (prevInMem._ts || 0)
+            ? prevInMem.unreadCount
+            : evoUnread ?? 0
+      }
 
       const prev = unifiedMap.get(id)
       if (!prev) {
@@ -815,7 +837,9 @@ export async function sendMessage(
     numberOrJid = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits
   }
 
-  const quoted = quotedMessageId ? { key: { id: quotedMessageId } } : undefined
+  const quoted = quotedMessageId
+    ? { key: { id: quotedMessageId, remoteJid: numberOrJid.includes('@') ? numberOrJid : `${numberOrJid}@s.whatsapp.net` } }
+    : undefined
 
   let res: any
   if (attachmentBase64) {
@@ -997,12 +1021,14 @@ export async function performChatAction(chatId: string, action: string, payload?
         g.evoReadAt[jid] = nowSec
       }
       if (idx >= 0) g.evoChats[idx].unreadCount = 0
-      const msgs = (g.evoMessages[chatId] || []).filter((m) => m.sender === 'client').slice(-5)
-      const readMessages = msgs.map((m) => ({
-        remoteJid: chatId,
-        fromMe: false,
-        id: m.id,
-      }))
+      const msgs = (g.evoMessages[chatId] || []).filter((m) => m.sender === 'client').slice(-10)
+      const linkedJids = getAllLinkedJids(chatId)
+      const readMessages: any[] = []
+      for (const m of msgs) {
+        for (const jid of linkedJids) {
+          readMessages.push({ remoteJid: jid, fromMe: false, id: m.id })
+        }
+      }
       if (readMessages.length > 0) {
         await evoFetch(`/chat/markMessageAsRead/${INSTANCE_NAME}`, {
           method: 'POST',
@@ -1016,6 +1042,26 @@ export async function performChatAction(chatId: string, action: string, payload?
         delete g.evoReadAt[jid]
       }
       if (idx >= 0) g.evoChats[idx].unreadCount = Math.max(1, g.evoChats[idx].unreadCount || 1)
+      break
+    }
+    case 'mute': {
+      const dur = Number(payload?.durationMs) || 8 * 60 * 60 * 1000
+      const until = Date.now() + dur
+      meta.mutedUntil[chatId] = until
+      saveMetaStore(meta)
+      if (idx >= 0) {
+        g.evoChats[idx].muted = true
+        g.evoChats[idx].muteEndTime = until
+      }
+      break
+    }
+    case 'unmute': {
+      delete meta.mutedUntil[chatId]
+      saveMetaStore(meta)
+      if (idx >= 0) {
+        g.evoChats[idx].muted = false
+        g.evoChats[idx].muteEndTime = 0
+      }
       break
     }
     case 'archive':
