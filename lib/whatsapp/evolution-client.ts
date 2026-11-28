@@ -645,6 +645,13 @@ export function getContacts() {
 
 export async function fetchMessagesFromEvolution(chatId: string, limit = 120, page = 1) {
   if (!chatId) return []
+  // Assina/renova a presença desse chat na Evolution API em background para receber "digitando..." e "online"
+  if (page === 1 && !chatId.endsWith('@g.us')) {
+    void evoFetch(`/chat/sendPresence/${INSTANCE_NAME}`, {
+      method: 'POST',
+      body: JSON.stringify({ number: chatId, delay: 100, presence: 'available' }),
+    }).catch(() => {})
+  }
   const linkedJids = getAllLinkedJids(chatId)
   const responses = await Promise.all(
     linkedJids.map((jid) =>
@@ -1055,10 +1062,11 @@ export function handleEvolutionWebhook(body: any) {
     return
   }
 
-  if (event === 'PRESENCE_UPDATE' && data?.id) {
-    const rawChatId = data.id
+  if (event === 'PRESENCE_UPDATE') {
+    const rawChatId = data?.id || Object.keys(data?.presences || {})[0]
+    if (!rawChatId) return
     const canonicalId = toCanonicalChatId(rawChatId)
-    const entries = Object.values(data.presences || {}) as any[]
+    const entries = Object.values(data?.presences || {}) as any[]
     const presence =
       entries[0]?.lastKnownPresence || data?.lastKnownPresence || 'unavailable'
 
