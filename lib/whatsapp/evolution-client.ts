@@ -44,6 +44,7 @@ const g = global as typeof global & {
   evoMediaCache: Record<string, string>
   evoOnlineUntil: Record<string, number>
   evoReadAt: Record<string, number>
+  evoUnreadBase: Record<string, number>
   evoLidToPhone: Record<string, string>
   evoPhoneToLid: Record<string, string>
   evoMeta: ChatMetaStore | null
@@ -64,6 +65,7 @@ g.evoMessages = g.evoMessages ?? {}
 g.evoMediaCache = g.evoMediaCache ?? {}
 g.evoOnlineUntil = g.evoOnlineUntil ?? {}
 g.evoReadAt = g.evoReadAt ?? {}
+g.evoUnreadBase = g.evoUnreadBase ?? {}
 g.evoLidToPhone = g.evoLidToPhone ?? {}
 g.evoPhoneToLid = g.evoPhoneToLid ?? {}
 g.evoMeta = g.evoMeta ?? null
@@ -664,18 +666,25 @@ export async function fetchChatsFromEvolution(force = false) {
       if (wasReadLocally) {
         preservedUnread = 0
       } else if (readAt > 0 && ts > readAt) {
-        // Já havia sido lida antes: contar apenas mensagens recebidas DEPOIS de readAt (evita somar 4 antigas + 1 nova = 5)
+        const base = Math.max(g.evoUnreadBase[id] || 0, g.evoUnreadBase[rawId] || 0)
         const newerInMem = (g.evoMessages[id] || []).filter(
           (m) => m.sender === 'client' && (m._ts || 0) > readAt
         ).length
-        preservedUnread =
-          newerInMem > 0
-            ? newerInMem
-            : prevInMem && prevInMem.unreadCount > 0
-            ? prevInMem.unreadCount
-            : lastFromMe
-            ? 0
-            : 1
+        let deltaFromEvo = 0
+        if (evoUnread !== undefined) {
+          if (evoUnread >= base) {
+            deltaFromEvo = evoUnread - base
+          } else {
+            // Evolution zerou o banco interno quando marcou como lido; usar evoUnread direto
+            g.evoUnreadBase[id] = 0
+            deltaFromEvo = evoUnread
+          }
+        }
+        preservedUnread = Math.max(
+          deltaFromEvo,
+          newerInMem,
+          prevInMem && prevInMem.unreadCount > 0 ? prevInMem.unreadCount : lastFromMe ? 0 : 1
+        )
       } else {
         preservedUnread =
           evoUnread !== undefined && evoUnread > 0
@@ -697,6 +706,7 @@ export async function fetchChatsFromEvolution(force = false) {
           lastMessageFromMe: lastFromMe,
           timestamp: ts ? formatChatTimestamp(ts) : '',
           unreadCount: preservedUnread,
+          _rawEvoUnread: evoUnread ?? 0,
           online: false,
           isGroup: isGrp,
           archived: Boolean(c.archived),
@@ -1017,8 +1027,10 @@ export async function performChatAction(chatId: string, action: string, payload?
   switch (action) {
     case 'markRead': {
       const nowSec = Math.floor(Date.now() / 1000)
+      const currentRawEvo = idx >= 0 ? (g.evoChats[idx]._rawEvoUnread ?? g.evoChats[idx].unreadCount ?? 0) : 0
       for (const jid of getAllLinkedJids(chatId)) {
         g.evoReadAt[jid] = nowSec
+        g.evoUnreadBase[jid] = currentRawEvo
       }
       if (idx >= 0) g.evoChats[idx].unreadCount = 0
       const msgs = (g.evoMessages[chatId] || []).filter((m) => m.sender === 'client').slice(-10)
