@@ -166,6 +166,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   // Interaction states
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
+  const lastCanvasClickAtRef = useRef<number>(0);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -612,7 +613,14 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   };
 
   const handlePointerDownCanvas = (e: React.MouseEvent) => {
-    if (e.button === 1 || activeTool === "pan" || isSpacePressed) {
+    const now = Date.now();
+    const isDoubleClickHold =
+      e.button === 0 &&
+      activeTool === "select" &&
+      now - lastCanvasClickAtRef.current < 380;
+    lastCanvasClickAtRef.current = now;
+
+    if (e.button === 1 || activeTool === "pan" || isSpacePressed || isDoubleClickHold) {
       setIsPanning(true);
       setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
       return;
@@ -900,10 +908,10 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           ? "flex-1 min-h-0 rounded-none border-0"
           : "h-[680px] sm:h-[740px] rounded-[28px] border border-[#eef0f6] shadow-sm"
       } bg-[#f8f9fc] overflow-hidden select-none ${
-        activeTool === "pan" || isSpacePressed
-          ? isPanning
-            ? "cursor-grabbing"
-            : "cursor-grab"
+        isPanning
+          ? "cursor-grabbing"
+          : activeTool === "pan" || isSpacePressed
+          ? "cursor-grab"
           : activeTool === "select"
           ? "cursor-default"
           : "cursor-crosshair"
