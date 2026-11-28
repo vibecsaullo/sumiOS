@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { X, Plus, Trash2, Check, FolderKanban } from "lucide-react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
+import { X, Plus, Trash2, Check, FolderKanban, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { SelectPill } from "@/components/ui/select-pill";
+import { ClientItem } from "@/components/clientes/types";
 import {
   StudioProject,
   StudioColumnId,
@@ -21,7 +23,7 @@ interface ProjectModalProps {
   onSave: (project: Omit<StudioProject, "id" | "createdAt" | "updatedAt">) => void;
   projectToEdit?: StudioProject | null;
   defaultColumnId?: StudioColumnId;
-  knownClients?: string[];
+  knownClients?: ClientItem[];
 }
 
 function sanitizeCurrencyInput(raw: string): string {
@@ -72,6 +74,43 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const [notes, setNotes] = useState("");
   const [deliverables, setDeliverables] = useState<ProjectDeliverable[]>([]);
   const [newDeliverableText, setNewDeliverableText] = useState("");
+  const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
+  const [clientDropdownCoords, setClientDropdownCoords] = useState({ top: 0, left: 0, width: 240 });
+  const clientFieldRef = useRef<HTMLDivElement>(null);
+  const clientPopoverRef = useRef<HTMLDivElement>(null);
+
+  const updateClientDropdownPos = useCallback(() => {
+    if (!clientFieldRef.current) return;
+    const rect = clientFieldRef.current.getBoundingClientRect();
+    setClientDropdownCoords({
+      top: rect.bottom + 6,
+      left: rect.left,
+      width: Math.max(rect.width, 240),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!clientDropdownOpen) return;
+    updateClientDropdownPos();
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        clientFieldRef.current &&
+        !clientFieldRef.current.contains(target) &&
+        (!clientPopoverRef.current || !clientPopoverRef.current.contains(target))
+      ) {
+        setClientDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("scroll", updateClientDropdownPos, true);
+    window.addEventListener("resize", updateClientDropdownPos);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("scroll", updateClientDropdownPos, true);
+      window.removeEventListener("resize", updateClientDropdownPos);
+    };
+  }, [clientDropdownOpen, updateClientDropdownPos]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -192,24 +231,126 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-                Cliente
-              </label>
-              <input
-                type="text"
-                list="studio-known-clients"
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="ex: Studio Nova"
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] outline-none"
-              />
-              {knownClients.length > 0 && (
-                <datalist id="studio-known-clients">
-                  {knownClients.map((c) => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
-              )}
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider">
+                  Cliente
+                </label>
+                {knownClients.some(
+                  (c) => c.name.trim().toLowerCase() === clientName.trim().toLowerCase()
+                ) && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d]">
+                    Vinculado a Clientes ✓
+                  </span>
+                )}
+              </div>
+
+              <div ref={clientFieldRef} className="relative">
+                <input
+                  type="text"
+                  value={clientName}
+                  onFocus={() => setClientDropdownOpen(true)}
+                  onChange={(e) => {
+                    setClientName(e.target.value);
+                    setClientDropdownOpen(true);
+                  }}
+                  placeholder="Selecione ou digite o cliente..."
+                  className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full pl-5 pr-10 py-2.5 text-sm text-[#18181b] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setClientDropdownOpen((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748b] hover:text-[#6c63ff] p-1 cursor-pointer"
+                  tabIndex={-1}
+                >
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${
+                      clientDropdownOpen ? "rotate-180 text-[#6c63ff]" : ""
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {clientDropdownOpen &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div
+                    ref={clientPopoverRef}
+                    style={{
+                      top: clientDropdownCoords.top,
+                      left: clientDropdownCoords.left,
+                      width: clientDropdownCoords.width,
+                    }}
+                    className="fixed bg-white border border-[#eef0f6] rounded-2xl shadow-2xl p-1.5 z-[9999] max-h-60 overflow-y-auto space-y-0.5 animate-scale-in"
+                  >
+                    {(() => {
+                      const q = clientName.trim().toLowerCase();
+                      const filtered = knownClients.filter(
+                        (c) =>
+                          !q ||
+                          c.name.toLowerCase().includes(q) ||
+                          c.contact.toLowerCase().includes(q) ||
+                          c.segment.toLowerCase().includes(q)
+                      );
+                      if (filtered.length === 0) {
+                        return (
+                          <p className="px-3 py-2 text-xs text-[#64748b]">
+                            {knownClients.length === 0
+                              ? "Nenhum cliente cadastrado ainda."
+                              : "Nenhum cliente encontrado — será criado com este nome."}
+                          </p>
+                        );
+                      }
+                      return filtered.map((c) => {
+                        const isSel = c.name.trim().toLowerCase() === q;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setClientName(c.name);
+                              const seg = (c.segment || "").toLowerCase();
+                              if (seg.includes("saas") || seg.includes("tecnologia")) {
+                                setProjectType("dev");
+                              } else if (seg.includes("agência") || seg.includes("estúdio")) {
+                                setProjectType("design");
+                              }
+                              if (!notes.trim()) {
+                                const autoNotes = [
+                                  c.contact && c.contact !== c.name ? `Contato: ${c.contact}` : "",
+                                  c.phone ? `Telefone: ${c.phone}` : "",
+                                  c.email ? `E-mail: ${c.email}` : "",
+                                  c.notes ? c.notes : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join("\n");
+                                if (autoNotes) setNotes(autoNotes);
+                              }
+                              setClientDropdownOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                              isSel
+                                ? "bg-[#6c63ff] text-white"
+                                : "text-[#18181b] hover:bg-[#f1effe]"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold truncate">{c.name}</p>
+                              <p
+                                className={`text-[10.5px] truncate ${
+                                  isSel ? "text-white/80" : "text-[#64748b]"
+                                }`}
+                              >
+                                {c.contact} · {c.segment}
+                              </p>
+                            </div>
+                            {isSel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>,
+                  document.body
+                )}
             </div>
           </div>
 

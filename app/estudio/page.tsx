@@ -96,7 +96,7 @@ export default function EstudioPage() {
   const [filterPayment, setFilterPayment] = useState("todos");
   const [sortBy, setSortBy] = useState("padrao");
 
-  const [knownClients, setKnownClients] = useState<string[]>([]);
+  const [knownClients, setKnownClients] = useState<ClientItem[]>([]);
   const [monthlyGoal, setMonthlyGoal] = useState<number>(10000);
 
   // Modals & Drag state
@@ -145,7 +145,11 @@ export default function EstudioPage() {
         updatedAt: nowIso,
       };
       localStorage.setItem("@sumios:clients-v2", JSON.stringify([newClient, ...list]));
-      setKnownClients((prev) => (prev.includes(cleanName) ? prev : [cleanName, ...prev]));
+      setKnownClients((prev) =>
+        prev.some((c) => c.name.trim().toLowerCase() === cleanName.toLowerCase())
+          ? prev
+          : [newClient, ...prev]
+      );
       const msg = `Perfil de "${cleanName}" criado automaticamente em Clientes!`;
       setClientToast(msg);
       setTimeout(() => {
@@ -168,11 +172,7 @@ export default function EstudioPage() {
       if (savedClients) {
         const parsedClients = JSON.parse(savedClients);
         if (Array.isArray(parsedClients)) {
-          setKnownClients(
-            parsedClients
-              .map((c: any) => c.name || c.company)
-              .filter((v: any) => typeof v === "string" && v.trim())
-          );
+          setKnownClients(parsedClients.filter((c: any) => c && typeof c.name === "string"));
         }
       }
       const savedGoal = localStorage.getItem("@sumios:finance-goal-v2");
