@@ -217,6 +217,26 @@ function mapAckStatus(ack: any, fromMe: boolean): 'pending' | 'sent' | 'delivere
   return 'sent'
 }
 
+function resolveHighestAckStatus(raw: any, fromMe: boolean): 'pending' | 'sent' | 'delivered' | 'read' {
+  if (!fromMe) return 'delivered'
+  const rank = { pending: 0, sent: 1, delivered: 2, read: 3 }
+  let best: 'pending' | 'sent' | 'delivered' | 'read' = 'sent'
+
+  const candidates: any[] = []
+  if (raw?.status !== undefined && raw?.status !== null) candidates.push(raw.status)
+  if (Array.isArray(raw?.MessageUpdate)) {
+    for (const u of raw.MessageUpdate) {
+      if (u?.status !== undefined && u?.status !== null) candidates.push(u.status)
+    }
+  }
+
+  for (const c of candidates) {
+    const mapped = mapAckStatus(c, true)
+    if (rank[mapped] > rank[best]) best = mapped
+  }
+  return best
+}
+
 function parseEvoMessage(raw: any) {
   const key = raw?.key || {}
   const msgContent = raw?.message || raw
@@ -241,9 +261,6 @@ function parseEvoMessage(raw: any) {
     }
   }
 
-  const rawStatus =
-    raw?.MessageUpdate?.[0]?.status || raw?.status || (fromMe ? 2 : 3)
-
   return {
     id: key.id || raw?.id || `msg-${numTs}-${Math.random().toString(36).slice(2, 7)}`,
     chatId: key.remoteJid || raw?.remoteJid || '',
@@ -254,7 +271,7 @@ function parseEvoMessage(raw: any) {
     replyTo,
     timestamp: formatTime(numTs),
     _ts: numTs,
-    status: mapAckStatus(rawStatus, fromMe),
+    status: resolveHighestAckStatus(raw, fromMe),
   }
 }
 
@@ -885,6 +902,7 @@ export function handleEvolutionWebhook(body: any) {
 
   if (event === 'MESSAGES_UPDATE') {
     const items = Array.isArray(data) ? data : [data]
+    const rank = { pending: 0, sent: 1, delivered: 2, read: 3 }
     for (const item of items) {
       const chatId = item?.key?.remoteJid || item?.remoteJid
       const msgId = item?.key?.id || item?.id
@@ -892,7 +910,19 @@ export function handleEvolutionWebhook(body: any) {
       if (!chatId || !msgId || st === undefined) continue
       const mapped = mapAckStatus(st, true)
       const msg = (g.evoMessages[chatId] || []).find((m) => m.id === msgId)
-      if (msg) msg.status = mapped
+      if (msg) {
+        const curRank = rank[msg.status as keyof typeof rank] ?? 1
+        if (rank[mapped] >= curRank) {
+          msg.status = mapped
+        }
+      }
+      const chatIdx = g.evoChats.findIndex((c) => c.id === chatId)
+      if (chatIdx >= 0 && g.evoChats[chatIdx].lastMessageFromMe) {
+        const curChatRank = rank[g.evoChats[chatIdx].lastMessageStatus as keyof typeof rank] ?? 1
+        if (rank[mapped] >= curChatRank) {
+          g.evoChats[chatIdx].lastMessageStatus = mapped
+        }
+      }
       g.evoEmitter.emit('message_status', { chatId, messageId: msgId, status: mapped })
     }
     return
