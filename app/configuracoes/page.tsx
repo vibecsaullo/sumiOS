@@ -1,12 +1,48 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { User, Bell, Palette, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DarkCard } from "@/components/ui/dark-card";
 import { Input } from "@/components/ui/input";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export default function ConfiguracoesPage() {
+  const { profile, refreshProfile } = useAuthProfile();
+  const [fullName, setFullName] = useState("");
+  const [studioName, setStudioName] = useState("");
+  const [email, setEmail] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [savedToast, setSavedToast] = useState(false);
+
+  useEffect(() => {
+    if (profile) {
+      setFullName(profile.full_name || "");
+      setStudioName(profile.studio_name || "");
+      setEmail(profile.email || "");
+    }
+  }, [profile]);
+
+  const handleSave = async () => {
+    if (!profile?.id) return;
+    setSaving(true);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      await supabase
+        .from("profiles")
+        .update({
+          full_name: fullName.trim(),
+          studio_name: studioName.trim(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", profile.id);
+      await refreshProfile();
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 3000);
+    } catch {}
+    setSaving(false);
+  };
   return (
     <div className="space-y-8 animate-fade-in pb-12">
       <div>
@@ -62,27 +98,42 @@ export default function ConfiguracoesPage() {
             <div className="space-y-4 max-w-lg">
               <div>
                 <label className="text-xs font-bold text-[#64748b] block mb-1.5">
-                  Nome do Operador / Estúdio
+                  Nome do Operador
                 </label>
-                <Input defaultValue="Saullo Sumiyoshi" />
+                <Input
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Seu nome"
+                />
               </div>
 
               <div>
                 <label className="text-xs font-bold text-[#64748b] block mb-1.5">
-                  Tagline / Especialidade
+                  Nome do Estúdio / Operação
                 </label>
-                <Input defaultValue="Fullstack Developer & UI/UX Designer Solo" />
+                <Input
+                  value={studioName}
+                  onChange={(e) => setStudioName(e.target.value)}
+                  placeholder="Nome do seu estúdio"
+                />
               </div>
 
               <div>
                 <label className="text-xs font-bold text-[#64748b] block mb-1.5">
-                  E-mail Profissional
+                  E-mail da Conta
                 </label>
-                <Input defaultValue="saullo@vibecoder.com" />
+                <Input value={email} disabled />
               </div>
 
-              <div className="pt-2">
-                <Button variant="primary">Salvar alterações</Button>
+              <div className="pt-2 flex items-center gap-3">
+                <Button variant="primary" onClick={handleSave} disabled={saving}>
+                  {saving ? "Salvando..." : "Salvar alterações"}
+                </Button>
+                {savedToast && (
+                  <span className="text-xs font-bold text-[#16a34a]">
+                    Alterações salvas!
+                  </span>
+                )}
               </div>
             </div>
           </DarkCard>

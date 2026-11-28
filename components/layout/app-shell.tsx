@@ -14,7 +14,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const pathname = usePathname();
 
-  if (pathname?.startsWith("/whatsapp") || pathname?.startsWith("/fluxograma")) {
+  if (
+    pathname?.startsWith("/whatsapp") ||
+    pathname?.startsWith("/fluxograma") ||
+    pathname?.startsWith("/login") ||
+    pathname?.startsWith("/cadastro") ||
+    pathname?.startsWith("/recuperar-senha") ||
+    pathname?.startsWith("/onboarding")
+  ) {
     return (
       <div className="min-h-dvh w-full bg-[#f8f9fc] text-[#18181b] font-sans antialiased overflow-hidden selection:bg-[#6c63ff]/20">
         {children}

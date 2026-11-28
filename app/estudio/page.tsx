@@ -39,51 +39,7 @@ import { SendClientModal } from "@/components/estudio/send-client-modal";
 const STORAGE_KEY = "@sumios:studio-projects-v2";
 
 function buildDefaultProjects(): StudioProject[] {
-  const nowIso = new Date().toISOString();
-  return [
-    {
-      id: "p1",
-      title: "Branding & Identidade Sumi",
-      clientName: "Studio Nova",
-      columnId: "iniciacao",
-      projectType: "branding",
-      amount: 4500,
-      paidAmount: 2250,
-      paymentStatus: "parcelado",
-      startDate: getLocalDateStr(-2),
-      dueDate: getLocalDateStr(5),
-      priorityTag: "Urgente",
-      deliverables: [
-        { id: "d1", text: "Briefing e referências visuais", done: true },
-        { id: "d2", text: "Conceito e logotipo", done: false },
-        { id: "d3", text: "Manual da marca em PDF", done: false },
-      ],
-      notes: "Reunião de alinhamento aprovada.",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "p2",
-      title: "Design System & UI Kit",
-      clientName: "VibeCoder Lab",
-      columnId: "desenvolvimento",
-      projectType: "design",
-      amount: 7200,
-      paidAmount: 0,
-      paymentStatus: "pendente",
-      startDate: getLocalDateStr(-5),
-      dueDate: getLocalDateStr(10),
-      priorityTag: "Em dia",
-      deliverables: [
-        { id: "d4", text: "Tokens de cores e tipografia", done: true },
-        { id: "d5", text: "Componentes base no Figma", done: true },
-        { id: "d6", text: "Documentação e handover", done: false },
-      ],
-      notes: "Cliente validou os primeiros componentes.",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
+  return [];
 }
 
 export default function EstudioPage() {

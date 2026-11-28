@@ -34,50 +34,7 @@ const MONTHS = [
   "dezembro",
 ];
 
-const DEFAULT_EVENTS: CalendarEvent[] = [
-  {
-    id: "evt-1",
-    title: "Alinhamento de Escopo & Wireframes",
-    clientName: "Studio Lumina",
-    type: "call",
-    date: "2026-10-16",
-    time: "14:00",
-    meetingLink: "https://meet.google.com/lum-ina-xyz",
-    notes: "Apresentar primeira versão da navegação e validar as telas de login.",
-    completed: false,
-  },
-  {
-    id: "evt-2",
-    title: "Entrega do Design System v1",
-    clientName: "VibeCoder Lab",
-    type: "delivery",
-    date: "2026-10-17",
-    time: "16:30",
-    notes: "Exportar tokens e componentes principais no Figma.",
-    completed: false,
-  },
-  {
-    id: "evt-3",
-    title: "Call de Demonstração e Fechamento",
-    clientName: "Juliana Rocha",
-    type: "call",
-    date: "2026-10-20",
-    time: "10:30",
-    meetingLink: "https://meet.google.com/jul-b2b-meet",
-    notes: "Demonstrar protótipo navegável do e-commerce B2B.",
-    completed: false,
-  },
-  {
-    id: "evt-4",
-    title: "Vencimento da Parcela Final (R$ 3.000)",
-    clientName: "Studio Lumina",
-    type: "payment",
-    date: "2026-10-30",
-    time: "18:00",
-    notes: "Conferir comprovante Pix ou link de pagamento SumiOS.",
-    completed: false,
-  },
-];
+const DEFAULT_EVENTS: CalendarEvent[] = [];
 
 function getLocalTodayDateString(): string {
   const d = new Date();

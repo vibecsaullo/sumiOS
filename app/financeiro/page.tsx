@@ -35,43 +35,7 @@ function getLocalTodayStr(): string {
 }
 
 function buildDefaultInvoices(): Invoice[] {
-  const today = new Date();
-  const y = today.getFullYear();
-  const m = String(today.getMonth() + 1).padStart(2, "0");
-  return [
-    {
-      id: "inv-1",
-      kind: "income",
-      clientName: "Studio Nova",
-      description: "Parcela 1/2 — Branding & Identidade",
-      category: "Projeto",
-      amount: 2250,
-      dueDate: `${y}-${m}-10`,
-      status: "received",
-      receivedAt: new Date().toISOString(),
-    },
-    {
-      id: "inv-2",
-      kind: "income",
-      clientName: "VibeCoder Lab",
-      description: "Design System & UI Kit",
-      category: "Projeto",
-      amount: 7200,
-      dueDate: `${y}-${m}-28`,
-      status: "pending",
-    },
-    {
-      id: "inv-3",
-      kind: "expense",
-      clientName: "Figma + Ferramentas",
-      description: "Assinaturas mensais do estúdio",
-      category: "Software / Ferramentas",
-      amount: 320,
-      dueDate: `${y}-${m}-15`,
-      status: "received",
-      receivedAt: new Date().toISOString(),
-    },
-  ];
+  return [];
 }
 
 function buildLast6MonthsBase(): MonthlyRevenue[] {
@@ -107,7 +71,7 @@ export default function FinanceiroPage() {
 
   const [invoices, setInvoices] = useState<Invoice[]>(() => buildDefaultInvoices());
   const [hasLoaded, setHasLoaded] = useState(false);
-  const [monthlyGoal, setMonthlyGoal] = useState<number | null>(10000);
+  const [monthlyGoal, setMonthlyGoal] = useState<number | null>(null);
   const [hoveredMonth, setHoveredMonth] = useState<MonthlyRevenue | null>(null);
   const [knownClients, setKnownClients] = useState<string[]>([]);
 

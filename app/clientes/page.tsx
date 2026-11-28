@@ -21,35 +21,7 @@ import { ClientDetailsModal } from "@/components/clientes/client-details-modal";
 const STORAGE_KEY = "@sumios:clients-v2";
 
 function buildDefaultClients(): ClientItem[] {
-  const nowIso = new Date().toISOString();
-  return [
-    {
-      id: "c1",
-      name: "Studio Nova",
-      contact: "Lucas Albuquerque",
-      email: "lucas@studionova.design",
-      phone: "+55 (11) 98765-4321",
-      segment: "Agência / Estúdio",
-      status: "ativo",
-      manualBilled: 0,
-      notes: "Cliente recorrente de branding e interfaces.",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: "c2",
-      name: "VibeCoder Lab",
-      contact: "Saullo Developer",
-      email: "contact@vibecoder.io",
-      phone: "+55 (21) 99887-1122",
-      segment: "Tecnologia / SaaS",
-      status: "ativo",
-      manualBilled: 0,
-      notes: "Parceria de Design System & UI Kit.",
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ];
+  return [];
 }
 
 export default function ClientesPage() {

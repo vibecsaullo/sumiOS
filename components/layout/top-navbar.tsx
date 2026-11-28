@@ -15,6 +15,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 
 interface TopNavbarProps {
   onOpenCreate?: () => void;
@@ -22,6 +23,10 @@ interface TopNavbarProps {
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
   const pathname = usePathname();
+  const { profile, signOut } = useAuthProfile();
+  const displayName = profile?.full_name?.trim() || "Operador";
+  const displayEmail = profile?.email || "";
+  const displayInitial = displayName.charAt(0).toUpperCase() || "O";
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -176,10 +181,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
               )}
             >
               <div className="w-7 h-7 rounded-full bg-[#ece8fd] text-[#4c1d95] text-xs font-extrabold flex items-center justify-center shrink-0">
-                S
+                {displayInitial}
               </div>
               <span className="font-semibold text-[13.5px] text-[#18181b] max-w-[120px] truncate hidden sm:inline">
-                Saullo VibeCoder
+                {displayName}
               </span>
               <ChevronDown
                 className={cn(
@@ -194,8 +199,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
             {profileOpen && (
               <div className="absolute right-0 mt-3 w-56 bg-white border border-[#eef0f6] rounded-[24px] p-2 shadow-2xl z-50 animate-scale-in">
                 <div className="px-3.5 py-2.5 border-b border-[#eef0f6]">
-                  <p className="text-sm font-bold text-[#18181b]">Saullo Sumiyoshi</p>
-                  <p className="text-xs text-[#64748b]">saullo@vibecoder.com</p>
+                  <p className="text-sm font-bold text-[#18181b] truncate">{displayName}</p>
+                  {displayEmail && (
+                    <p className="text-xs text-[#64748b] truncate">{displayEmail}</p>
+                  )}
                 </div>
 
                 <div className="py-1.5">
@@ -225,7 +232,11 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
                 <div className="pt-1.5 border-t border-[#eef0f6]">
                   <button
                     type="button"
-                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2.5 font-semibold"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      signOut();
+                    }}
+                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2.5 font-semibold cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" strokeWidth={1.8} />
                     <span>Sair da Sessão</span>

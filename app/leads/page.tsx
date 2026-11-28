@@ -60,48 +60,7 @@ const DEFAULT_COLUMNS: Column[] = [
   },
 ];
 
-const DEFAULT_LEADS: Lead[] = [
-  {
-    id: "lead-1",
-    title: "Design de App Mobile",
-    clientName: "Studio Lumina",
-    value: 6000,
-    columnId: "chegou",
-    source: "Instagram",
-    updatedAt: "Hoje",
-    notes: "Procurou pelo portfólio no Instagram querendo app MVP.",
-  },
-  {
-    id: "lead-2",
-    title: "Redesign E-commerce B2B",
-    clientName: "Juliana Rocha",
-    value: 12000,
-    columnId: "conversando",
-    source: "WhatsApp",
-    updatedAt: "Há 1 dia",
-    notes: "Alinhando escopo e entregáveis da fase 1 e 2.",
-  },
-  {
-    id: "lead-3",
-    title: "Identidade Visual & UI Kit",
-    clientName: "Marcos Andrade",
-    value: 8500,
-    columnId: "proposta",
-    source: "Indicação",
-    updatedAt: "Há 2 dias",
-    notes: "Proposta enviada via link interativo. Aguardando aceite.",
-  },
-  {
-    id: "lead-4",
-    title: "Landing Page Alta Conversão",
-    clientName: "Nexura Tech",
-    value: 5000,
-    columnId: "fechou",
-    source: "LinkedIn",
-    updatedAt: "Outubro",
-    notes: "Contrato assinado e sinal de 50% confirmado.",
-  },
-];
+const DEFAULT_LEADS: Lead[] = [];
 
 export default function LeadsPage() {
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);

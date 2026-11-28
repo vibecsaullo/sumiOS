@@ -47,62 +47,7 @@ const INITIAL_CATEGORIES: SOPCategory[] = [
   { id: "financeiro", code: "04", title: "04. Financeiro & Cobrança" },
 ];
 
-const INITIAL_DOCUMENTS: StoredDocument[] = [
-  {
-    id: "doc-1",
-    name: "Contrato_Prestacao_Servicos_AcmeCorp_2026.pdf",
-    category: "contracts_signed",
-    fileType: "pdf",
-    size: "2.4 MB",
-    uploadedAt: "18 Out 2026",
-    clientName: "Acme Corp",
-  },
-  {
-    id: "doc-2",
-    name: "Minuta_NDA_Startup_Nexus.docx",
-    category: "drafts",
-    fileType: "docx",
-    size: "840 KB",
-    uploadedAt: "16 Out 2026",
-    clientName: "Nexus AI",
-  },
-  {
-    id: "doc-3",
-    name: "Comprovante_PIX_Entrada_50pct.pdf",
-    category: "receipts",
-    fileType: "pdf",
-    size: "320 KB",
-    uploadedAt: "15 Out 2026",
-    clientName: "Studio Vertex",
-  },
-  {
-    id: "doc-4",
-    name: "Brand_Guidelines_e_Logotipos_V2.png",
-    category: "assets",
-    fileType: "image",
-    size: "4.8 MB",
-    uploadedAt: "12 Out 2026",
-    clientName: "Beta Labs",
-  },
-  {
-    id: "doc-5",
-    name: "Proposta_Comercial_Redesign_2026.pdf",
-    category: "contracts_signed",
-    fileType: "pdf",
-    size: "3.1 MB",
-    uploadedAt: "10 Out 2026",
-    clientName: "Lumina Health",
-  },
-  {
-    id: "doc-6",
-    name: "Comprovante_Retencao_NotaFiscal_0142.pdf",
-    category: "receipts",
-    fileType: "pdf",
-    size: "195 KB",
-    uploadedAt: "08 Out 2026",
-    clientName: "TechFlow",
-  },
-];
+const INITIAL_DOCUMENTS: StoredDocument[] = [];
 
 const INITIAL_SOPS: SOPItem[] = [
   {

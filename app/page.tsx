@@ -19,8 +19,12 @@ import { PastelCard } from "@/components/ui/pastel-card";
 import { DarkCard } from "@/components/ui/dark-card";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { Button } from "@/components/ui/button";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 
 export default function HomePage() {
+  const { profile } = useAuthProfile();
+  const firstName = profile?.full_name?.trim().split(" ")[0] || "";
+  const studioLabel = profile?.studio_name?.trim() || "Ambiente Principal";
   const [ambient, setAmbient] = useState("principal");
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
 
@@ -96,7 +100,7 @@ export default function HomePage() {
             {formattedHeaderDate}
           </span>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#18181b] tracking-tight mt-1">
-            Boas-vindas, Saullo
+            {firstName ? `Boas-vindas, ${firstName}` : "Boas-vindas ao SumiOS"}
           </h1>
           <p className="text-[15px] text-[#64748b] font-medium mt-1.5">
             Seu estúdio está pronto para o primeiro projeto.
@@ -109,9 +113,8 @@ export default function HomePage() {
             value={ambient}
             onChange={setAmbient}
             options={[
-              { label: "Ambiente Principal", value: "principal" },
-              { label: "Studio Freelance", value: "freelance" },
-              { label: "Agência VibeCoder", value: "agencia" },
+              { label: studioLabel, value: "principal" },
+              { label: "Estúdio Pessoal", value: "freelance" },
             ]}
           />
         </div>
