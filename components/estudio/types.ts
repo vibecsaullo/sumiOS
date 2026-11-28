@@ -12,6 +12,7 @@ export interface ProjectDeliverable {
 
 export interface StudioProject {
   id: string;
+  sourceLeadId?: string;
   title: string;
   clientName: string;
   columnId: StudioColumnId;

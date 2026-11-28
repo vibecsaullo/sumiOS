@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import {
   Plus,
   Send,
@@ -8,7 +9,11 @@ import {
   MoreVertical,
   Edit2,
   Trash2,
+  LayoutGrid,
+  ArrowRight,
+  Check,
 } from "lucide-react";
+import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudio/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
@@ -113,6 +118,8 @@ export default function LeadsPage() {
   const [editingColumn, setEditingColumn] = useState<Column | null>(null);
 
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [sentToStudioIds, setSentToStudioIds] = useState<string[]>([]);
+  const [studioToast, setStudioToast] = useState<string | null>(null);
 
   // Column Menu dropdown state
   const [openColumnMenuId, setOpenColumnMenuId] = useState<string | null>(null);
@@ -131,6 +138,17 @@ export default function LeadsPage() {
       }
       if (savedLeads) {
         setLeads(JSON.parse(savedLeads));
+      }
+      const savedStudio = localStorage.getItem("@sumios:studio-projects-v2");
+      if (savedStudio) {
+        const parsedStudio: StudioProject[] = JSON.parse(savedStudio);
+        if (Array.isArray(parsedStudio)) {
+          setSentToStudioIds(
+            parsedStudio
+              .map((p) => p.sourceLeadId)
+              .filter((id): id is string => typeof id === "string")
+          );
+        }
       }
     } catch (e) {
       console.error("Erro ao carregar dados locais do pipeline:", e);
@@ -315,6 +333,65 @@ export default function LeadsPage() {
 
     const updated = reordered.map((c, i) => ({ ...c, order: i }));
     setColumns(updated);
+  };
+
+  const handleSendLeadToStudio = (lead: Lead) => {
+    const lowerTitle = (lead.title || "").toLowerCase();
+    let projectType: ProjectType = "design";
+    if (lowerTitle.includes("brand") || lowerTitle.includes("identidade") || lowerTitle.includes("logo")) {
+      projectType = "branding";
+    } else if (
+      lowerTitle.includes("app") ||
+      lowerTitle.includes("saas") ||
+      lowerTitle.includes("sistema") ||
+      lowerTitle.includes("site") ||
+      lowerTitle.includes("dev")
+    ) {
+      projectType = "dev";
+    }
+
+    const nowIso = new Date().toISOString();
+    const extraNotes = [
+      lead.notes?.trim(),
+      lead.source ? `Origem: ${lead.source}` : "",
+      lead.phone ? `Telefone: ${lead.phone}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const newProject: StudioProject = {
+      id: `p-${Date.now()}`,
+      sourceLeadId: lead.id,
+      title: lead.title,
+      clientName: lead.clientName,
+      columnId: "iniciacao",
+      projectType,
+      amount: lead.value || 0,
+      paidAmount: 0,
+      paymentStatus: "pendente",
+      startDate: getLocalDateStr(0),
+      dueDate: getLocalDateStr(14),
+      priorityTag: "Em dia",
+      deliverables: [],
+      notes: extraNotes,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    try {
+      const raw = localStorage.getItem("@sumios:studio-projects-v2");
+      const existing: StudioProject[] = raw ? JSON.parse(raw) : [];
+      const nextProjects = Array.isArray(existing) ? [newProject, ...existing] : [newProject];
+      localStorage.setItem("@sumios:studio-projects-v2", JSON.stringify(nextProjects));
+    } catch {}
+
+    setSentToStudioIds((prev) => (prev.includes(lead.id) ? prev : [...prev, lead.id]));
+    setStudioToast(`"${lead.title}" enviado para Projetos (Estúdio)!`);
+    setTimeout(() => {
+      setStudioToast((prev) =>
+        prev === `"${lead.title}" enviado para Projetos (Estúdio)!` ? null : prev
+      );
+    }, 4500);
   };
 
   // Drag and Drop handlers
@@ -690,6 +767,36 @@ export default function LeadsPage() {
                           {lead.updatedAt}
                         </span>
                       </div>
+
+                      {/* Botão Enviar para Projetos (Estúdio) na coluna Fechou */}
+                      {closedColumn?.id === column.id && (
+                        <div className="mt-2.5 pt-2.5 border-t border-[#eef0f6]">
+                          {sentToStudioIds.includes(lead.id) ? (
+                            <Link
+                              href="/estudio"
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-full py-2 px-3 rounded-full bg-[#d8f3e5] text-[#14532d] hover:brightness-95 text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition-all"
+                            >
+                              <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              <span>Enviado para Projetos</span>
+                              <ArrowRight className="w-3 h-3 ml-0.5" />
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSendLeadToStudio(lead);
+                              }}
+                              className="w-full py-2 px-3 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                            >
+                              <LayoutGrid className="w-3.5 h-3.5" strokeWidth={2} />
+                              <span>Enviar para Projetos</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -758,6 +865,19 @@ export default function LeadsPage() {
         isOpen={isSendModalOpen}
         onClose={() => setIsSendModalOpen(false)}
       />
+
+      {studioToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#18181b] text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-xl border border-white/10 flex items-center gap-3">
+          <span>{studioToast}</span>
+          <Link
+            href="/estudio"
+            className="px-3 py-1 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white font-bold text-[11px] flex items-center gap-1"
+          >
+            <span>Abrir</span>
+            <ArrowRight className="w-3 h-3" />
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
