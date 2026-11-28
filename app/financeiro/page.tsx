@@ -23,6 +23,7 @@ import {
   formatFinanceBRL,
 } from "@/components/financeiro/types";
 import { GoalModal } from "@/components/financeiro/goal-modal";
+import { syncStudioProjectsToInvoices } from "@/lib/finance/sync";
 import { InvoiceModal } from "@/components/financeiro/invoice-modal";
 import { StudioProject } from "@/components/estudio/types";
 
@@ -92,30 +93,34 @@ export default function FinanceiroPage() {
   };
 
   useEffect(() => {
-    try {
-      const savedGoal = localStorage.getItem("@sumios:finance-goal-v2");
-      const savedInvoices = localStorage.getItem("@sumios:finance-invoices-v2");
-      const savedClients = localStorage.getItem("@sumios:clients-v2");
+    const loadAndSync = () => {
+      try {
+        const savedGoal = localStorage.getItem("@sumios:finance-goal-v2");
+        const savedClients = localStorage.getItem("@sumios:clients-v2");
 
-      if (savedGoal !== null) {
-        setMonthlyGoal(savedGoal ? parseInt(savedGoal, 10) : null);
-      }
-      if (savedInvoices) {
-        const parsed = JSON.parse(savedInvoices);
-        if (Array.isArray(parsed)) setInvoices(parsed);
-      }
-      if (savedClients) {
-        const parsedC = JSON.parse(savedClients);
-        if (Array.isArray(parsedC)) {
-          setKnownClients(
-            parsedC
-              .map((c: any) => c.name || c.contact)
-              .filter((v: any) => typeof v === "string" && v.trim())
-          );
+        if (savedGoal !== null) {
+          setMonthlyGoal(savedGoal ? parseInt(savedGoal, 10) : null);
         }
-      }
-    } catch {}
-    setHasLoaded(true);
+        const { invoices: syncedInvoices } = syncStudioProjectsToInvoices();
+        setInvoices(syncedInvoices);
+
+        if (savedClients) {
+          const parsedC = JSON.parse(savedClients);
+          if (Array.isArray(parsedC)) {
+            setKnownClients(
+              parsedC
+                .map((c: any) => c.name || c.contact)
+                .filter((v: any) => typeof v === "string" && v.trim())
+            );
+          }
+        }
+      } catch {}
+      setHasLoaded(true);
+    };
+
+    loadAndSync();
+    window.addEventListener("storage", loadAndSync);
+    return () => window.removeEventListener("storage", loadAndSync);
   }, []);
 
   useEffect(() => {
@@ -343,47 +348,19 @@ export default function FinanceiroPage() {
 
   const handleSyncFromProjects = () => {
     try {
-      const rawProj = localStorage.getItem("@sumios:studio-projects-v2");
-      if (!rawProj) {
+      const { invoices: syncedInvoices, projects, addedCount } =
+        syncStudioProjectsToInvoices();
+      if (projects.length === 0) {
         showToast("Nenhum projeto encontrado no Estúdio.");
         return;
       }
-      const projects: StudioProject[] = JSON.parse(rawProj);
-      if (!Array.isArray(projects) || projects.length === 0) {
-        showToast("Nenhum projeto encontrado no Estúdio.");
-        return;
-      }
-
-      const existingProjectIds = new Set(
-        invoices.map((i) => i.sourceProjectId).filter(Boolean)
-      );
-      const newInvs: Invoice[] = [];
-
-      for (const p of projects) {
-        if (existingProjectIds.has(p.id) || (p.amount || 0) <= 0) continue;
-        const isPaid = p.paymentStatus === "pago";
-        newInvs.push({
-          id: `inv-proj-${p.id}`,
-          sourceProjectId: p.id,
-          kind: "income",
-          clientName: p.clientName || "Cliente",
-          description: `Projeto: ${p.title}`,
-          category: "Projeto",
-          amount: p.amount,
-          dueDate: p.dueDate || todayStr,
-          status: isPaid ? "received" : "pending",
-          receivedAt: isPaid ? new Date().toISOString() : undefined,
-        });
-      }
-
-      if (newInvs.length === 0) {
+      setInvoices(syncedInvoices);
+      if (addedCount === 0) {
         showToast("Todos os projetos já estão sincronizados no Financeiro.");
         return;
       }
-
-      setInvoices((prev) => [...newInvs, ...prev]);
       showToast(
-        `${newInvs.length} ${newInvs.length === 1 ? "projeto sincronizado" : "projetos sincronizados"}!`
+        `${addedCount} ${addedCount === 1 ? "projeto sincronizado" : "projetos sincronizados"}!`
       );
     } catch {
       showToast("Erro ao sincronizar projetos.");

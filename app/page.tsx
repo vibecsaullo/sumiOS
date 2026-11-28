@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Quote,
@@ -20,6 +20,17 @@ import { DarkCard } from "@/components/ui/dark-card";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { Button } from "@/components/ui/button";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { GoalModal } from "@/components/financeiro/goal-modal";
+import {
+  syncStudioProjectsToInvoices,
+  loadMonthlyGoal,
+  saveMonthlyGoal,
+  computeDashboardFinance,
+  computeStudioHealth,
+  formatShortBRL,
+  DashboardFinanceMetrics,
+  StudioHealthSummary,
+} from "@/lib/finance/sync";
 
 export default function HomePage() {
   const { profile } = useAuthProfile();
@@ -27,6 +38,38 @@ export default function HomePage() {
   const studioLabel = profile?.studio_name?.trim() || "Ambiente Principal";
   const [ambient, setAmbient] = useState("principal");
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
+  const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
+  const [financeMetrics, setFinanceMetrics] = useState<DashboardFinanceMetrics>(() =>
+    computeDashboardFinance([], null)
+  );
+  const [studioHealth, setStudioHealth] = useState<StudioHealthSummary>(() =>
+    computeStudioHealth([], computeDashboardFinance([], null))
+  );
+
+  const refreshDashboardData = () => {
+    const { invoices, projects } = syncStudioProjectsToInvoices();
+    const goal = loadMonthlyGoal();
+    const fin = computeDashboardFinance(invoices, goal);
+    const health = computeStudioHealth(projects, fin);
+    setFinanceMetrics(fin);
+    setStudioHealth(health);
+  };
+
+  useEffect(() => {
+    refreshDashboardData();
+    const onSync = () => refreshDashboardData();
+    window.addEventListener("storage", onSync);
+    window.addEventListener("focus", onSync);
+    return () => {
+      window.removeEventListener("storage", onSync);
+      window.removeEventListener("focus", onSync);
+    };
+  }, []);
+
+  const handleSaveGoalFromHome = (goal: number | null) => {
+    saveMonthlyGoal(goal);
+    refreshDashboardData();
+  };
 
   const toggleStep = (stepIndex: number) => {
     setCompletedSteps((prev) =>
@@ -153,43 +196,48 @@ export default function HomePage() {
                 Saúde do Estúdio
               </span>
               <div className="w-8 h-8 rounded-full bg-[#f1effe] text-[#6c63ff] flex items-center justify-center font-bold text-sm">
-                (•‿•)
+                {studioHealth.mood}
               </div>
             </div>
 
             <h3 className="text-xl font-extrabold tracking-tight mt-3 text-[#18181b]">
-              Vamos começar?
+              {studioHealth.title}
             </h3>
             <p className="text-xs text-[#64748b] mt-1 leading-relaxed">
-              Seu estúdio ainda está vazio. Crie o primeiro projeto, que eu
-              cuido dos prazos.
+              {studioHealth.subtitle}
             </p>
           </div>
 
           <div className="mt-4 pt-3 border-t border-[#eef0f6]">
             <div className="flex items-center justify-between text-xs mb-1.5 font-bold">
-              <span className="text-[#64748b]">Progresso de Setup</span>
-              <span className="text-[#6c63ff]">{progressPercent}%</span>
+              <span className="text-[#64748b]">
+                {studioHealth.totalCount > 0 ? "Índice de Saúde" : "Progresso de Setup"}
+              </span>
+              <span className="text-[#6c63ff]">
+                {studioHealth.totalCount > 0 ? studioHealth.score : progressPercent}%
+              </span>
             </div>
             <div className="w-full h-1.5 bg-[#f1effe] rounded-full overflow-hidden">
               <div
                 className="h-full bg-[#6c63ff] rounded-full transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
+                style={{
+                  width: `${studioHealth.totalCount > 0 ? studioHealth.score : progressPercent}%`,
+                }}
               />
             </div>
 
             <div className="grid grid-cols-3 gap-2 mt-3 pt-2 text-[11px] text-[#64748b]">
               <div>
                 <span className="font-bold text-[#18181b] block">Projetos</span>
-                <span>Nenhum ainda</span>
+                <span>{studioHealth.projectsLabel}</span>
               </div>
               <div>
                 <span className="font-bold text-[#18181b] block">Dinheiro</span>
-                <span>Nada ainda</span>
+                <span>{studioHealth.moneyLabel}</span>
               </div>
               <div>
                 <span className="font-bold text-[#18181b] block">Etapas</span>
-                <span>Nenhum ainda</span>
+                <span>{studioHealth.stepsLabel}</span>
               </div>
             </div>
           </div>
@@ -290,37 +338,70 @@ export default function HomePage() {
         <PastelCard
           variant="lavender"
           label="Em andamento"
-          badge="de 0"
-          value="0"
-          footerText="Nenhum projeto ativo"
+          badge={`de ${studioHealth.totalCount}`}
+          value={String(studioHealth.activeCount)}
+          footerText={
+            studioHealth.activeCount > 0
+              ? `${studioHealth.doneCount} concluído(s)`
+              : "Nenhum projeto ativo"
+          }
         />
 
         <PastelCard
           variant="white"
           label={`Meta de ${currentMonthName}`}
           badge="Editar"
-          value="0%"
-          progressPercent={0}
-          footerText="R$ 0 de R$ 5 mil"
-          footerMeta="Depois elas vêm."
+          badgeAction={() => setIsGoalModalOpen(true)}
+          value={`${financeMetrics.goalPercent}%`}
+          progressPercent={financeMetrics.goalPercent}
+          footerText={
+            financeMetrics.monthlyGoal && financeMetrics.monthlyGoal > 0
+              ? `${formatShortBRL(financeMetrics.receivedThisMonth)} de ${formatShortBRL(financeMetrics.monthlyGoal)}`
+              : "Defina sua meta no Financeiro"
+          }
+          footerMeta={
+            financeMetrics.monthlyGoal && financeMetrics.monthlyGoal > 0
+              ? financeMetrics.goalPercent >= 100
+                ? "Meta batida!"
+                : "Sincronizado"
+              : "Clique em Editar"
+          }
           className="border border-[#eef0f6]"
         />
 
         <PastelCard
           variant="ice"
           label="A receber"
-          value="R$ 0"
-          footerText="Nada em aberto"
+          value={formatShortBRL(financeMetrics.toReceiveTotal)}
+          footerText={
+            financeMetrics.toReceiveCount > 0
+              ? `${financeMetrics.toReceiveCount} lançamento(s) em aberto`
+              : "Nada em aberto"
+          }
         />
 
         <PastelCard
           variant="white"
           label="Lucro do mês"
-          value="R$ 0"
-          footerText="Nenhum projeto fechado no mês"
+          value={formatShortBRL(financeMetrics.netProfitThisMonth)}
+          footerText={
+            financeMetrics.expensesThisMonth > 0
+              ? `Entradas ${formatShortBRL(financeMetrics.receivedThisMonth)} · Desp. ${formatShortBRL(financeMetrics.expensesThisMonth)}`
+              : financeMetrics.receivedCountThisMonth > 0
+                ? `${financeMetrics.receivedCountThisMonth} recebimento(s) no mês`
+                : "Nenhum recebimento no mês"
+          }
           className="border border-[#eef0f6]"
         />
       </section>
+
+      <GoalModal
+        isOpen={isGoalModalOpen}
+        onClose={() => setIsGoalModalOpen(false)}
+        currentGoal={financeMetrics.monthlyGoal}
+        currentMonthName={currentMonthName}
+        onSaveGoal={handleSaveGoalFromHome}
+      />
 
       {/* "Suas ferramentas" Section */}
       <section className="space-y-4 pt-2">
