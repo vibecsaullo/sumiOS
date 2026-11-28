@@ -9,7 +9,7 @@ import {
   Share2,
   Phone,
   Clock,
-  Sparkles,
+  FileText,
   HelpCircle,
   Settings,
   Sun,
@@ -135,19 +135,24 @@ export const SidebarDock: React.FC = () => {
             );
           })}
 
-          {/* Magic AI Button */}
+          {/* Contratos Button */}
           <div className="pt-1">
-            <button
-              type="button"
-              title="Assistente IA (Mágico)"
-              className="group relative w-10 h-10 rounded-full bg-magic-gradient flex items-center justify-center text-white shadow-glow hover:scale-105 active:scale-95 transition-all duration-200"
+            <Link
+              href="/contratos"
+              title="Contratos"
+              className={cn(
+                "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
+                pathname.startsWith("/contratos")
+                  ? "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
+                  : "text-[#94a3b8] hover:text-white hover:bg-white/[0.08]"
+              )}
             >
-              <Sparkles className="w-5 h-5 text-white animate-pulse" strokeWidth={1.8} />
+              <FileText className="w-5 h-5" strokeWidth={1.8} />
 
               <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#1e1f26] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
-                Assistente IA
+                Contratos
               </span>
-            </button>
+            </Link>
           </div>
         </div>
 
@@ -236,14 +241,19 @@ export const SidebarDock: React.FC = () => {
           );
         })}
 
-        {/* IA Mágico Mobile Button */}
-        <button
-          type="button"
-          aria-label="Assistente IA"
-          className="w-10 h-10 rounded-full bg-magic-gradient flex items-center justify-center text-white shadow-glow active:scale-95 transition-transform"
+        {/* Contratos Mobile Button */}
+        <Link
+          href="/contratos"
+          aria-label="Contratos"
+          className={cn(
+            "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
+            pathname.startsWith("/contratos")
+              ? "bg-[#6c63ff] text-white shadow-sm"
+              : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
+          )}
         >
-          <Sparkles className="w-5 h-5 text-white" strokeWidth={1.8} />
-        </button>
+          <FileText className="w-5 h-5" strokeWidth={1.8} />
+        </Link>
 
         {/* Configurações Mobile Button */}
         <Link
