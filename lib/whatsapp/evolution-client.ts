@@ -172,6 +172,9 @@ async function syncMetaToSupabase(instanceName: string, meta: ChatMetaStore): Pr
 
 export async function runWithCurrentUserWhatsApp<T>(fn: () => Promise<T>): Promise<T> {
   const userId = await getAuthenticatedUserId()
+  if (!userId && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    return Response.json({ error: 'Não autorizado' }, { status: 401 }) as unknown as T
+  }
   const instanceName = await getOrCreateWhatsAppInstanceName(userId)
   await hydrateInstanceMetaFromSupabase(instanceName)
   return evoInstanceAls.run(instanceName, fn)

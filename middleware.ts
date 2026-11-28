@@ -6,13 +6,15 @@ const PUBLIC_PATHS = ["/login", "/cadastro", "/recuperar-senha", "/api/auth"];
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Skip static assets and API routes that handle their own auth/webhooks
-  if (
+  const isWebhookOrOAuth =
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
     pathname.startsWith("/api/whatsapp/webhook") ||
-    pathname.startsWith("/api/auth/")
-  ) {
+    pathname.startsWith("/api/auth/email/google") ||
+    pathname.startsWith("/api/auth/email/microsoft") ||
+    pathname.startsWith("/api/auth/email/callback");
+
+  if (isWebhookOrOAuth) {
     return NextResponse.next();
   }
 
@@ -48,6 +50,15 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
+  const isProtectedApi =
+    pathname.startsWith("/api/email/") ||
+    (pathname.startsWith("/api/whatsapp/") && !pathname.startsWith("/api/whatsapp/webhook")) ||
+    pathname.startsWith("/api/auth/email/status") ||
+    pathname.startsWith("/api/auth/email/accounts/");
+
+  if (!user && isProtectedApi) {
+    return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
+  }
 
   if (!user && !isPublic && !pathname.startsWith("/api/")) {
     const loginUrl = request.nextUrl.clone();
