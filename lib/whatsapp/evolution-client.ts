@@ -557,7 +557,7 @@ function decorateChats(rawChats: any[]): any[] {
 }
 
 export async function fetchChatsFromEvolution(force = false) {
-  if (!force && g.evoChats.length > 0 && Date.now() - g.evoLastFetchChatsAt < 5000) {
+  if (!force && g.evoChats.length > 0 && Date.now() - g.evoLastFetchChatsAt < 3000) {
     return decorateChats(g.evoChats)
   }
 

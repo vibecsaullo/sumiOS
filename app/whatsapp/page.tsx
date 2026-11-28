@@ -1587,6 +1587,7 @@ export default function WhatsAppPage() {
   const sseRef = useRef<EventSource | null>(null);
   const hasInitialSyncedRef = useRef<boolean>(false);
   const lastSyncTriggerAtRef = useRef<number>(0);
+  const lastSseEventAtRef = useRef<number>(0);
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -1981,6 +1982,7 @@ export default function WhatsAppPage() {
 
     es.onmessage = (event) => {
       try {
+        lastSseEventAtRef.current = Date.now();
         const { type, payload } = JSON.parse(event.data);
         if (type === "status" && payload) {
           if (payload.qr) setQrCode(payload.qr);
@@ -2214,20 +2216,23 @@ export default function WhatsAppPage() {
   }, [activeChatId, isSessionActive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Lightweight fallback every 15s ONLY if SSE stream dropped
+  // Auto-refresh leve a cada 4s se não houver evento SSE recente (garante atualização mesmo se proxy bufferizar SSE)
   useEffect(() => {
     if (status !== "connected") return;
 
     const interval = setInterval(() => {
-      if (!sseRef.current || sseRef.current.readyState !== 1) {
+      const sseInactive = !sseRef.current || sseRef.current.readyState !== 1;
+      const noRecentSse = Date.now() - lastSseEventAtRef.current > 4000;
+      if (sseInactive || noRecentSse) {
         fetchChats();
-        if (activeChatId) {
-          fetchMessages(activeChatId, false);
+        if (activeChatIdRef.current) {
+          fetchMessages(activeChatIdRef.current, false);
         }
       }
-    }, 15000);
+    }, 4000);
 
     return () => clearInterval(interval);
-  }, [status, activeChatId, fetchChats, fetchMessages]);
+  }, [status, fetchChats, fetchMessages]);
 
   // Scroll to bottom ONLY when a new message arrives at the end or activeChatId changes
   useEffect(() => {
