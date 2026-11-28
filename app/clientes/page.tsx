@@ -117,7 +117,15 @@ export default function ClientesPage() {
 
     const activeProjects = linkedProjects.filter((p) => p.columnId !== "finalizado").length;
     const projectsSum = linkedProjects.reduce((acc, p) => acc + (p.amount || 0), 0);
-    const totalBilled = (client.manualBilled || 0) + projectsSum;
+    const isManualFromLeadDuplicate =
+      linkedProjects.length > 0 &&
+      (client.manualBilled || 0) > 0 &&
+      (Boolean(client.notes?.includes("Importado de Leads")) ||
+        linkedProjects.some(
+          (p) => Boolean(p.sourceLeadId) && p.amount === client.manualBilled
+        ));
+    const effectiveManual = isManualFromLeadDuplicate ? 0 : client.manualBilled || 0;
+    const totalBilled = effectiveManual + projectsSum;
 
     const linkedContractsCount = contractsList.filter((ct) => {
       const ctClient = (ct.clientName || "").trim().toLowerCase();
@@ -244,6 +252,11 @@ export default function ClientesPage() {
         const candidateName = (l.clientName || "").trim();
         if (!candidateName || existingNames.has(candidateName.toLowerCase())) continue;
         existingNames.add(candidateName.toLowerCase());
+        const hasProjectInStudio = studioProjects.some(
+          (p) =>
+            p.sourceLeadId === l.id ||
+            (p.clientName || "").trim().toLowerCase() === candidateName.toLowerCase()
+        );
         newOnes.push({
           id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: candidateName,
@@ -252,7 +265,7 @@ export default function ClientesPage() {
           phone: l.phone || "",
           segment: "Outro",
           status: l.columnId === "fechou" ? "ativo" : "negociacao",
-          manualBilled: l.columnId === "fechou" ? l.value || 0 : 0,
+          manualBilled: !hasProjectInStudio && l.columnId === "fechou" ? l.value || 0 : 0,
           notes: l.notes || `Importado de Leads (${l.source})`,
           createdAt: nowIso,
           updatedAt: nowIso,
