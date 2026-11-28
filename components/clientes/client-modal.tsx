@@ -17,6 +17,21 @@ interface ClientModalProps {
   clientToEdit?: ClientItem | null;
 }
 
+function formatCpfCnpj(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 14);
+  if (digits.length <= 11) {
+    return digits
+      .replace(/(\d{3})(\d)/, "$1.$2")
+      .replace(/(\d{3})(\d)/, "$1.$2")
+      .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+  }
+  return digits
+    .replace(/^(\d{2})(\d)/, "$1.$2")
+    .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/\.(\d{3})(\d)/, ".$1/$2")
+    .replace(/(\d{4})(\d)/, "$1-$2");
+}
+
 export const ClientModal: React.FC<ClientModalProps> = ({
   isOpen,
   onClose,
@@ -234,9 +249,10 @@ export const ClientModal: React.FC<ClientModalProps> = ({
             </label>
             <input
               type="text"
+              inputMode="numeric"
               value={document}
-              onChange={(e) => setDocument(e.target.value)}
-              placeholder="00.000.000/0001-00"
+              onChange={(e) => setDocument(formatCpfCnpj(e.target.value))}
+              placeholder="000.000.000-00 ou 00.000.000/0001-00"
               className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] outline-none"
             />
           </div>
