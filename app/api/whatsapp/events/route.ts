@@ -1,4 +1,4 @@
-import { getEmitter, getStatus } from '@/lib/whatsapp/baileys-client'
+import { getEmitter, getStatus } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { disconnectSocket } from '@/lib/whatsapp/baileys-client'
+import { disconnectSocket } from '@/lib/whatsapp/evolution-client'
 
 export async function POST() {
   await disconnectSocket()

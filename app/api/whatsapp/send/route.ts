@@ -1,16 +1,9 @@
 import { NextResponse } from 'next/server'
-import { sendMessage } from '@/lib/whatsapp/baileys-client'
+import { sendMessage } from '@/lib/whatsapp/evolution-client'
 
 export async function POST(request: Request) {
   try {
-    const {
-      to,
-      text,
-      attachmentBase64,
-      attachmentName,
-      mimeType,
-      quotedMessageId,
-    } = await request.json()
+    const { to, text, attachmentBase64, attachmentName, mimeType, quotedMessageId } = await request.json()
     const result = await sendMessage(
       to,
       text || '',
@@ -19,14 +12,10 @@ export async function POST(request: Request) {
       mimeType,
       quotedMessageId
     )
-    return NextResponse.json({
-      success: true,
-      message: result.message,
-      chatId: result.chatId,
-    })
+    return NextResponse.json({ success: true, ...result })
   } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err?.message || 'Erro ao enviar' },
+      { success: false, error: err?.message || 'Erro ao enviar mensagem' },
       { status: 500 }
     )
   }

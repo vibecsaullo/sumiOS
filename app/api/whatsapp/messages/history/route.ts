@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { fetchOlderMessages, getMessages, getEmitter } from '@/lib/whatsapp/baileys-client'
+import { fetchOlderMessages, getMessages } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,32 +9,12 @@ export async function POST(request: Request) {
     if (!chatId) {
       return NextResponse.json({ error: 'chatId obrigatório' }, { status: 400 })
     }
-
-    const emitter = getEmitter()
-    const beforeCount = getMessages(chatId).length
-
-    const requested = await fetchOlderMessages(chatId, Number(count) || 50)
-    if (requested) {
-      // Aguardar até 2.2s ou até o evento history_sync chegar do WhatsApp
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(() => {
-          emitter.off('history_sync', onHistory)
-          resolve()
-        }, 2200)
-
-        const onHistory = () => {
-          clearTimeout(timer)
-          emitter.off('history_sync', onHistory)
-          resolve()
-        }
-        emitter.on('history_sync', onHistory)
-      })
-    }
-
+    const before = getMessages(chatId).length
+    await fetchOlderMessages(chatId, Number(count) || 50)
     const messages = getMessages(chatId)
     return NextResponse.json({
       success: true,
-      added: Math.max(0, messages.length - beforeCount),
+      added: Math.max(0, messages.length - before),
       messages,
     })
   } catch (err: any) {

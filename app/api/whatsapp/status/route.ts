@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
-import { getStatus } from '@/lib/whatsapp/baileys-client'
+import { getStatusAsync } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return NextResponse.json(getStatus())
+  const st = await getStatusAsync()
+  return NextResponse.json(st)
 }

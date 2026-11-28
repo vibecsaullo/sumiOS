@@ -1,11 +1,16 @@
 import { NextResponse } from 'next/server'
-import { getChats, getMetaLists } from '@/lib/whatsapp/baileys-client'
+import { fetchChatsFromEvolution, getMetaLists } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  return NextResponse.json({
-    chats: getChats(),
-    customLists: getMetaLists(),
-  })
+  try {
+    const chats = await fetchChatsFromEvolution(false)
+    return NextResponse.json({
+      chats,
+      customLists: getMetaLists(),
+    })
+  } catch (err: any) {
+    return NextResponse.json({ chats: [], customLists: getMetaLists(), error: err?.message })
+  }
 }

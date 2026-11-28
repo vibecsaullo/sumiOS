@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { performChatAction, getChats, getMetaLists } from '@/lib/whatsapp/baileys-client'
+import { performChatAction, getChats, getMetaLists } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 

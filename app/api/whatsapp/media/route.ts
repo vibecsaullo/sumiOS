@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { downloadMedia } from '@/lib/whatsapp/baileys-client'
+import { downloadMedia } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
@@ -7,22 +7,16 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id') || searchParams.get('messageId') || ''
-    if (!id) {
-      return new Response('Missing id', { status: 400 })
-    }
+    if (!id) return new Response('Missing id', { status: 400 })
+
     const dataUrl = await downloadMedia(id)
-    if (!dataUrl) {
-      return new Response('Media not found', { status: 404 })
-    }
+    if (!dataUrl) return new Response('Media not found', { status: 404 })
 
     const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/)
-    if (!match) {
-      return new Response('Invalid media format', { status: 500 })
-    }
+    if (!match) return new Response('Invalid media format', { status: 500 })
 
     const mime = match[1] || 'application/octet-stream'
-    const base64Data = match[2]
-    const buffer = Buffer.from(base64Data, 'base64')
+    const buffer = Buffer.from(match[2], 'base64')
 
     return new Response(buffer, {
       headers: {

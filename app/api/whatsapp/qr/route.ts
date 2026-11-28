@@ -1,23 +1,16 @@
 import { NextResponse } from 'next/server'
-import { startConnection, getStatus } from '@/lib/whatsapp/baileys-client'
+import { startConnection, getStatus } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  await startConnection()
-
-  // Aguarda brevemente até 2.5s caso o primeiro QR ainda esteja sendo gerado
-  const deadline = Date.now() + 2500
-  let current = getStatus()
-  while (
-    current.status !== 'connected' &&
-    !current.qr &&
-    !current.hasCachedChats &&
-    Date.now() < deadline
-  ) {
-    await new Promise((r) => setTimeout(r, 150))
-    current = getStatus()
+  try {
+    await startConnection()
+    return NextResponse.json(getStatus())
+  } catch (err: any) {
+    return NextResponse.json(
+      { status: 'disconnected', qr: null, error: err?.message || 'Erro ao conectar Evolution API' },
+      { status: 500 }
+    )
   }
-
-  return NextResponse.json(current)
 }
