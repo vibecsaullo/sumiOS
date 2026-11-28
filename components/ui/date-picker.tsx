@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 
 interface DatePickerProps {
@@ -44,7 +45,29 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   className = "",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const updatePosition = useCallback(() => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const popWidth = 288; // w-72
+    const popHeight = 330;
+    const margin = 8;
+
+    let left = rect.left;
+    if (left + popWidth > window.innerWidth - margin) {
+      left = Math.max(margin, rect.right - popWidth);
+    }
+
+    let top = rect.bottom + 8;
+    if (top + popHeight > window.innerHeight - margin && rect.top - popHeight - 8 > margin) {
+      top = rect.top - popHeight - 8;
+    }
+
+    setCoords({ top, left });
+  }, []);
 
   const initialDate = (() => {
     if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -59,23 +82,38 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   const [viewMonth, setViewMonth] = useState(initialDate.month);
 
   useEffect(() => {
-    if (isOpen && value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      const [y, m] = value.split("-").map(Number);
-      setViewYear(y);
-      setViewMonth(m - 1);
+    if (isOpen) {
+      updatePosition();
+      if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        const [y, m] = value.split("-").map(Number);
+        setViewYear(y);
+        setViewMonth(m - 1);
+      }
     }
-  }, [isOpen, value]);
+  }, [isOpen, value, updatePosition]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setIsOpen(false);
       }
     };
+    const handleReposition = () => updatePosition();
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [isOpen]);
+    window.addEventListener("scroll", handleReposition, true);
+    window.addEventListener("resize", handleReposition);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("scroll", handleReposition, true);
+      window.removeEventListener("resize", handleReposition);
+    };
+  }, [isOpen, updatePosition]);
 
   const now = new Date();
   const todayStr = toYMD(now.getFullYear(), now.getMonth(), now.getDate());
@@ -139,8 +177,14 @@ export const DatePicker: React.FC<DatePickerProps> = ({
         <Calendar className="w-4 h-4 text-[#6c63ff] shrink-0" strokeWidth={1.8} />
       </button>
 
-      {isOpen && (
-        <div className="absolute left-0 mt-2 w-72 bg-white border border-[#eef0f6] rounded-[24px] shadow-2xl p-4 z-[80] animate-scale-in select-none">
+      {isOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ top: coords.top, left: coords.left }}
+            className="fixed w-72 bg-white border border-[#eef0f6] rounded-[24px] shadow-2xl p-4 z-[9999] animate-scale-in select-none"
+          >
           {/* Header */}
           <div className="flex items-center justify-between mb-3">
             <span className="text-sm font-extrabold text-[#18181b] tracking-tight">
@@ -230,7 +274,8 @@ export const DatePicker: React.FC<DatePickerProps> = ({
               Hoje
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
