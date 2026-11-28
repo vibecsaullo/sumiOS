@@ -144,8 +144,8 @@ export default function FluxogramaPage() {
   };
 
   return (
-    <div className="space-y-5 animate-fade-in pb-8">
-      {/* 1. Header & Board Manager */}
+    <div className="h-dvh w-full flex flex-col bg-[#f8f9fc] overflow-hidden animate-fade-in">
+      {/* 1. Compact Top Bar */}
       <BoardManager
         boards={boards}
         activeBoard={activeBoard}
@@ -155,13 +155,15 @@ export default function FluxogramaPage() {
         onRenameBoard={handleRenameBoard}
         onExport={handleExport}
         isSaving={isSaving}
+        compact
       />
 
-      {/* 2. Infinite Canvas Viewport */}
+      {/* 2. Full-Screen Infinite Canvas Viewport */}
       <WhiteboardCanvas
         board={activeBoard}
         onUpdateBoard={handleUpdateBoard}
         exportTrigger={exportTrigger}
+        fullScreen
       />
     </div>
   );

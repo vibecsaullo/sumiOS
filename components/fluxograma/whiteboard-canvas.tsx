@@ -42,6 +42,7 @@ interface WhiteboardCanvasProps {
   board: Whiteboard;
   onUpdateBoard: (updated: Whiteboard) => void;
   exportTrigger?: { type: "png" | "svg"; timestamp: number } | null;
+  fullScreen?: boolean;
 }
 
 type NodeElement = StickyNoteElement | ShapeElement;
@@ -147,6 +148,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   board,
   onUpdateBoard,
   exportTrigger,
+  fullScreen = false,
 }) => {
   const [pan, setPan] = useState(board.pan || { x: 50, y: 50 });
   const [zoom, setZoom] = useState(board.zoom || 1);
@@ -893,7 +895,11 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       onMouseMove={handlePointerMoveCanvas}
       onMouseUp={handlePointerUpCanvas}
       onMouseLeave={handlePointerUpCanvas}
-      className={`relative w-full h-[680px] sm:h-[740px] rounded-[28px] border border-[#eef0f6] bg-[#f8f9fc] overflow-hidden shadow-sm select-none ${
+      className={`relative w-full ${
+        fullScreen
+          ? "flex-1 min-h-0 rounded-none border-0"
+          : "h-[680px] sm:h-[740px] rounded-[28px] border border-[#eef0f6] shadow-sm"
+      } bg-[#f8f9fc] overflow-hidden select-none ${
         activeTool === "pan" || isSpacePressed
           ? isPanning
             ? "cursor-grabbing"

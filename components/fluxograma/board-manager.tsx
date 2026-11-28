@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import Link from "next/link";
 import {
   ChevronDown,
   Plus,
@@ -12,6 +13,7 @@ import {
   FileImage,
   FileCode,
   X,
+  ArrowLeft,
 } from "lucide-react";
 import { Whiteboard } from "./types";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,7 @@ interface BoardManagerProps {
   onRenameBoard: (id: string, newTitle: string) => void;
   onExport: (type: "png" | "svg") => void;
   isSaving: boolean;
+  compact?: boolean;
 }
 
 export const BoardManager: React.FC<BoardManagerProps> = ({
@@ -36,6 +39,7 @@ export const BoardManager: React.FC<BoardManagerProps> = ({
   onRenameBoard,
   onExport,
   isSaving,
+  compact = false,
 }) => {
   const [boardDropdownOpen, setBoardDropdownOpen] = useState(false);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
@@ -88,19 +92,41 @@ export const BoardManager: React.FC<BoardManagerProps> = ({
   };
 
   return (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1">
+    <div
+      className={
+        compact
+          ? "flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-white border-b border-[#eef0f6] shrink-0"
+          : "flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1"
+      }
+    >
       {/* TITLE & SUBTITLE */}
-      <div>
-        <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
-          ARQUITETURA & PROCESSOS
-        </span>
-        <h1 className="text-[34px] font-extrabold text-[#18181b] tracking-[-0.035em] leading-tight mt-0.5">
-          Fluxograma
-        </h1>
-        <p className="text-[#64748b] text-[15px] mt-1 font-medium">
-          Seus mapas mentais, arquiteturas e fluxos de trabalho.
-        </p>
-      </div>
+      {compact ? (
+        <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#f1effe] text-xs font-bold text-[#475569] hover:text-[#6c63ff] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Voltar</span>
+          </Link>
+          <div className="h-4 w-px bg-[#eef0f6]" />
+          <h1 className="text-base sm:text-lg font-extrabold text-[#18181b] tracking-tight">
+            Fluxograma
+          </h1>
+        </div>
+      ) : (
+        <div>
+          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
+            ARQUITETURA & PROCESSOS
+          </span>
+          <h1 className="text-[34px] font-extrabold text-[#18181b] tracking-[-0.035em] leading-tight mt-0.5">
+            Fluxograma
+          </h1>
+          <p className="text-[#64748b] text-[15px] mt-1 font-medium">
+            Seus mapas mentais, arquiteturas e fluxos de trabalho.
+          </p>
+        </div>
+      )}
 
       {/* TOP TOOLBAR (PILL DROPDOWN & ACTIONS) */}
       <div className="flex flex-wrap items-center gap-3">
