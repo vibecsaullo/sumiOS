@@ -74,7 +74,30 @@ const DEFAULT_LEADS_COLUMNS: Column[] = [
 
 const PASTEL_COLORS = ["mint", "lavender", "ice", "amber", "coral"] as const;
 
-type ChatFilterTab = "all" | "unread" | "favorites" | "archived" | `list:${string}`;
+type ChatFilterTab =
+  | "all"
+  | "unread"
+  | "favorites"
+  | "archived"
+  | `list:${string}`
+  | `stage:${string}`;
+
+function findLeadForChat(
+  chat: { id: string; number?: string; name?: string },
+  leads: Lead[]
+): Lead | null {
+  const cleanNum = (chat.number || chat.id.split("@")[0]).replace(/\D/g, "");
+  return (
+    leads.find(
+      (l) =>
+        l.whatsappChatId === chat.id ||
+        (cleanNum.length >= 8 &&
+          l.phone &&
+          l.phone.replace(/\D/g, "").slice(-8) === cleanNum.slice(-8)) ||
+        (chat.name && l.clientName.toLowerCase() === chat.name.toLowerCase())
+    ) || null
+  );
+}
 
 interface WhatsAppContactItem {
   id: string;
@@ -1473,16 +1496,20 @@ export default function WhatsAppPage() {
   const activeChatLead = useMemo(() => {
     if (!activeChatId) return null;
     const currentChat = chats.find((c) => c.id === activeChatId);
-    const cleanNum = (currentChat?.number || activeChatId.split("@")[0]).replace(/\D/g, "");
-    return (
-      leadsData.find(
-        (l) =>
-          l.whatsappChatId === activeChatId ||
-          (cleanNum.length >= 8 && l.phone && l.phone.replace(/\D/g, "").slice(-8) === cleanNum.slice(-8)) ||
-          (currentChat?.name && l.clientName.toLowerCase() === currentChat.name.toLowerCase())
-      ) || null
-    );
+    return findLeadForChat(currentChat ?? { id: activeChatId }, leadsData);
   }, [activeChatId, chats, leadsData]);
+
+  const stageChatCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const c of chats) {
+      if (c.archived) continue;
+      const lead = findLeadForChat(c, leadsData);
+      if (lead?.columnId) {
+        map[lead.columnId] = (map[lead.columnId] ?? 0) + 1;
+      }
+    }
+    return map;
+  }, [chats, leadsData]);
 
   const persistLeads = useCallback((nextLeads: Lead[]) => {
     setLeadsData(nextLeads);
@@ -2473,6 +2500,13 @@ export default function WhatsAppPage() {
     } else if (activeFilter.startsWith("list:")) {
       const listName = activeFilter.slice(5);
       base = chats.filter((c) => !c.archived && c.lists?.includes(listName));
+    } else if (activeFilter.startsWith("stage:")) {
+      const stageId = activeFilter.slice(6);
+      base = chats.filter((c) => {
+        if (c.archived) return false;
+        const lead = findLeadForChat(c, leadsData);
+        return lead?.columnId === stageId;
+      });
     }
 
     const q = searchQuery.toLowerCase().trim();
@@ -2492,7 +2526,7 @@ export default function WhatsAppPage() {
       if (b._ts === -1 && a._ts !== -1) return 1;
       return (b._ts || 0) - (a._ts || 0);
     });
-  }, [chats, activeFilter, searchQuery, cleanSearchDigits]);
+  }, [chats, activeFilter, searchQuery, cleanSearchDigits, leadsData]);
 
   // Quick carousel contacts (top recent/favorites for mobile Dribbble header)
   const quickCarouselChats = useMemo(() => {
@@ -3118,23 +3152,26 @@ export default function WhatsAppPage() {
                 )}
               </button>
 
-              {/* 4. Listas (Popover) */}
+              {/* 4. Listas / Fases do Funil (Popover) */}
               <div className="relative w-full">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
+                    loadLeadsFromStorage();
                     setShowRailListsPopover((prev) => !prev);
                   }}
                   className={`relative w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                    activeFilter.startsWith("list:")
+                    activeFilter.startsWith("stage:") || activeFilter.startsWith("list:")
                       ? "bg-white/[0.12] text-white shadow-sm"
                       : "text-[#9ca3af] hover:text-white hover:bg-white/[0.05]"
                   }`}
                 >
                   <FolderKanban className="w-4 h-4" />
                   <span className="text-[10px] font-semibold truncate max-w-[64px]">
-                    {activeFilter.startsWith("list:")
+                    {activeFilter.startsWith("stage:")
+                      ? leadsColumns.find((c) => c.id === activeFilter.slice(6))?.title || "Funil"
+                      : activeFilter.startsWith("list:")
                       ? activeFilter.slice(5)
                       : "Listas"}
                   </span>
@@ -3143,30 +3180,52 @@ export default function WhatsAppPage() {
                 {showRailListsPopover && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="absolute left-20 top-0 w-48 bg-white border border-[#e2e8f0] rounded-2xl shadow-2xl p-2 z-50 space-y-1 text-[#18181b]"
+                    className="absolute left-20 top-0 w-56 bg-white border border-[#e2e8f0] rounded-2xl shadow-2xl p-2 z-50 space-y-1 text-[#18181b]"
                   >
                     <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748b] px-2 py-1">
-                      Filtrar por Lista
+                      Fases do Funil
                     </p>
-                    {customLists.map((listName) => {
-                      const key: ChatFilterTab = `list:${listName}`;
+                    {leadsColumns.map((col) => {
+                      const key: ChatFilterTab = `stage:${col.id}`;
                       const isSel = activeFilter === key;
+                      const stageCount = stageChatCounts[col.id] ?? 0;
                       return (
                         <button
-                          key={listName}
+                          key={col.id}
                           type="button"
                           onClick={() => {
-                            setActiveFilter(key);
+                            setActiveFilter(isSel ? "all" : key);
                             setShowRailListsPopover(false);
                           }}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                             isSel
                               ? "bg-[#6c63ff] text-white"
                               : "text-[#18181b] hover:bg-[#f1effe]"
                           }`}
                         >
-                          <span className="truncate">{listName}</span>
-                          {isSel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: isSel ? "#ffffff" : col.dotColor || "#6c63ff",
+                              }}
+                            />
+                            <span className="truncate">{col.title}</span>
+                          </span>
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            {stageCount > 0 && (
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                  isSel
+                                    ? "bg-white/20 text-white"
+                                    : "bg-[#f1f5f9] text-[#64748b]"
+                                }`}
+                              >
+                                {stageCount}
+                              </span>
+                            )}
+                            {isSel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </span>
                         </button>
                       );
                     })}
@@ -3574,6 +3633,8 @@ export default function WhatsAppPage() {
                     ? "Nenhuma conversa favoritada."
                     : activeFilter === "unread"
                     ? "Nenhuma conversa não lida."
+                    : activeFilter.startsWith("stage:")
+                    ? "Nenhuma conversa nesta fase do funil."
                     : "Nenhuma conversa encontrada."}
                 </div>
               ) : (
