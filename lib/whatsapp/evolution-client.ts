@@ -732,7 +732,8 @@ export async function fetchChatsFromEvolution(force = false) {
             : prev.lastMessageStatus,
           lastMessageFromMe: keepNewMsg ? lastFromMe : prev.lastMessageFromMe,
           timestamp: keepNewMsg && ts ? formatChatTimestamp(ts) : prev.timestamp,
-          unreadCount: (prev.unreadCount || 0) + preservedUnread,
+          unreadCount: Math.max(prev.unreadCount || 0, preservedUnread),
+          _rawEvoUnread: Math.max(prev._rawEvoUnread || 0, evoUnread ?? 0),
           archived: prev.archived && Boolean(c.archived),
           pinned: prev.pinned || Boolean(c.pinned),
           _ts: Math.max(prev._ts || 0, ts),
@@ -1273,17 +1274,24 @@ export function handleEvolutionWebhook(body: any) {
       const parsed = parseEvoMessage(item)
       parsed.chatId = chatId
       if (!g.evoMessages[chatId]) g.evoMessages[chatId] = []
-      if (!g.evoMessages[chatId].find((m) => m.id === parsed.id)) {
+      const alreadySeen = Boolean(g.evoMessages[chatId].find((m) => m.id === parsed.id))
+      if (!alreadySeen) {
         g.evoMessages[chatId].push(parsed)
       }
 
       const idx = g.evoChats.findIndex((c) => c.id === chatId)
       if (idx >= 0) {
+        const nextUnread =
+          parsed.sender === 'me'
+            ? 0
+            : alreadySeen
+            ? g.evoChats[idx].unreadCount || 0
+            : (g.evoChats[idx].unreadCount || 0) + 1
         g.evoChats[idx] = {
           ...g.evoChats[idx],
           lastMessage: parsed.text,
           timestamp: parsed.timestamp,
-          unreadCount: parsed.sender === 'me' ? 0 : (g.evoChats[idx].unreadCount || 0) + 1,
+          unreadCount: nextUnread,
           _ts: parsed._ts,
         }
       } else {
