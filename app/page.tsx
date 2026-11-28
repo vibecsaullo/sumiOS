@@ -74,13 +74,26 @@ export default function HomePage() {
     (completedSteps.length / checklistSteps.length) * 100
   );
 
+  const today = new Date();
+  const formattedHeaderDate = new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  })
+    .format(today)
+    .replace("-feira", "")
+    .toUpperCase();
+  const currentMonthName = new Intl.DateTimeFormat("pt-BR", {
+    month: "long",
+  }).format(today);
+
   return (
     <div className="space-y-8 animate-fade-in pb-12">
       {/* Top Greeting Header */}
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
         <div>
           <span className="text-[12px] font-bold uppercase tracking-widest text-[#94a3b8]">
-            SEXTA, 16 DE OUTUBRO
+            {formattedHeaderDate}
           </span>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#18181b] tracking-tight mt-1">
             Boas-vindas, Saullo
@@ -281,7 +294,7 @@ export default function HomePage() {
 
         <PastelCard
           variant="white"
-          label="Meta de outubro"
+          label={`Meta de ${currentMonthName}`}
           badge="Editar"
           value="0%"
           progressPercent={0}

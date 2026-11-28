@@ -51,18 +51,34 @@ const DEFAULT_INVOICES: Invoice[] = [
   },
 ];
 
-const HISTORIC_MONTHS: MonthlyRevenue[] = [
-  { month: "2026-05", year: 2026, label: "Mai", amount: 4800 },
-  { month: "2026-06", year: 2026, label: "Jun", amount: 7200 },
-  { month: "2026-07", year: 2026, label: "Jul", amount: 5500 },
-  { month: "2026-08", year: 2026, label: "Ago", amount: 8900 },
-  { month: "2026-09", year: 2026, label: "Set", amount: 6400 },
-  { month: "2026-10", year: 2026, label: "Out", amount: 0, isCurrent: true },
-];
+function buildHistoricMonths(): MonthlyRevenue[] {
+  const now = new Date();
+  const sampleAmounts = [4800, 7200, 5500, 8900, 6400, 0];
+  return Array.from({ length: 6 }, (_, i) => {
+    const offset = i - 5;
+    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const rawShort = new Intl.DateTimeFormat("pt-BR", { month: "short" })
+      .format(d)
+      .replace(".", "");
+    const label = rawShort.charAt(0).toUpperCase() + rawShort.slice(1);
+    return {
+      month: `${y}-${m}`,
+      year: y,
+      label,
+      amount: sampleAmounts[i] ?? 0,
+      ...(offset === 0 ? { isCurrent: true } : {}),
+    };
+  });
+}
+
+const HISTORIC_MONTHS: MonthlyRevenue[] = buildHistoricMonths();
 
 export default function FinanceiroPage() {
-  const currentMonthName = "outubro";
-  const currentYear = 2026;
+  const now = new Date();
+  const currentMonthName = new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(now);
+  const currentYear = now.getFullYear();
 
   // State
   const [invoices, setInvoices] = useState<Invoice[]>(DEFAULT_INVOICES);

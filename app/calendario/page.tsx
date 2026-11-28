@@ -79,10 +79,28 @@ const DEFAULT_EVENTS: CalendarEvent[] = [
   },
 ];
 
+function getLocalTodayDateString(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export default function CalendarioPage() {
-  const [currentMonthIndex, setCurrentMonthIndex] = useState(9); // 9 = Outubro
+  const today = useMemo(() => new Date(), []);
+  const [currentMonthIndex, setCurrentMonthIndex] = useState(() => new Date().getMonth());
   const currentMonth = MONTHS[currentMonthIndex];
-  const todayDateString = "2026-10-16";
+  const todayDateString = useMemo(() => getLocalTodayDateString(), []);
+  const todayWeekdayLabel = new Intl.DateTimeFormat("pt-BR", { weekday: "long" })
+    .format(today)
+    .replace("-feira", "")
+    .toUpperCase();
+  const todayDayNumber = today.getDate();
+  const todayMonthShort = new Intl.DateTimeFormat("pt-BR", { month: "short" })
+    .format(today)
+    .replace(".", "")
+    .toUpperCase();
 
   const [events, setEvents] = useState<CalendarEvent[]>(DEFAULT_EVENTS);
   const [searchQuery, setSearchQuery] = useState("");
@@ -92,7 +110,9 @@ export default function CalendarioPage() {
   // Modal State
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
-  const [selectedDateForNewEvent, setSelectedDateForNewEvent] = useState<string>("2026-10-16");
+  const [selectedDateForNewEvent, setSelectedDateForNewEvent] = useState<string>(() =>
+    getLocalTodayDateString()
+  );
 
   // Load from localStorage
   useEffect(() => {
@@ -370,13 +390,13 @@ export default function CalendarioPage() {
           {/* Bloco de Data à Esquerda */}
           <div className="flex sm:flex-col items-center justify-center sm:pr-8 sm:border-r border-[#4c1d95]/15 min-w-[95px] gap-3 sm:gap-0 shrink-0">
             <span className="text-[11px] font-bold uppercase tracking-widest opacity-70">
-              SEXTA
+              {todayWeekdayLabel}
             </span>
             <span className="font-display text-[46px] sm:text-[50px] font-extrabold leading-none my-0.5">
-              16
+              {todayDayNumber}
             </span>
             <span className="text-[12px] font-bold uppercase tracking-wider opacity-70">
-              OUT
+              {todayMonthShort}
             </span>
             <span className="sm:mt-2 px-3 py-0.5 rounded-full text-[10px] font-extrabold bg-[#6c63ff] text-white shadow-sm tracking-wider">
               HOJE

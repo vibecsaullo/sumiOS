@@ -66,7 +66,9 @@ export const EventModal: React.FC<EventModalProps> = ({
       setTitle("");
       setClientName("");
       setType("call");
-      setDate(defaultDate || "2026-10-16");
+      const d = new Date();
+      const fallbackToday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      setDate(defaultDate || fallbackToday);
       setTime("14:00");
       setMeetingLink("");
       setNotes("");
