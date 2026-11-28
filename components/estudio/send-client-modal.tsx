@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { X, Send, Copy, Check, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SelectPill } from "@/components/ui/select-pill";
@@ -20,7 +20,9 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
   projects,
   initialProjectId,
 }) => {
+  const router = useRouter();
   const [selectedId, setSelectedId] = useState<string>("");
+  const [draftMessage, setDraftMessage] = useState<string>("");
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -54,15 +56,29 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
     return `Olá, ${project.clientName}! Passando para atualizar o andamento do projeto *${project.title}*:\n\n• Etapa: ${stage}\n• ${progressLine}\n• Previsão de entrega: ${dueFormatted}\n• Valor: ${formatBRL(project.amount)}\n\nQualquer dúvida estou por aqui!`;
   }, [project]);
 
+  useEffect(() => {
+    setDraftMessage(summaryText);
+  }, [summaryText]);
+
   if (!isOpen) return null;
 
   const handleCopy = async () => {
-    if (!summaryText) return;
+    if (!draftMessage) return;
     try {
-      await navigator.clipboard.writeText(summaryText);
+      await navigator.clipboard.writeText(draftMessage);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {}
+  };
+
+  const handleOpenWhatsApp = () => {
+    if (draftMessage.trim()) {
+      try {
+        sessionStorage.setItem("@sumios:whatsapp-draft", draftMessage);
+      } catch {}
+    }
+    onClose();
+    router.push("/whatsapp");
   };
 
   return (
@@ -121,9 +137,9 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
               </label>
               <textarea
                 rows={7}
-                readOnly
-                value={summaryText}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] rounded-2xl p-4 text-xs text-[#18181b] leading-relaxed outline-none"
+                value={draftMessage}
+                onChange={(e) => setDraftMessage(e.target.value)}
+                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-2xl p-4 text-xs text-[#18181b] leading-relaxed outline-none"
               />
             </div>
 
@@ -139,15 +155,14 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
               >
                 {copied ? "Copiado!" : "Copiar mensagem"}
               </Button>
-              <Link href="/whatsapp">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={<MessageCircle className="w-4 h-4 text-white" />}
-                >
-                  Abrir WhatsApp
-                </Button>
-              </Link>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleOpenWhatsApp}
+                icon={<MessageCircle className="w-4 h-4 text-white" />}
+              >
+                Abrir WhatsApp
+              </Button>
             </div>
           </>
         )}

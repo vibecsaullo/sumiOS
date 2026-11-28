@@ -891,6 +891,8 @@ interface ChatInputFooterProps {
   activeChatName: string;
   isSending: boolean;
   replyingTo: WhatsAppMessage | null;
+  initialDraft?: string | null;
+  onDraftConsumed?: () => void;
   onCancelReply: () => void;
   onSend: (text: string, attachment: AttachmentDraft | null) => void;
 }
@@ -899,6 +901,8 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   activeChatName,
   isSending,
   replyingTo,
+  initialDraft,
+  onDraftConsumed,
   onCancelReply,
   onSend,
 }: ChatInputFooterProps) {
@@ -1048,6 +1052,14 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
       textInputRef.current?.focus();
     }
   }, [replyingTo]);
+
+  useEffect(() => {
+    if (initialDraft) {
+      setInputText(initialDraft);
+      onDraftConsumed?.();
+      setTimeout(() => textInputRef.current?.focus(), 50);
+    }
+  }, [initialDraft, onDraftConsumed]);
 
   useEffect(() => {
     return () => {
@@ -1453,6 +1465,17 @@ export default function WhatsAppPage() {
   const [customLists, setCustomLists] = useState<string[]>(["Leads Quentes", "Clientes"]);
   const [activeFilter, setActiveFilter] = useState<ChatFilterTab>("all");
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedDraft = sessionStorage.getItem("@sumios:whatsapp-draft");
+      if (savedDraft) {
+        setPendingDraft(savedDraft);
+        sessionStorage.removeItem("@sumios:whatsapp-draft");
+      }
+    } catch {}
+  }, []);
   const [mobileView, setMobileView] = useState<"list" | "chat">("list");
   const [showInfoPanel, setShowInfoPanel] = useState<boolean>(true);
   const [showRailListsPopover, setShowRailListsPopover] = useState<boolean>(false);
@@ -4022,6 +4045,8 @@ export default function WhatsAppPage() {
                   activeChatName={activeChat.name}
                   isSending={isSending}
                   replyingTo={replyingTo}
+                  initialDraft={pendingDraft}
+                  onDraftConsumed={() => setPendingDraft(null)}
                   onCancelReply={handleCancelReply}
                   onSend={handleSendFromFooter}
                 />
@@ -4031,12 +4056,35 @@ export default function WhatsAppPage() {
                 <div className="w-16 h-16 rounded-3xl bg-[#f1effe] flex items-center justify-center mb-4">
                   <MessageCircle className="w-8 h-8 text-[#6c63ff]" />
                 </div>
-                <h3 className="text-[#18181b] font-extrabold text-base">
-                  Nenhuma conversa selecionada
-                </h3>
-                <p className="text-xs text-[#64748b] mt-1 max-w-xs">
-                  Selecione um contato à esquerda ou clique no botão de nova mensagem para iniciar.
-                </p>
+                {pendingDraft ? (
+                  <div className="max-w-md w-full space-y-3">
+                    <h3 className="text-[#18181b] font-extrabold text-base">
+                      Mensagem pronta para enviar
+                    </h3>
+                    <p className="text-xs text-[#64748b]">
+                      Clique em qualquer contato na lista ao lado para preencher o campo de envio automaticamente.
+                    </p>
+                    <div className="bg-white border border-[#eef0f6] rounded-2xl p-4 text-left text-xs text-[#18181b] whitespace-pre-wrap shadow-xs max-h-48 overflow-y-auto">
+                      {pendingDraft}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDraft(null)}
+                      className="text-xs font-semibold text-[#94a3b8] hover:text-red-500 cursor-pointer"
+                    >
+                      Descartar rascunho
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <h3 className="text-[#18181b] font-extrabold text-base">
+                      Nenhuma conversa selecionada
+                    </h3>
+                    <p className="text-xs text-[#64748b] mt-1 max-w-xs">
+                      Selecione um contato à esquerda ou clique no botão de nova mensagem para iniciar.
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>
