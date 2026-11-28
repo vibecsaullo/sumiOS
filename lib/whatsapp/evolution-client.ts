@@ -854,11 +854,50 @@ export async function sendMessage(
         status: 'sent',
       }
 
-  const targetJid = parsed.chatId || to
+  const rawTarget = parsed.chatId || to
+  const targetJid = toCanonicalChatId(rawTarget)
+  const meta = loadMetaStore()
+  const linked = new Set(getAllLinkedJids(targetJid))
+  if (meta.deleted?.some((id) => linked.has(id))) {
+    meta.deleted = meta.deleted.filter((id) => !linked.has(id))
+    saveMetaStore(meta)
+  }
+
   if (!g.evoMessages[targetJid]) g.evoMessages[targetJid] = []
   if (!g.evoMessages[targetJid].find((m) => m.id === parsed.id)) {
     g.evoMessages[targetJid].push(parsed)
   }
+
+  const cIdx = g.evoChats.findIndex((c) => c.id === targetJid)
+  if (cIdx >= 0) {
+    g.evoChats[cIdx] = {
+      ...g.evoChats[cIdx],
+      lastMessage: parsed.text,
+      lastMessageFromMe: true,
+      lastMessageStatus: parsed.status,
+      timestamp: parsed.timestamp,
+      _ts: parsed._ts,
+    }
+  } else {
+    g.evoChats.unshift({
+      id: targetJid,
+      name: g.evoContacts[targetJid]?.name || targetJid.split('@')[0],
+      number: targetJid.split('@')[0],
+      avatar: g.evoContacts[targetJid]?.avatar || null,
+      lastMessage: parsed.text,
+      lastMessageFromMe: true,
+      lastMessageStatus: parsed.status,
+      timestamp: parsed.timestamp,
+      unreadCount: 0,
+      online: false,
+      isGroup: targetJid.endsWith('@g.us'),
+      archived: false,
+      pinned: false,
+      _ts: parsed._ts,
+    })
+  }
+  g.evoEmitter.emit('message', { chatId: targetJid, message: parsed })
+  g.evoEmitter.emit('chats_update')
 
   return { message: parsed, chatId: targetJid }
 }
@@ -1130,8 +1169,9 @@ export function handleEvolutionWebhook(body: any) {
       const rawJid = item.key.remoteJid
       const chatId = toCanonicalChatId(rawJid, item.key.remoteJidAlt)
       const meta = loadMetaStore()
-      if (meta.deleted?.includes(chatId)) {
-        meta.deleted = meta.deleted.filter((id) => id !== chatId)
+      const linked = new Set(getAllLinkedJids(chatId))
+      if (meta.deleted?.some((id) => linked.has(id))) {
+        meta.deleted = meta.deleted.filter((id) => !linked.has(id))
         saveMetaStore(meta)
       }
       if (!item.key.fromMe && item.pushName && !g.evoContacts[chatId]?.name) {
