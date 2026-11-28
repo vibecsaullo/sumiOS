@@ -989,13 +989,14 @@ export default function WhatsAppPage() {
       const res = await fetch(`/api/whatsapp/messages?chatId=${encodeURIComponent(chatId)}`);
       if (res.ok) {
         const data = await res.json();
+        if (activeChatIdRef.current !== chatId) return;
         const msgList: WhatsAppMessage[] = Array.isArray(data) ? data : data.messages || [];
         setMessages(msgList);
       }
     } catch (err) {
       console.error("Erro ao carregar mensagens:", err);
     } finally {
-      if (showLoading) {
+      if (showLoading && activeChatIdRef.current === chatId) {
         setLoadingMessages(false);
       }
     }
@@ -1510,6 +1511,7 @@ export default function WhatsAppPage() {
     setVisibleMsgLimit(50);
     setReplyingTo(null);
     if (activeChatId && isSessionActive) {
+      setMessages([]);
       fetchMessages(activeChatId, true);
       const openedChat = chats.find((c) => c.id === activeChatId);
       if (openedChat && openedChat.unreadCount > 0) {

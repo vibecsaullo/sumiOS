@@ -572,7 +572,16 @@ export async function fetchMessagesFromEvolution(chatId: string, limit = 60, pag
   })
 
   const records = res.data?.messages?.records || res.data?.records || (Array.isArray(res.data) ? res.data : [])
-  const parsedList = records.map(parseEvoMessage).sort((a: any, b: any) => a._ts - b._ts)
+  const dedupMap = new Map<string, any>()
+  for (const r of records) {
+    const rJid = r?.key?.remoteJid || r?.remoteJid
+    if (rJid && rJid !== chatId) continue
+    const parsed = parseEvoMessage(r)
+    if (!dedupMap.has(parsed.id)) {
+      dedupMap.set(parsed.id, parsed)
+    }
+  }
+  const parsedList = Array.from(dedupMap.values()).sort((a: any, b: any) => a._ts - b._ts)
 
   if (page === 1) {
     g.evoMessages[chatId] = parsedList
