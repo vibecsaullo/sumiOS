@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Plus,
   BookOpen,
@@ -8,125 +8,370 @@ import {
   List,
   CalendarDays,
   Send,
+  Edit3,
+  Trash2,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  ArrowRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { PastelCard } from "@/components/ui/pastel-card";
+import {
+  StudioProject,
+  StudioColumnId,
+  ProjectTemplate,
+  STUDIO_COLUMNS,
+  PROJECT_TYPE_LABELS,
+  PAYMENT_STATUS_META,
+  getLocalDateStr,
+  formatBRL,
+} from "@/components/estudio/types";
+import { ProjectModal } from "@/components/estudio/project-modal";
+import { TemplatesModal } from "@/components/estudio/templates-modal";
+import { SendClientModal } from "@/components/estudio/send-client-modal";
 
-interface KanbanCard {
-  id: string;
-  title: string;
-  client: string;
-  amount: string;
-  tag?: string;
-  tagColor?: string;
-}
+const STORAGE_KEY = "@sumios:studio-projects-v2";
 
-interface KanbanColumn {
-  id: string;
-  title: string;
-  dotColor: string;
-  subtitle: string;
-  cards: KanbanCard[];
+function buildDefaultProjects(): StudioProject[] {
+  const nowIso = new Date().toISOString();
+  return [
+    {
+      id: "p1",
+      title: "Branding & Identidade Sumi",
+      clientName: "Studio Nova",
+      columnId: "iniciacao",
+      projectType: "branding",
+      amount: 4500,
+      paidAmount: 2250,
+      paymentStatus: "parcelado",
+      startDate: getLocalDateStr(-2),
+      dueDate: getLocalDateStr(5),
+      priorityTag: "Urgente",
+      deliverables: [
+        { id: "d1", text: "Briefing e referências visuais", done: true },
+        { id: "d2", text: "Conceito e logotipo", done: false },
+        { id: "d3", text: "Manual da marca em PDF", done: false },
+      ],
+      notes: "Reunião de alinhamento aprovada.",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "p2",
+      title: "Design System & UI Kit",
+      clientName: "VibeCoder Lab",
+      columnId: "desenvolvimento",
+      projectType: "design",
+      amount: 7200,
+      paidAmount: 0,
+      paymentStatus: "pendente",
+      startDate: getLocalDateStr(-5),
+      dueDate: getLocalDateStr(10),
+      priorityTag: "Em dia",
+      deliverables: [
+        { id: "d4", text: "Tokens de cores e tipografia", done: true },
+        { id: "d5", text: "Componentes base no Figma", done: true },
+        { id: "d6", text: "Documentação e handover", done: false },
+      ],
+      notes: "Cliente validou os primeiros componentes.",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
 }
 
 export default function EstudioPage() {
+  const [projects, setProjects] = useState<StudioProject[]>(() => buildDefaultProjects());
+  const [hasLoaded, setHasLoaded] = useState(false);
+
   const [viewMode, setViewMode] = useState<"quadro" | "lista" | "linha">("quadro");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState("todos");
   const [filterPayment, setFilterPayment] = useState("todos");
   const [sortBy, setSortBy] = useState("padrao");
 
-  // Kanban state
-  const [columns, setColumns] = useState<KanbanColumn[]>([
-    {
-      id: "iniciacao",
-      title: "Iniciação",
-      dotColor: "bg-[#6c63ff]",
-      subtitle: "Briefing ou alinhamento inicial",
-      cards: [
-        {
-          id: "p1",
-          title: "Branding & Identidade Sumi",
-          client: "Studio Nova",
-          amount: "R$ 4.500",
-          tag: "Urgente",
-          tagColor: "bg-[#ffdcd5] text-[#7f1d1d]",
-        },
-      ],
-    },
-    {
-      id: "desenvolvimento",
-      title: "Desenvolvimento",
-      dotColor: "bg-[#0284c7]",
-      subtitle: "Mão na massa e produção",
-      cards: [
-        {
-          id: "p2",
-          title: "Design System & UI Kit",
-          client: "VibeCoder Lab",
-          amount: "R$ 7.200",
-          tag: "Em dia",
-          tagColor: "bg-[#d8f3e5] text-[#14532d]",
-        },
-      ],
-    },
-    {
-      id: "aguardando",
-      title: "Aguardando cliente",
-      dotColor: "bg-[#f59e0b]",
-      subtitle: "Validação ou feedback do cliente",
-      cards: [],
-    },
-    {
-      id: "finalizado",
-      title: "Finalizado",
-      dotColor: "bg-[#16a34a]",
-      subtitle: "Entregue e concluído com sucesso",
-      cards: [],
-    },
-  ]);
+  const [knownClients, setKnownClients] = useState<string[]>([]);
+  const [monthlyGoal, setMonthlyGoal] = useState<number>(10000);
 
-  const handleAddProject = (columnId: string) => {
-    const title = prompt("Nome do projeto:");
-    if (!title) return;
-    const client = prompt("Nome do cliente:") || "Cliente";
-    const amount = prompt("Valor (ex: R$ 3.000):") || "R$ 0";
+  // Modals & Drag state
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<StudioProject | null>(null);
+  const [defaultColumnId, setDefaultColumnId] = useState<StudioColumnId>("iniciacao");
+  const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [sendProjectId, setSendProjectId] = useState<string | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<StudioProject | null>(null);
+  const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+  const [dragOverColumnId, setDragOverColumnId] = useState<StudioColumnId | null>(null);
 
-    setColumns((prev) =>
-      prev.map((col) => {
-        if (col.id === columnId) {
-          return {
-            ...col,
-            cards: [
-              ...col.cards,
-              {
-                id: `p-${Date.now()}`,
-                title,
-                client,
-                amount,
-              },
-            ],
-          };
+  // Load persisted data
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setProjects(parsed);
         }
-        return col;
+      }
+      const savedClients = localStorage.getItem("@sumios:clients-v2");
+      if (savedClients) {
+        const parsedClients = JSON.parse(savedClients);
+        if (Array.isArray(parsedClients)) {
+          setKnownClients(
+            parsedClients
+              .map((c: any) => c.name || c.company)
+              .filter((v: any) => typeof v === "string" && v.trim())
+          );
+        }
+      }
+      const savedGoal = localStorage.getItem("@sumios:finance-goal-v2");
+      if (savedGoal) {
+        const num = parseInt(savedGoal, 10);
+        if (!isNaN(num) && num > 0) setMonthlyGoal(num);
+      }
+    } catch {}
+    setHasLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hasLoaded) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+    } catch {}
+  }, [projects, hasLoaded]);
+
+  // Real current date helpers
+  const todayStr = useMemo(() => getLocalDateStr(0), []);
+  const nextWeekStr = useMemo(() => getLocalDateStr(7), []);
+  const now = new Date();
+  const currentMonthUpper = new Intl.DateTimeFormat("pt-BR", { month: "long" })
+    .format(now)
+    .toUpperCase();
+  const currentMonthShort = new Intl.DateTimeFormat("pt-BR", { month: "short" })
+    .format(now)
+    .replace(".", "");
+
+  // Filtered & sorted projects
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = projects.filter((p) => {
+      const matchesSearch =
+        !q ||
+        p.title.toLowerCase().includes(q) ||
+        p.clientName.toLowerCase().includes(q) ||
+        (p.notes && p.notes.toLowerCase().includes(q));
+      const matchesType = filterType === "todos" || p.projectType === filterType;
+      const matchesPayment =
+        filterPayment === "todos" || p.paymentStatus === filterPayment;
+      return matchesSearch && matchesType && matchesPayment;
+    });
+
+    if (sortBy === "recentes") {
+      return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+    if (sortBy === "valor") {
+      return [...list].sort((a, b) => b.amount - a.amount);
+    }
+    if (sortBy === "prazo") {
+      return [...list].sort((a, b) => (a.dueDate || "9999-12-31").localeCompare(b.dueDate || "9999-12-31"));
+    }
+    return list;
+  }, [projects, searchQuery, filterType, filterPayment, sortBy]);
+
+  // Dynamic metrics
+  const metrics = useMemo(() => {
+    const active = projects.filter((p) => p.columnId !== "finalizado");
+    const finalized = projects.filter((p) => p.columnId === "finalizado");
+    const overdue = active.filter((p) => p.dueDate && p.dueDate < todayStr);
+    const deliveriesThisWeek = active.filter(
+      (p) => p.dueDate && p.dueDate >= todayStr && p.dueDate <= nextWeekStr
+    );
+
+    const receivedTotal = projects.reduce((acc, p) => {
+      if (p.paymentStatus === "pago") return acc + p.amount;
+      if (p.paymentStatus === "parcelado") return acc + (p.paidAmount || 0);
+      return acc;
+    }, 0);
+
+    const receivableProjects = projects.filter((p) => {
+      if (p.paymentStatus === "pendente") return p.amount > 0;
+      if (p.paymentStatus === "parcelado") return p.amount - (p.paidAmount || 0) > 0;
+      return false;
+    });
+
+    const receivableTotal = receivableProjects.reduce((acc, p) => {
+      if (p.paymentStatus === "pendente") return acc + p.amount;
+      return acc + Math.max(0, p.amount - (p.paidAmount || 0));
+    }, 0);
+
+    const finalizedTotal = finalized.reduce((acc, p) => acc + p.amount, 0);
+    const goalPercent = monthlyGoal > 0 ? Math.min(100, Math.round((receivedTotal / monthlyGoal) * 100)) : 0;
+
+    return {
+      totalCount: projects.length,
+      activeCount: active.length,
+      overdueCount: overdue.length,
+      deliveriesThisWeekCount: deliveriesThisWeek.length,
+      receivedTotal,
+      receivableTotal,
+      receivableCount: receivableProjects.length,
+      finalizedCount: finalized.length,
+      finalizedTotal,
+      goalPercent,
+    };
+  }, [projects, todayStr, nextWeekStr, monthlyGoal]);
+
+  // Handlers
+  const openCreateModal = (colId: StudioColumnId = "iniciacao") => {
+    setEditingProject(null);
+    setDefaultColumnId(colId);
+    setIsProjectModalOpen(true);
+  };
+
+  const openEditModal = (project: StudioProject) => {
+    setEditingProject(project);
+    setDefaultColumnId(project.columnId);
+    setIsProjectModalOpen(true);
+  };
+
+  const handleSaveProject = (
+    data: Omit<StudioProject, "id" | "createdAt" | "updatedAt">
+  ) => {
+    const nowIso = new Date().toISOString();
+    if (editingProject) {
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === editingProject.id ? { ...p, ...data, updatedAt: nowIso } : p
+        )
+      );
+    } else {
+      const newProj: StudioProject = {
+        ...data,
+        id: `p-${Date.now()}`,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setProjects((prev) => [newProj, ...prev]);
+    }
+  };
+
+  const handleUseTemplate = (tpl: ProjectTemplate) => {
+    const nowIso = new Date().toISOString();
+    const newProj: StudioProject = {
+      id: `p-${Date.now()}`,
+      title: tpl.title,
+      clientName: "Novo Cliente",
+      columnId: "iniciacao",
+      projectType: tpl.projectType,
+      amount: tpl.suggestedAmount,
+      paidAmount: 0,
+      paymentStatus: "pendente",
+      startDate: getLocalDateStr(0),
+      dueDate: getLocalDateStr(tpl.estimatedDays),
+      priorityTag: "Em dia",
+      deliverables: tpl.deliverables.map((text, idx) => ({
+        id: `deliv-${Date.now()}-${idx}`,
+        text,
+        done: false,
+      })),
+      notes: tpl.description,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    setProjects((prev) => [newProj, ...prev]);
+    setEditingProject(newProj);
+    setIsProjectModalOpen(true);
+  };
+
+  const handleMoveColumn = (projectId: string, targetColumnId: StudioColumnId) => {
+    const nowIso = new Date().toISOString();
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === projectId ? { ...p, columnId: targetColumnId, updatedAt: nowIso } : p
+      )
+    );
+  };
+
+  const handleToggleDeliverable = (projectId: string, deliverableId: string) => {
+    const nowIso = new Date().toISOString();
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        return {
+          ...p,
+          updatedAt: nowIso,
+          deliverables: p.deliverables.map((d) =>
+            d.id === deliverableId ? { ...d, done: !d.done } : d
+          ),
+        };
       })
     );
   };
 
-  const totalProjects = columns.reduce((acc, col) => acc + col.cards.length, 0);
+  const confirmDelete = () => {
+    if (!deleteConfirm) return;
+    setProjects((prev) => prev.filter((p) => p.id !== deleteConfirm.id));
+    setDeleteConfirm(null);
+  };
+
+  const getTagBadgeClass = (tag?: StudioProject["priorityTag"]) => {
+    if (tag === "Urgente") return "bg-[#ffdcd5] text-[#7f1d1d]";
+    if (tag === "Atenção") return "bg-[#ffe9a8] text-[#78350f]";
+    if (tag === "Em dia") return "bg-[#d8f3e5] text-[#14532d]";
+    return "bg-[#f4f5f9] text-[#475569]";
+  };
+
+  const formatShortDate = (dateStr?: string) => {
+    if (!dateStr) return "Sem prazo";
+    const parts = dateStr.split("-");
+    if (parts.length !== 3) return dateStr;
+    return `${parts[2]}/${parts[1]}`;
+  };
+
+  // Timeline groups
+  const timelineGroups = useMemo(() => {
+    const overdue: StudioProject[] = [];
+    const thisWeek: StudioProject[] = [];
+    const upcoming: StudioProject[] = [];
+    const noDate: StudioProject[] = [];
+    const finished: StudioProject[] = [];
+
+    for (const p of filteredProjects) {
+      if (p.columnId === "finalizado") {
+        finished.push(p);
+      } else if (!p.dueDate) {
+        noDate.push(p);
+      } else if (p.dueDate < todayStr) {
+        overdue.push(p);
+      } else if (p.dueDate <= nextWeekStr) {
+        thisWeek.push(p);
+      } else {
+        upcoming.push(p);
+      }
+    }
+
+    return [
+      { id: "overdue", title: "Atrasados", badgeClass: "bg-[#ffdcd5] text-[#7f1d1d]", items: overdue },
+      { id: "week", title: "Entregas nesta semana", badgeClass: "bg-[#ffe9a8] text-[#78350f]", items: thisWeek },
+      { id: "upcoming", title: "Próximos prazos", badgeClass: "bg-[#cff0f8] text-[#0c4a6e]", items: upcoming },
+      { id: "nodate", title: "Sem prazo definido", badgeClass: "bg-[#f4f5f9] text-[#475569]", items: noDate },
+      { id: "finished", title: "Finalizados", badgeClass: "bg-[#d8f3e5] text-[#14532d]", items: finished },
+    ].filter((g) => g.items.length > 0);
+  }, [filteredProjects, todayStr, nextWeekStr]);
 
   return (
     <div className="space-y-8 animate-fade-in pb-12">
       {/* Top Controls Row */}
       <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-        {/* Left Actions & View Switcher */}
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             variant="primary"
             icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
-            onClick={() => handleAddProject("iniciacao")}
+            onClick={() => openCreateModal("iniciacao")}
           >
             Novo projeto
           </Button>
@@ -134,6 +379,7 @@ export default function EstudioPage() {
           <Button
             variant="secondary"
             icon={<BookOpen className="w-4 h-4 text-[#475569]" strokeWidth={1.8} />}
+            onClick={() => setIsTemplatesOpen(true)}
           >
             Modelos
           </Button>
@@ -186,11 +432,15 @@ export default function EstudioPage() {
           <Button
             variant="primary"
             icon={<Send className="w-4 h-4 text-white" strokeWidth={1.8} />}
+            onClick={() => {
+              setSendProjectId(null);
+              setIsSendModalOpen(true);
+            }}
           >
             Enviar para o cliente
           </Button>
 
-          <div className="w-full sm:w-60">
+          <div className="w-full sm:w-56">
             <Input
               isSearch
               placeholder="Buscar projeto ou cliente"
@@ -208,6 +458,7 @@ export default function EstudioPage() {
               { label: "Design UI/UX", value: "design" },
               { label: "Desenvolvimento", value: "dev" },
               { label: "Branding", value: "branding" },
+              { label: "Outro", value: "other" },
             ]}
           />
 
@@ -231,6 +482,7 @@ export default function EstudioPage() {
               { label: "Ordem padrão", value: "padrao" },
               { label: "Mais recentes", value: "recentes" },
               { label: "Maior valor", value: "valor" },
+              { label: "Prazo mais próximo", value: "prazo" },
             ]}
           />
         </div>
@@ -239,147 +491,549 @@ export default function EstudioPage() {
       {/* Section Title */}
       <div>
         <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
-          OUTUBRO
+          {currentMonthUpper}
         </span>
         <h1 className="text-3xl sm:text-4xl font-extrabold text-[#18181b] tracking-tight mt-0.5">
           Projetos
         </h1>
         <p className="text-xs sm:text-[13.5px] text-[#64748b] mt-1 font-medium">
-          {totalProjects} em andamento · 0 entregas nesta semana
+          {metrics.activeCount} em andamento · {metrics.deliveriesThisWeekCount}{" "}
+          {metrics.deliveriesThisWeekCount === 1 ? "entrega nesta semana" : "entregas nesta semana"}
         </p>
       </div>
 
       {/* Metric Cards Row */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        {/* Saúde do estúdio compact */}
         <div className="rounded-card p-5 bg-white border border-[#eef0f6] text-[#18181b] flex flex-col justify-between min-h-[160px] shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
               Saúde do estúdio
             </span>
-            <span className="text-sm font-bold text-[#6c63ff]">(•‿•)</span>
+            <span className="text-sm font-bold text-[#6c63ff]">
+              {metrics.overdueCount > 0 ? "(•_•)" : "(•‿•)"}
+            </span>
           </div>
           <div>
-            <h4 className="text-base font-extrabold text-[#18181b]">Vamos começar?</h4>
+            <h4 className="text-base font-extrabold text-[#18181b]">
+              {metrics.overdueCount > 0
+                ? `${metrics.overdueCount} prazo(s) atrasado(s)`
+                : metrics.activeCount === 0
+                ? "Vamos começar?"
+                : "Tudo nos trilhos"}
+            </h4>
             <p className="text-[11px] text-[#64748b] mt-0.5 leading-snug">
-              Cuide dos prazos e entregas.
+              {metrics.overdueCount > 0
+                ? "Revise as entregas pendentes na linha do tempo."
+                : "Prazos e entregas sob controle."}
             </p>
           </div>
           <div className="text-[11px] font-semibold text-[#64748b] pt-2 border-t border-[#eef0f6]">
-            {totalProjects} projetos no estúdio
+            {metrics.totalCount} {metrics.totalCount === 1 ? "projeto no estúdio" : "projetos no estúdio"}
           </div>
         </div>
 
         <PastelCard
           variant="lavender"
           label="Em andamento"
-          badge={`de ${totalProjects}`}
-          value={totalProjects.toString()}
-          footerText="Nenhum atrasado"
+          badge={`de ${metrics.totalCount}`}
+          value={metrics.activeCount.toString()}
+          footerText={
+            metrics.overdueCount > 0
+              ? `${metrics.overdueCount} atrasado(s)`
+              : "Nenhum atrasado"
+          }
         />
 
         <PastelCard
           variant="mint"
-          label="Recebido em out"
-          badge="meta R$ 5 mil"
-          value="R$ 0"
-          progressPercent={0}
-          footerText="0% da meta"
+          label={`Recebido em ${currentMonthShort}`}
+          badge={`meta ${formatBRL(monthlyGoal)}`}
+          value={formatBRL(metrics.receivedTotal)}
+          progressPercent={metrics.goalPercent}
+          footerText={`${metrics.goalPercent}% da meta`}
         />
 
         <PastelCard
           variant="ice"
           label="A receber"
-          value="R$ 11.700"
-          footerText="2 parcelas em aberto"
+          value={formatBRL(metrics.receivableTotal)}
+          footerText={`${metrics.receivableCount} ${metrics.receivableCount === 1 ? "projeto com saldo" : "projetos com saldo"}`}
         />
 
         <PastelCard
           variant="white"
-          label="Lucro do mês"
-          value="R$ 0"
-          footerText="Nenhum fechado no mês"
+          label="Finalizados"
+          value={formatBRL(metrics.finalizedTotal)}
+          footerText={
+            metrics.finalizedCount > 0
+              ? `${metrics.finalizedCount} ${metrics.finalizedCount === 1 ? "projeto entregue" : "projetos entregues"}`
+              : "Nenhum fechado ainda"
+          }
           className="border border-[#eef0f6]"
         />
       </section>
 
-      {/* Kanban Pipeline Board */}
-      <section className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-6 pt-2 no-scrollbar">
-        {columns.map((column) => (
-          <div
-            key={column.id}
-            className="flex flex-col flex-1 min-w-[82vw] sm:min-w-[300px] max-w-[380px] snap-center bg-[#f1f3f9]/85 border border-[#eef0f6] rounded-[24px] p-4 select-none"
-          >
-            {/* Column Header */}
-            <div className="flex items-center justify-between pb-2 px-1">
-              <div className="flex items-center gap-2">
-                <span className={`w-2.5 h-2.5 rounded-full ${column.dotColor}`} />
-                <h3 className="text-[15px] font-extrabold text-[#18181b] tracking-tight">
-                  {column.title}
-                </h3>
-              </div>
-              <span className="text-[12px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#eef0f6] text-[#475569] shadow-2xs">
-                {column.cards.length}
-              </span>
-            </div>
+      {/* VIEW 1: QUADRO (KANBAN + DRAG & DROP) */}
+      {viewMode === "quadro" && (
+        <section className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-6 pt-2 no-scrollbar">
+          {STUDIO_COLUMNS.map((column) => {
+            const colCards = filteredProjects.filter((p) => p.columnId === column.id);
+            const isDropTarget = dragOverColumnId === column.id;
 
-            <p className="text-[12px] text-[#64748b] px-1 pb-3">
-              {column.subtitle}
-            </p>
-
-            {/* Column Cards */}
-            <div className="flex flex-col gap-2.5 flex-1 min-h-[140px]">
-              {column.cards.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-[#cbd5e1] rounded-[18px] text-center bg-white/50">
-                  <p className="text-xs text-[#64748b]">
-                    Nenhum projeto nesta etapa
-                  </p>
-                </div>
-              ) : (
-                column.cards.map((card) => (
-                  <div
-                    key={card.id}
-                    className="bg-white border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[18px] p-4 cursor-grab transition-all duration-200 group shadow-2xs hover:shadow-md"
-                  >
-                    <div className="flex justify-between items-start gap-2">
-                      <h4 className="text-[14px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors">
-                        {card.title}
-                      </h4>
-                      <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] shrink-0">
-                        {card.amount}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between mt-2.5 pt-2.5 border-t border-[#eef0f6]">
-                      <p className="text-xs text-[#64748b] font-semibold">
-                        {card.client}
-                      </p>
-
-                      {card.tag && (
-                        <span
-                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${card.tagColor}`}
-                        >
-                          {card.tag}
-                        </span>
-                      )}
-                    </div>
+            return (
+              <div
+                key={column.id}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverColumnId(column.id);
+                }}
+                onDragLeave={() => setDragOverColumnId(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOverColumnId(null);
+                  if (draggedProjectId) {
+                    handleMoveColumn(draggedProjectId, column.id);
+                    setDraggedProjectId(null);
+                  }
+                }}
+                className={`flex flex-col flex-1 min-w-[82vw] sm:min-w-[300px] max-w-[380px] snap-center border rounded-[24px] p-4 select-none transition-colors ${
+                  isDropTarget
+                    ? "bg-[#f1effe]/70 border-[#6c63ff]"
+                    : "bg-[#f1f3f9]/85 border-[#eef0f6]"
+                }`}
+              >
+                <div className="flex items-center justify-between pb-2 px-1">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2.5 h-2.5 rounded-full ${column.dotColor}`} />
+                    <h3 className="text-[15px] font-extrabold text-[#18181b] tracking-tight">
+                      {column.title}
+                    </h3>
                   </div>
-                ))
-              )}
-            </div>
+                  <span className="text-[12px] font-bold px-2.5 py-0.5 rounded-full bg-white border border-[#eef0f6] text-[#475569] shadow-2xs">
+                    {colCards.length}
+                  </span>
+                </div>
 
-            {/* Add Project Button */}
-            <button
-              type="button"
-              onClick={() => handleAddProject(column.id)}
-              className="mt-3 w-full py-2.5 rounded-full border border-dashed border-[#cbd5e1] text-[13px] font-semibold text-[#64748b] hover:text-[#6c63ff] hover:border-[#6c63ff] hover:bg-white transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" strokeWidth={2} />
-              <span>Adicionar projeto</span>
-            </button>
+                <p className="text-[12px] text-[#64748b] px-1 pb-3">
+                  {column.subtitle}
+                </p>
+
+                <div className="flex flex-col gap-2.5 flex-1 min-h-[140px]">
+                  {colCards.length === 0 ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-[#cbd5e1] rounded-[18px] text-center bg-white/50">
+                      <p className="text-xs text-[#64748b]">
+                        Nenhum projeto nesta etapa
+                      </p>
+                    </div>
+                  ) : (
+                    colCards.map((card) => {
+                      const totalDeliv = card.deliverables.length;
+                      const doneDeliv = card.deliverables.filter((d) => d.done).length;
+                      const delivPct = totalDeliv > 0 ? Math.round((doneDeliv / totalDeliv) * 100) : 0;
+                      const isOverdue =
+                        card.columnId !== "finalizado" &&
+                        Boolean(card.dueDate && card.dueDate < todayStr);
+                      const payMeta = PAYMENT_STATUS_META[card.paymentStatus];
+
+                      return (
+                        <div
+                          key={card.id}
+                          draggable
+                          onDragStart={() => setDraggedProjectId(card.id)}
+                          onDragEnd={() => {
+                            setDraggedProjectId(null);
+                            setDragOverColumnId(null);
+                          }}
+                          onClick={() => openEditModal(card)}
+                          className="bg-white border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[18px] p-4 cursor-pointer transition-all duration-200 group shadow-2xs hover:shadow-md space-y-3"
+                        >
+                          <div className="flex justify-between items-start gap-2">
+                            <div className="min-w-0">
+                              <h4 className="text-[14px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors truncate">
+                                {card.title}
+                              </h4>
+                              <p className="text-xs text-[#64748b] font-semibold mt-0.5">
+                                {card.clientName} · {PROJECT_TYPE_LABELS[card.projectType]}
+                              </p>
+                            </div>
+                            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] shrink-0">
+                              {formatBRL(card.amount)}
+                            </span>
+                          </div>
+
+                          {totalDeliv > 0 && (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#64748b]">
+                                <span>Entregáveis</span>
+                                <span>
+                                  {doneDeliv}/{totalDeliv}
+                                </span>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-[#f1f5f9] overflow-hidden">
+                                <div
+                                  className="h-full bg-[#6c63ff] rounded-full transition-all"
+                                  style={{ width: `${delivPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#eef0f6]">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${payMeta.badgeClass}`}
+                              >
+                                {payMeta.label}
+                              </span>
+                              {card.priorityTag && (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${getTagBadgeClass(
+                                    card.priorityTag
+                                  )}`}
+                                >
+                                  {card.priorityTag}
+                                </span>
+                              )}
+                              {card.dueDate && (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                                    isOverdue
+                                      ? "bg-red-50 text-red-600"
+                                      : "bg-[#f4f5f9] text-[#475569]"
+                                  }`}
+                                >
+                                  <Clock className="w-2.5 h-2.5" />
+                                  {formatShortDate(card.dueDate)}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSendProjectId(card.id);
+                                  setIsSendModalOpen(true);
+                                }}
+                                title="Enviar atualização ao cliente"
+                                className="w-7 h-7 rounded-full bg-[#f4f5f9] hover:bg-[#f1effe] hover:text-[#6c63ff] text-[#64748b] flex items-center justify-center cursor-pointer"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteConfirm(card);
+                                }}
+                                title="Excluir projeto"
+                                className="w-7 h-7 rounded-full bg-[#f4f5f9] hover:bg-red-50 hover:text-red-500 text-[#64748b] flex items-center justify-center cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openCreateModal(column.id)}
+                  className="mt-3 w-full py-2.5 rounded-full border border-dashed border-[#cbd5e1] text-[13px] font-semibold text-[#64748b] hover:text-[#6c63ff] hover:border-[#6c63ff] hover:bg-white transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                  <span>Adicionar projeto</span>
+                </button>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* VIEW 2: LISTA */}
+      {viewMode === "lista" && (
+        <section className="bg-white border border-[#eef0f6] rounded-[24px] overflow-hidden shadow-sm">
+          {filteredProjects.length === 0 ? (
+            <div className="p-12 text-center text-xs text-[#64748b]">
+              Nenhum projeto encontrado com os filtros atuais.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#eef0f6] text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] bg-[#f8f9fc]/60">
+                    <th className="px-6 py-4">Projeto</th>
+                    <th className="px-4 py-4">Cliente</th>
+                    <th className="px-4 py-4">Etapa</th>
+                    <th className="px-4 py-4">Entrega</th>
+                    <th className="px-4 py-4">Progresso</th>
+                    <th className="px-4 py-4">Valor</th>
+                    <th className="px-6 py-4 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eef0f6] text-xs">
+                  {filteredProjects.map((p) => {
+                    const totalDeliv = p.deliverables.length;
+                    const doneDeliv = p.deliverables.filter((d) => d.done).length;
+                    const payMeta = PAYMENT_STATUS_META[p.paymentStatus];
+                    const isOverdue =
+                      p.columnId !== "finalizado" && Boolean(p.dueDate && p.dueDate < todayStr);
+
+                    return (
+                      <tr key={p.id} className="hover:bg-[#f8f9fc]/70 transition-colors">
+                        <td className="px-6 py-4">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(p)}
+                            className="font-bold text-sm text-[#18181b] hover:text-[#6c63ff] text-left cursor-pointer"
+                          >
+                            {p.title}
+                          </button>
+                          <span className="block text-[11px] text-[#64748b]">
+                            {PROJECT_TYPE_LABELS[p.projectType]}
+                          </span>
+                        </td>
+                        <td className="px-4 py-4 font-semibold text-[#475569]">
+                          {p.clientName}
+                        </td>
+                        <td className="px-4 py-4">
+                          <select
+                            value={p.columnId}
+                            onChange={(e) =>
+                              handleMoveColumn(p.id, e.target.value as StudioColumnId)
+                            }
+                            className="bg-[#f4f5f9] border border-[#eef0f6] rounded-full px-3 py-1.5 text-xs font-semibold text-[#18181b] outline-none cursor-pointer"
+                          >
+                            {STUDIO_COLUMNS.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.title}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-4">
+                          <span
+                            className={`px-2.5 py-1 rounded-full font-bold text-[11px] ${
+                              isOverdue
+                                ? "bg-red-50 text-red-600"
+                                : "bg-[#f4f5f9] text-[#475569]"
+                            }`}
+                          >
+                            {formatShortDate(p.dueDate)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-4 font-semibold text-[#475569]">
+                          {totalDeliv > 0 ? `${doneDeliv}/${totalDeliv} itens` : "—"}
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="font-extrabold text-[#18181b]">
+                            {formatBRL(p.amount)}
+                          </div>
+                          <span
+                            className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${payMeta.badgeClass}`}
+                          >
+                            {payMeta.label}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(p)}
+                              className="p-2 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#475569] cursor-pointer"
+                              title="Editar"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirm(p)}
+                              className="p-2 rounded-full bg-[#f4f5f9] hover:bg-red-50 hover:text-red-500 text-[#475569] cursor-pointer"
+                              title="Excluir"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* VIEW 3: LINHA DO TEMPO */}
+      {viewMode === "linha" && (
+        <section className="space-y-6">
+          {timelineGroups.length === 0 ? (
+            <div className="rounded-[24px] p-12 bg-white border border-[#eef0f6] text-center text-xs text-[#64748b] shadow-sm">
+              Nenhum projeto encontrado na linha do tempo.
+            </div>
+          ) : (
+            timelineGroups.map((group) => (
+              <div key={group.id} className="space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <span className={`px-3 py-1 rounded-full text-xs font-extrabold ${group.badgeClass}`}>
+                    {group.title}
+                  </span>
+                  <span className="text-xs font-bold text-[#94a3b8]">
+                    {group.items.length}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {group.items.map((p) => {
+                    const colMeta = STUDIO_COLUMNS.find((c) => c.id === p.columnId);
+                    const totalDeliv = p.deliverables.length;
+                    const doneDeliv = p.deliverables.filter((d) => d.done).length;
+                    const pct = totalDeliv > 0 ? Math.round((doneDeliv / totalDeliv) * 100) : 0;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-white border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[22px] p-5 shadow-2xs space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2 h-2 rounded-full ${colMeta?.dotColor || "bg-[#6c63ff]"}`} />
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
+                                {colMeta?.title}
+                              </span>
+                            </div>
+                            <h4
+                              onClick={() => openEditModal(p)}
+                              className="text-base font-bold text-[#18181b] hover:text-[#6c63ff] cursor-pointer mt-0.5 truncate"
+                            >
+                              {p.title}
+                            </h4>
+                            <p className="text-xs text-[#64748b]">{p.clientName}</p>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <span className="text-xs font-extrabold text-[#18181b] block">
+                              {formatBRL(p.amount)}
+                            </span>
+                            <span className="text-[11px] text-[#64748b] flex items-center justify-end gap-1 mt-0.5">
+                              <span>{formatShortDate(p.startDate)}</span>
+                              <ArrowRight className="w-3 h-3" />
+                              <span className="font-bold text-[#18181b]">{formatShortDate(p.dueDate)}</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        {totalDeliv > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-[#64748b]">
+                              <span>Entregáveis ({doneDeliv}/{totalDeliv})</span>
+                              <span>{pct}%</span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-[#f1f5f9] overflow-hidden">
+                              <div
+                                className="h-full bg-[#6c63ff] rounded-full transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {p.deliverables.map((d) => (
+                                <button
+                                  key={d.id}
+                                  type="button"
+                                  onClick={() => handleToggleDeliverable(p.id, d.id)}
+                                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                                    d.done
+                                      ? "bg-[#d8f3e5] text-[#14532d] line-through"
+                                      : "bg-[#f4f5f9] text-[#475569] hover:bg-[#ece8fd] hover:text-[#4c1d95]"
+                                  }`}
+                                >
+                                  {d.done ? (
+                                    <CheckCircle2 className="w-3 h-3" />
+                                  ) : (
+                                    <AlertTriangle className="w-3 h-3 opacity-40" />
+                                  )}
+                                  <span>{d.text}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+
+      {/* Modals */}
+      <ProjectModal
+        isOpen={isProjectModalOpen}
+        onClose={() => {
+          setIsProjectModalOpen(false);
+          setEditingProject(null);
+        }}
+        onSave={handleSaveProject}
+        projectToEdit={editingProject}
+        defaultColumnId={defaultColumnId}
+        knownClients={knownClients}
+      />
+
+      <TemplatesModal
+        isOpen={isTemplatesOpen}
+        onClose={() => setIsTemplatesOpen(false)}
+        onSelectTemplate={handleUseTemplate}
+      />
+
+      <SendClientModal
+        isOpen={isSendModalOpen}
+        onClose={() => setIsSendModalOpen(false)}
+        projects={projects}
+        initialProjectId={sendProjectId}
+      />
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none animate-fade-in">
+          <div
+            className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
+            onClick={() => setDeleteConfirm(null)}
+          />
+          <div className="relative w-full max-w-sm bg-white border border-[#eef0f6] rounded-[26px] p-6 shadow-2xl z-10 animate-scale-in text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-red-50 text-red-500 flex items-center justify-center mx-auto">
+              <Trash2 className="w-5 h-5" strokeWidth={2} />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-[#18181b]">Tem certeza?</h3>
+              <p className="text-xs text-[#64748b] break-words">
+                Deseja excluir o projeto{" "}
+                <span className="font-semibold text-[#18181b]">{deleteConfirm.title}</span>?
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <Button variant="ghost" size="sm" onClick={() => setDeleteConfirm(null)}>
+                Não
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                className="!bg-red-500 hover:!bg-red-600"
+                onClick={confirmDelete}
+              >
+                Sim, excluir
+              </Button>
+            </div>
           </div>
-        ))}
-      </section>
+        </div>
+      )}
     </div>
   );
 }
