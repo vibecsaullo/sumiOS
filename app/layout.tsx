@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Archivo, Caveat } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
+import { TimerProvider } from "@/components/timer/timer-context";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -41,7 +42,9 @@ export default function RootLayout({
       className={`${plusJakartaSans.variable} ${archivo.variable} ${caveat.variable} dark`}
     >
       <body className="bg-canvas text-white min-h-screen antialiased selection:bg-[#7c5cfc]/30 selection:text-white">
-        <AppShell>{children}</AppShell>
+        <TimerProvider>
+          <AppShell>{children}</AppShell>
+        </TimerProvider>
       </body>
     </html>
   );
