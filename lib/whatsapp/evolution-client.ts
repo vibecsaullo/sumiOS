@@ -163,6 +163,9 @@ function unwrapMessage(message: any): any {
 function extractText(message: any): string {
   const inner = unwrapMessage(message)
   if (!inner) return ''
+  if (inner.protocolMessage?.editedMessage) {
+    return extractText(inner.protocolMessage.editedMessage)
+  }
   return (
     inner.conversation ||
     inner.extendedTextMessage?.text ||
@@ -434,27 +437,58 @@ export async function fetchChatsFromEvolution(force = false) {
     return decorateChats(g.evoChats)
   }
 
-  const [chatsRes, contactsRes] = await Promise.all([
-    evoFetch(`/chat/findChats/${INSTANCE_NAME}`, { method: 'POST', body: JSON.stringify({}) }),
-    evoFetch(`/chat/findContacts/${INSTANCE_NAME}`, { method: 'POST', body: JSON.stringify({}) }),
+  // 1. Buscar chats e grupos em paralelo (rápido, sem baixar 10k contatos de uma vez)
+  const [chatsRes, groupsRes] = await Promise.all([
+    evoFetch(`/chat/findChats/${INSTANCE_NAME}`, { method: 'POST', body: JSON.stringify({}) }, 15000),
+    evoFetch(`/group/fetchAllGroups/${INSTANCE_NAME}?getParticipants=false`, {}, 15000).catch(() => ({ ok: false, data: null })),
   ])
 
-  if (Array.isArray(contactsRes.data)) {
-    for (const c of contactsRes.data) {
-      const id = c.remoteJid || c.id
-      if (!id) continue
-      const resolvedName = c.pushName || c.name || c.verifiedName
-      if (resolvedName || c.profilePicUrl) {
-        g.evoContacts[id] = {
-          name: resolvedName || g.evoContacts[id]?.name || id.split('@')[0],
-          avatar: c.profilePicUrl || g.evoContacts[id]?.avatar,
+  if (Array.isArray(groupsRes?.data)) {
+    for (const grp of groupsRes.data) {
+      if (grp?.id && grp?.subject) {
+        g.evoContacts[grp.id] = {
+          name: grp.subject,
+          avatar: grp.pictureUrl || g.evoContacts[grp.id]?.avatar,
         }
       }
     }
   }
 
-  if (Array.isArray(chatsRes.data)) {
-    const mapped = chatsRes.data
+  const rawChats = Array.isArray(chatsRes.data) ? chatsRes.data : []
+
+  // 2. Buscar nomes apenas dos contatos que têm chats abertos (evita timeout de 10k+ contatos)
+  const missingContactIds = rawChats
+    .map((c: any) => c.remoteJid || c.id)
+    .filter((id: string) => id && !id.endsWith('@g.us') && !g.evoContacts[id]?.name)
+
+  if (missingContactIds.length > 0) {
+    try {
+      const contactsRes = await evoFetch(
+        `/chat/findContacts/${INSTANCE_NAME}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ where: { remoteJid: { in: missingContactIds.slice(0, 150) } } }),
+        },
+        10000
+      )
+      if (Array.isArray(contactsRes.data)) {
+        for (const c of contactsRes.data) {
+          const id = c.remoteJid || c.id
+          if (!id) continue
+          const resolvedName = c.name || c.pushName || c.verifiedName
+          if (resolvedName || c.profilePicUrl) {
+            g.evoContacts[id] = {
+              name: resolvedName || g.evoContacts[id]?.name || id.split('@')[0],
+              avatar: c.profilePicUrl || g.evoContacts[id]?.avatar,
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  if (rawChats.length > 0) {
+    const mapped = rawChats
       .filter((c: any) => {
         const jid = c.remoteJid || c.id || ''
         return jid.endsWith('@s.whatsapp.net') || jid.endsWith('@g.us') || jid.endsWith('@lid')
@@ -462,12 +496,22 @@ export async function fetchChatsFromEvolution(force = false) {
       .map((c: any) => {
         const id = c.remoteJid || c.id
         const isGrp = id.endsWith('@g.us')
-        const ts = toUnixSeconds(c.updatedAt || c.lastMessage?.messageTimestamp || c.conversationTimestamp)
+        const ts = toUnixSeconds(
+          c.lastMessage?.messageTimestamp || c.conversationTimestamp || c.updatedAt
+        )
         const lastMsgText = c.lastMessage ? extractText(c.lastMessage.message || c.lastMessage) : ''
         const lastFromMe = Boolean(c.lastMessage?.key?.fromMe)
+        const msgPushName = !lastFromMe ? c.lastMessage?.pushName : undefined
+        const resolvedName =
+          g.evoContacts[id]?.name ||
+          c.name ||
+          c.pushName ||
+          msgPushName ||
+          (isGrp ? 'Grupo' : id.split('@')[0])
+
         return {
           id,
-          name: c.name || g.evoContacts[id]?.name || (isGrp ? 'Grupo' : id.split('@')[0]),
+          name: resolvedName,
           number: id.split('@')[0],
           avatar: c.profilePicUrl || g.evoContacts[id]?.avatar || null,
           lastMessage: lastMsgText,
