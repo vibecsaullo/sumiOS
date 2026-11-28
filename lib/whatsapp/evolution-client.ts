@@ -648,6 +648,16 @@ export async function fetchChatsFromEvolution(force = false) {
       const candidateAvatar =
         c.profilePicUrl || g.evoContacts[id]?.avatar || g.evoContacts[rawId]?.avatar || null
 
+      const prevInMem = g.evoChats.find((ch) => ch.id === id)
+      const evoUnread =
+        typeof c.unreadCount === 'number' && c.unreadCount >= 0 ? c.unreadCount : undefined
+      const preservedUnread =
+        evoUnread !== undefined && evoUnread > 0
+          ? evoUnread
+          : prevInMem && prevInMem.unreadCount > 0 && ts >= (prevInMem._ts || 0)
+          ? prevInMem.unreadCount
+          : evoUnread ?? 0
+
       const prev = unifiedMap.get(id)
       if (!prev) {
         unifiedMap.set(id, {
@@ -659,7 +669,7 @@ export async function fetchChatsFromEvolution(force = false) {
           lastMessageStatus: lastFromMe ? resolveHighestAckStatus(c.lastMessage, true) : undefined,
           lastMessageFromMe: lastFromMe,
           timestamp: ts ? formatChatTimestamp(ts) : '',
-          unreadCount: Number(c.unreadCount) || 0,
+          unreadCount: preservedUnread,
           online: false,
           isGroup: isGrp,
           archived: Boolean(c.archived),
@@ -685,7 +695,7 @@ export async function fetchChatsFromEvolution(force = false) {
             : prev.lastMessageStatus,
           lastMessageFromMe: keepNewMsg ? lastFromMe : prev.lastMessageFromMe,
           timestamp: keepNewMsg && ts ? formatChatTimestamp(ts) : prev.timestamp,
-          unreadCount: (prev.unreadCount || 0) + (Number(c.unreadCount) || 0),
+          unreadCount: (prev.unreadCount || 0) + preservedUnread,
           archived: prev.archived && Boolean(c.archived),
           pinned: prev.pinned || Boolean(c.pinned),
           _ts: Math.max(prev._ts || 0, ts),

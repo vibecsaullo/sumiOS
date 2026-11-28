@@ -2201,17 +2201,13 @@ export default function WhatsAppPage() {
     return () => clearInterval(interval);
   }, [status, qrCode, fetchChats]);
 
-  // Load messages when user switches active chat
+  // Load messages when user switches active chat (NÃO marca como lido automaticamente na abertura inicial sem clique)
   useEffect(() => {
     setVisibleMsgLimit(50);
     setReplyingTo(null);
     if (activeChatId && isSessionActive) {
       setMessages([]);
       fetchMessages(activeChatId, true);
-      const openedChat = chats.find((c) => c.id === activeChatId);
-      if (openedChat && openedChat.unreadCount > 0) {
-        executeChatAction(activeChatId, "markRead");
-      }
     }
   }, [activeChatId, isSessionActive]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2521,10 +2517,17 @@ export default function WhatsAppPage() {
     };
   }, [messages]);
 
-  const handleSelectChat = useCallback((chatId: string) => {
-    setActiveChatId(chatId);
-    setMobileView("chat");
-  }, []);
+  const handleSelectChat = useCallback(
+    (chatId: string) => {
+      setActiveChatId(chatId);
+      setMobileView("chat");
+      const target = chats.find((c) => c.id === chatId);
+      if (target && target.unreadCount > 0) {
+        executeChatAction(chatId, "markRead");
+      }
+    },
+    [chats, executeChatAction]
+  );
 
   const handleOpenListMenu = useCallback(
     (chatId: string) => {
