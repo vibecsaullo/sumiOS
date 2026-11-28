@@ -721,7 +721,7 @@ const MessageBubble = React.memo(function MessageBubble({
                         className={`py-2.5 text-center transition-colors cursor-pointer disabled:opacity-40 border-r ${
                           isMe
                             ? "border-white/15 text-white hover:bg-white/10"
-                            : "border-[#eef0f6] text-[#16a34a] hover:bg-[#f1effe]"
+                            : "border-[#eef0f6] text-[#6c63ff] hover:bg-[#f1effe]"
                         }`}
                       >
                         Conversar
@@ -734,7 +734,7 @@ const MessageBubble = React.memo(function MessageBubble({
                         className={`py-2.5 text-center transition-colors cursor-pointer ${
                           isMe
                             ? "text-white hover:bg-white/10"
-                            : "text-[#16a34a] hover:bg-[#f1effe]"
+                            : "text-[#6c63ff] hover:bg-[#f1effe]"
                         }`}
                       >
                         {c.org ? "Mostrar empresa" : "Ver detalhes"}
@@ -1774,7 +1774,7 @@ export default function WhatsAppPage() {
       const res = await fetch("/api/whatsapp/resolve-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: queryValue }),
+        body: JSON.stringify({ query: queryValue, name: target.name }),
       });
 
       if (res.ok) {

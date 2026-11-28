@@ -5,9 +5,9 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request) {
   try {
-    const { query } = await request.json()
+    const { query, name } = await request.json()
     if (!query) return NextResponse.json({ error: 'Query obrigatória' }, { status: 400 })
-    const result = await resolveExistingChatId(String(query))
+    const result = await resolveExistingChatId(String(query), name ? String(name) : undefined)
     return NextResponse.json(result)
   } catch (err: any) {
     return NextResponse.json(

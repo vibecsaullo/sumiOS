@@ -864,11 +864,11 @@ export async function downloadMedia(msgId: string, chatId?: string): Promise<str
   return null
 }
 
-export async function resolveExistingChatId(query: string) {
+export async function resolveExistingChatId(query: string, contactName?: string) {
   const trimmed = query.trim()
   const digits = trimmed.replace(/\D/g, '')
   if (digits.length < 8) {
-    return { chatId: trimmed, name: trimmed, number: trimmed, avatar: null, found: false }
+    return { chatId: trimmed, name: contactName || trimmed, number: trimmed, avatar: null, found: false }
   }
   const normalized = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits
 
@@ -879,11 +879,24 @@ export async function resolveExistingChatId(query: string) {
 
   const match = Array.isArray(res.data) ? res.data[0] : null
   const jid = match?.jid || `${normalized}@s.whatsapp.net`
-  const existingChat = g.evoChats.find((c) => c.id === jid || c.number.slice(-8) === normalized.slice(-8))
+  const linkedLid = g.evoPhoneToLid[jid]
+  const cleanName = (contactName || '').trim().toLowerCase()
+
+  const existingChat = g.evoChats.find(
+    (c) =>
+      c.id === jid ||
+      (linkedLid && c.id === linkedLid) ||
+      c.number.slice(-8) === normalized.slice(-8) ||
+      (cleanName.length >= 3 && c.name?.trim().toLowerCase() === cleanName)
+  )
+
+  if (existingChat && jid.endsWith('@s.whatsapp.net') && existingChat.id.endsWith('@lid')) {
+    linkAltJid(existingChat.id, jid)
+  }
 
   return {
     chatId: existingChat?.id || jid,
-    name: existingChat?.name || g.evoContacts[jid]?.name || `+${normalized}`,
+    name: existingChat?.name || g.evoContacts[jid]?.name || contactName || `+${normalized}`,
     number: (existingChat?.id || jid).split('@')[0],
     avatar: existingChat?.avatar || g.evoContacts[jid]?.avatar || null,
     found: Boolean(existingChat || match?.exists),
