@@ -829,6 +829,46 @@ export async function performChatAction(chatId: string, action: string, payload?
   g.evoEmitter.emit('chats_update')
 }
 
+export async function performMessageAction(
+  chatId: string,
+  messageId: string,
+  action: 'react' | 'deleteForEveryone',
+  payload?: { emoji?: string; fromMe?: boolean }
+) {
+  if (action === 'react' && payload?.emoji !== undefined) {
+    await evoFetch(`/message/sendReaction/${INSTANCE_NAME}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        key: {
+          remoteJid: chatId,
+          fromMe: Boolean(payload.fromMe),
+          id: messageId,
+        },
+        reaction: payload.emoji,
+      }),
+    })
+    return { success: true }
+  }
+
+  if (action === 'deleteForEveryone') {
+    await evoFetch(`/chat/deleteMessageForEveryone/${INSTANCE_NAME}`, {
+      method: 'DELETE',
+      body: JSON.stringify({
+        id: messageId,
+        remoteJid: chatId,
+        fromMe: true,
+      }),
+    })
+    if (g.evoMessages[chatId]) {
+      g.evoMessages[chatId] = g.evoMessages[chatId].filter((m) => m.id !== messageId)
+    }
+    g.evoEmitter.emit('chats_update')
+    return { success: true }
+  }
+
+  return { success: false }
+}
+
 // ─── Webhook Handler (Tempo Real da Evolution API -> SSE) ─────────────────────
 export function handleEvolutionWebhook(body: any) {
   const event = String(body?.event || '').toUpperCase().replace(/\./g, '_')

@@ -46,6 +46,9 @@ import {
   Mail,
   Pin,
   ChevronRight,
+  Copy,
+  Smile,
+  ChevronDown,
   Reply,
   History,
   ArrowLeft,
@@ -410,6 +413,7 @@ interface MessageBubbleProps {
   isHighlighted?: boolean;
   onReply: (msg: WhatsAppMessage) => void;
   onJumpToMessage: (msgId?: string) => void;
+  onDeleteMessage?: (msg: WhatsAppMessage) => void;
 }
 
 const MessageBubble = React.memo(function MessageBubble({
@@ -422,8 +426,18 @@ const MessageBubble = React.memo(function MessageBubble({
   isHighlighted,
   onReply,
   onJumpToMessage,
+  onDeleteMessage,
 }: MessageBubbleProps) {
+  const [copied, setCopied] = useState(false);
   const isMe = msg.sender === "me";
+
+  const handleCopy = () => {
+    if (!msg.text) return;
+    navigator.clipboard?.writeText(msg.text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }).catch(() => {});
+  };
   const mediaUrl =
     localMediaData ||
     (msg.id && !msg.id.startsWith("temp-")
@@ -465,16 +479,38 @@ const MessageBubble = React.memo(function MessageBubble({
       )}
 
       <div className="relative flex items-center gap-1.5 max-w-[82%] sm:max-w-[72%]">
-        {/* Botão Responder (aparece à esquerda nas minhas mensagens) */}
+        {/* Botões de ação (aparecem à esquerda nas minhas mensagens) */}
         {isMe && (
-          <button
-            type="button"
-            onClick={() => onReply(msg)}
-            title="Responder mensagem"
-            className="opacity-0 group-hover:opacity-100 w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center transition-opacity shrink-0 cursor-pointer shadow-sm"
-          >
-            <Reply className="w-3.5 h-3.5" />
-          </button>
+          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity shrink-0">
+            {onDeleteMessage && !msg.id.startsWith("temp-") && (
+              <button
+                type="button"
+                onClick={() => onDeleteMessage(msg)}
+                title="Apagar para todos"
+                className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-red-50 text-[#64748b] hover:text-red-500 flex items-center justify-center cursor-pointer shadow-sm"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {msg.text && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                title="Copiar texto"
+                className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center cursor-pointer shadow-sm"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-[#16a34a]" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onReply(msg)}
+              title="Responder mensagem"
+              className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center cursor-pointer shadow-sm"
+            >
+              <Reply className="w-3.5 h-3.5" />
+            </button>
+          </div>
         )}
 
         <div
@@ -648,16 +684,28 @@ const MessageBubble = React.memo(function MessageBubble({
           </div>
         </div>
 
-        {/* Botão Responder (aparece à direita nas mensagens recebidas) */}
+        {/* Botões de ação (aparecem à direita nas mensagens recebidas) */}
         {!isMe && (
-          <button
-            type="button"
-            onClick={() => onReply(msg)}
-            title="Responder mensagem"
-            className="opacity-0 group-hover:opacity-100 w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center transition-opacity shrink-0 cursor-pointer shadow-sm"
-          >
-            <Reply className="w-3.5 h-3.5" />
-          </button>
+          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity shrink-0">
+            <button
+              type="button"
+              onClick={() => onReply(msg)}
+              title="Responder mensagem"
+              className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center cursor-pointer shadow-sm"
+            >
+              <Reply className="w-3.5 h-3.5" />
+            </button>
+            {msg.text && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                title="Copiar texto"
+                className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center cursor-pointer shadow-sm"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-[#16a34a]" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -682,14 +730,97 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
 }: ChatInputFooterProps) {
   const [inputText, setInputText] = useState("");
   const [selectedAttachment, setSelectedAttachment] = useState<AttachmentDraft | null>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
+
+  const QUICK_EMOJIS = [
+    "👍", "❤️", "😂", "🙏", "🔥", "👏",
+    "🎉", "✅", "🚀", "👀", "😊", "🙌",
+    "💯", "⚡", "📌", "💼", "📞", "💬",
+    "😅", "🤔", "😍", "🥳", "👌", "✨",
+  ];
 
   useEffect(() => {
     if (replyingTo) {
       textInputRef.current?.focus();
     }
   }, [replyingTo]);
+
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+    };
+  }, []);
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : "audio/webm";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.start();
+      mediaRecorderRef.current = recorder;
+      setIsRecording(true);
+      setRecordingSeconds(0);
+      setShowEmojiPicker(false);
+      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      alert("Permissão de microfone negada ou indisponível neste navegador.");
+    }
+  };
+
+  const stopRecording = (sendAudio: boolean) => {
+    const recorder = mediaRecorderRef.current;
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (!recorder) {
+      setIsRecording(false);
+      return;
+    }
+    recorder.onstop = () => {
+      recorder.stream.getTracks().forEach((t) => t.stop());
+      if (sendAudio && audioChunksRef.current.length > 0) {
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        const reader = new FileReader();
+        reader.onload = () => {
+          const base64 = typeof reader.result === "string" ? reader.result : "";
+          if (base64) {
+            onSend("", {
+              name: `audio-${Date.now()}.webm`,
+              type: "audio",
+              size: `${Math.max(1, Math.round(blob.size / 1024))} KB`,
+              base64,
+              mimeType: recorder.mimeType || "audio/webm",
+            });
+          }
+        };
+        reader.readAsDataURL(blob);
+      }
+      audioChunksRef.current = [];
+    };
+    if (recorder.state !== "inactive") recorder.stop();
+    setIsRecording(false);
+    setRecordingSeconds(0);
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -790,47 +921,119 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="rounded-[20px] bg-[#f4f5f9] border border-[#eef0f6] focus-within:border-[#6c63ff]/50 focus-within:bg-white px-3 py-1.5 flex items-center gap-2 transition-all"
-      >
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          title="Anexar imagem, áudio ou documento"
-          className="w-9 h-9 rounded-full hover:bg-black/5 text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-        >
-          <Paperclip className="w-4 h-4" />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          onChange={handleFileChange}
-          className="hidden"
-        />
+      {/* Popover leve de Emojis Rápidos */}
+      {showEmojiPicker && !isRecording && (
+        <div className="mb-2.5 p-2.5 rounded-2xl bg-white border border-[#eef0f6] shadow-xl grid grid-cols-8 gap-1 max-w-[280px]">
+          {QUICK_EMOJIS.map((em) => (
+            <button
+              key={em}
+              type="button"
+              onClick={() => {
+                setInputText((prev) => `${prev}${em}`);
+                textInputRef.current?.focus();
+              }}
+              className="w-8 h-8 rounded-lg hover:bg-[#f1effe] flex items-center justify-center text-base transition-colors cursor-pointer"
+            >
+              {em}
+            </button>
+          ))}
+        </div>
+      )}
 
-        <input
-          ref={textInputRef}
-          type="text"
-          placeholder="Escreva sua mensagem..."
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          className="flex-1 bg-transparent px-2 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#94a3b8] outline-none"
-        />
-
-        <button
-          type="submit"
-          disabled={isSending || (!inputText.trim() && !selectedAttachment)}
-          title="Enviar mensagem"
-          className="w-9 h-9 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0 shadow-md shadow-[#6c63ff]/25 cursor-pointer"
+      {isRecording ? (
+        <div className="rounded-[20px] bg-[#fff1f2] border border-[#fecdd3] px-3 py-1.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+            <span className="text-xs font-bold text-red-600 tabular-nums">
+              Gravando áudio · {formatAudioSeconds(recordingSeconds)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => stopRecording(false)}
+              title="Cancelar gravação"
+              className="w-8 h-8 rounded-full bg-white hover:bg-red-50 text-red-500 flex items-center justify-center border border-red-200 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stopRecording(true)}
+              title="Enviar áudio"
+              className="w-9 h-9 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white flex items-center justify-center shadow-md cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-[20px] bg-[#f4f5f9] border border-[#eef0f6] focus-within:border-[#6c63ff]/50 focus-within:bg-white px-3 py-1.5 flex items-center gap-1.5 transition-all"
         >
-          {isSending ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Anexar imagem, áudio ou documento"
+            className="w-9 h-9 rounded-full hover:bg-black/5 text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <Paperclip className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowEmojiPicker((v) => !v)}
+            title="Inserir emoji"
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              showEmojiPicker
+                ? "bg-[#f1effe] text-[#6c63ff]"
+                : "hover:bg-black/5 text-[#64748b] hover:text-[#18181b]"
+            }`}
+          >
+            <Smile className="w-4 h-4" />
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+
+          <input
+            ref={textInputRef}
+            type="text"
+            placeholder="Escreva sua mensagem..."
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            className="flex-1 bg-transparent px-2 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#94a3b8] outline-none"
+          />
+
+          {inputText.trim() || selectedAttachment ? (
+            <button
+              type="submit"
+              disabled={isSending}
+              title="Enviar mensagem"
+              className="w-9 h-9 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 shrink-0 shadow-md shadow-[#6c63ff]/25 cursor-pointer"
+            >
+              {isSending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" strokeWidth={2.3} />
+              )}
+            </button>
           ) : (
-            <Send className="w-4 h-4" strokeWidth={2.3} />
+            <button
+              type="button"
+              onClick={startRecording}
+              disabled={isSending}
+              title="Gravar mensagem de voz"
+              className="w-9 h-9 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 shrink-0 shadow-md shadow-[#6c63ff]/25 cursor-pointer"
+            >
+              <Mic className="w-4 h-4" strokeWidth={2.2} />
+            </button>
           )}
-        </button>
-      </form>
+        </form>
+      )}
     </div>
   );
 });
@@ -861,6 +1064,26 @@ export default function WhatsAppPage() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [showChatSearch, setShowChatSearch] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+
+  const handleDeleteMessage = useCallback(async (msg: WhatsAppMessage) => {
+    if (!confirm("Apagar esta mensagem para todos?")) return;
+    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+    try {
+      await fetch("/api/whatsapp/message-action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chatId: msg.chatId,
+          messageId: msg.id,
+          action: "deleteForEveryone",
+        }),
+      });
+    } catch {}
+  }, []);
 
   // Reply & Highlight state
   const [replyingTo, setReplyingTo] = useState<WhatsAppMessage | null>(null);
@@ -2934,6 +3157,22 @@ export default function WhatsAppPage() {
                   <div className="flex items-center gap-2 relative shrink-0">
                     <button
                       type="button"
+                      onClick={() => {
+                        setShowChatSearch((v) => !v);
+                        setChatSearchQuery("");
+                      }}
+                      title="Buscar nesta conversa"
+                      className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                        showChatSearch
+                          ? "bg-[#6c63ff] text-white shadow-sm"
+                          : "bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#475569]"
+                      }`}
+                    >
+                      <Search className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => executeChatAction(activeChat.id, "toggleFavorite")}
                       title={
                         activeChat.isFavorite
@@ -2987,8 +3226,41 @@ export default function WhatsAppPage() {
                   </div>
                 </div>
 
+                {/* Barra de busca interna na conversa */}
+                {showChatSearch && (
+                  <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-[#eef0f6] flex items-center gap-2 shrink-0">
+                    <Search className="w-4 h-4 text-[#94a3b8] shrink-0" />
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="Buscar mensagem nesta conversa..."
+                      value={chatSearchQuery}
+                      onChange={(e) => setChatSearchQuery(e.target.value)}
+                      className="flex-1 bg-[#f4f5f9] rounded-full px-3.5 py-1.5 text-xs text-[#18181b] placeholder-[#94a3b8] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowChatSearch(false);
+                        setChatSearchQuery("");
+                      }}
+                      className="w-7 h-7 rounded-full hover:bg-[#f4f5f9] text-[#64748b] flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 {/* Área de Mensagens Clara (#f8f9fc) */}
-                <div className="flex-1 min-h-0 px-4 sm:px-7 py-5 overflow-y-auto space-y-3.5 bg-[#f8f9fc] no-scrollbar">
+                <div
+                  ref={messagesContainerRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    setShowScrollDown(distFromBottom > 240);
+                  }}
+                  className="flex-1 min-h-0 px-4 sm:px-7 py-5 overflow-y-auto space-y-3.5 bg-[#f8f9fc] no-scrollbar relative"
+                >
                   <div className="text-center my-1">
                     <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10.5px] font-medium text-[#64748b] bg-white border border-[#eef0f6] shadow-2xs">
                       <ShieldCheck className="w-3.5 h-3.5 text-[#6c63ff]" />
@@ -3031,7 +3303,13 @@ export default function WhatsAppPage() {
                       Nenhuma mensagem registrada nesta conversa. Envie uma mensagem abaixo para iniciar!
                     </div>
                   ) : (
-                    visibleMessages.map((msg) => (
+                    visibleMessages
+                      .filter((m) =>
+                        !chatSearchQuery.trim()
+                          ? true
+                          : (m.text || "").toLowerCase().includes(chatSearchQuery.toLowerCase().trim())
+                      )
+                      .map((msg) => (
                       <MessageBubble
                         key={msg.id}
                         msg={msg}
@@ -3043,8 +3321,20 @@ export default function WhatsAppPage() {
                         isHighlighted={highlightedMsgId === msg.id}
                         onReply={setReplyingTo}
                         onJumpToMessage={handleJumpToMessage}
+                        onDeleteMessage={handleDeleteMessage}
                       />
                     ))
+                  )}
+
+                  {showScrollDown && (
+                    <button
+                      type="button"
+                      onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })}
+                      title="Ir para a última mensagem"
+                      className="sticky bottom-2 float-right w-9 h-9 rounded-full bg-white border border-[#eef0f6] shadow-lg text-[#6c63ff] hover:bg-[#f1effe] flex items-center justify-center transition-all cursor-pointer z-20"
+                    >
+                      <ChevronDown className="w-5 h-5" />
+                    </button>
                   )}
 
                   {/* Balão Animado de "Digitando..." / "Gravando áudio..." */}
