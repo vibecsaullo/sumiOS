@@ -524,8 +524,9 @@ export async function fetchChatsFromEvolution(force = false) {
       .map((c: any) => {
         const id = c.remoteJid || c.id
         const isGrp = id.endsWith('@g.us')
+        // NUNCA usar c.updatedAt como fallback (updatedAt é a data de sync do banco, não da conversa)
         const ts = toUnixSeconds(
-          c.lastMessage?.messageTimestamp || c.conversationTimestamp || c.updatedAt
+          c.lastMessage?.messageTimestamp || c.conversationTimestamp
         )
         const lastMsgText = c.lastMessage ? extractText(c.lastMessage.message || c.lastMessage) : ''
         const lastFromMe = Boolean(c.lastMessage?.key?.fromMe)
@@ -577,7 +578,7 @@ export function getContacts() {
   }))
 }
 
-export async function fetchMessagesFromEvolution(chatId: string, limit = 60, page = 1) {
+export async function fetchMessagesFromEvolution(chatId: string, limit = 120, page = 1) {
   if (!chatId) return []
   const res = await evoFetch(`/chat/findMessages/${INSTANCE_NAME}`, {
     method: 'POST',
@@ -589,8 +590,10 @@ export async function fetchMessagesFromEvolution(chatId: string, limit = 60, pag
   })
 
   const records = res.data?.messages?.records || res.data?.records || (Array.isArray(res.data) ? res.data : [])
+  // Inverter os registros da página (Evolution retorna do mais novo pro mais antigo) para preservar a ordem dentro do mesmo segundo!
+  const chronologicalRecords = [...records].reverse()
   const dedupMap = new Map<string, any>()
-  for (const r of records) {
+  for (const r of chronologicalRecords) {
     const rJid = r?.key?.remoteJid || r?.remoteJid
     if (rJid && rJid !== chatId) continue
     const parsed = parseEvoMessage(r)

@@ -1958,13 +1958,22 @@ export default function WhatsAppPage() {
     }
 
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return base;
-    return base.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.lastMessage.toLowerCase().includes(q) ||
-        (cleanSearchDigits.length >= 3 && matchesPhoneSearch(c.number, cleanSearchDigits))
-    );
+    const result = !q
+      ? [...base]
+      : base.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.lastMessage.toLowerCase().includes(q) ||
+            (cleanSearchDigits.length >= 3 && matchesPhoneSearch(c.number, cleanSearchDigits))
+        );
+
+    return result.sort((a, b) => {
+      const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      if (a._ts === -1 && b._ts !== -1) return -1;
+      if (b._ts === -1 && a._ts !== -1) return 1;
+      return (b._ts || 0) - (a._ts || 0);
+    });
   }, [chats, activeFilter, searchQuery, cleanSearchDigits]);
 
   // Quick carousel contacts (top recent/favorites for mobile Dribbble header)
