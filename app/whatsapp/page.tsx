@@ -1768,14 +1768,6 @@ export default function WhatsAppPage() {
           );
           return [...manualChats, ...formattedChats];
         });
-
-        setActiveChatId((current) => {
-          if (!current) {
-            const firstUnarchived = formattedChats.find((c) => !c.archived);
-            return firstUnarchived ? firstUnarchived.id : formattedChats[0]?.id || null;
-          }
-          return current;
-        });
       }
     } catch (err) {
       console.error("Erro ao carregar conversas:", err);
