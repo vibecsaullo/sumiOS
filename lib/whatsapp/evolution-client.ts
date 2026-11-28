@@ -1056,16 +1056,22 @@ export function handleEvolutionWebhook(body: any) {
   }
 
   if (event === 'PRESENCE_UPDATE' && data?.id) {
-    const chatId = data.id
+    const rawChatId = data.id
+    const canonicalId = toCanonicalChatId(rawChatId)
     const entries = Object.values(data.presences || {}) as any[]
-    const presence = entries[0]?.lastKnownPresence || 'unavailable'
-    if (!chatId.endsWith('@g.us')) {
-      if (presence === 'available' || presence === 'composing' || presence === 'recording') {
-        g.evoOnlineUntil[chatId] = Date.now() + 45000
-      } else if (presence === 'unavailable') {
-        delete g.evoOnlineUntil[chatId]
+    const presence =
+      entries[0]?.lastKnownPresence || data?.lastKnownPresence || 'unavailable'
+
+    const targetIds = getAllLinkedJids(canonicalId)
+    for (const tid of targetIds) {
+      if (!tid.endsWith('@g.us')) {
+        if (presence === 'available' || presence === 'composing' || presence === 'recording') {
+          g.evoOnlineUntil[tid] = Date.now() + 45000
+        } else if (presence === 'unavailable') {
+          delete g.evoOnlineUntil[tid]
+        }
       }
+      g.evoEmitter.emit('presence', { chatId: tid, presence })
     }
-    g.evoEmitter.emit('presence', { chatId, presence })
   }
 }
