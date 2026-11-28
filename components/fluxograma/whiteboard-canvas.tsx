@@ -166,7 +166,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   // Interaction states
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
-  const lastCanvasClickAtRef = useRef<number>(0);
+  const panZoomRef = useRef({ pan, zoom });
+  panZoomRef.current = { pan, zoom };
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -597,30 +598,31 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     }
   }, [exportTrigger]);
 
-  // Mouse handlers on Canvas
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    if (!containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-    const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
-    const newZoom = Math.min(Math.max(zoom * zoomFactor, 0.25), 2.5);
-    const newPanX = mouseX - (mouseX - pan.x) * (newZoom / zoom);
-    const newPanY = mouseY - (mouseY - pan.y) * (newZoom / zoom);
-    setZoom(newZoom);
-    setPan({ x: newPanX, y: newPanY });
-  };
+  // Non-passive native wheel listener so Ctrl+Wheel / trackpad pinch zooms ONLY the canvas (never the browser page)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const handleNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = el.getBoundingClientRect();
+      const { pan: curPan, zoom: curZoom } = panZoomRef.current;
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+      const newZoom = Math.min(Math.max(curZoom * zoomFactor, 0.25), 2.5);
+      const newPanX = mouseX - (mouseX - curPan.x) * (newZoom / curZoom);
+      const newPanY = mouseY - (mouseY - curPan.y) * (newZoom / curZoom);
+      setZoom(newZoom);
+      setPan({ x: newPanX, y: newPanY });
+    };
+    el.addEventListener("wheel", handleNativeWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleNativeWheel);
+  }, []);
 
   const handlePointerDownCanvas = (e: React.MouseEvent) => {
-    const now = Date.now();
-    const isDoubleClickHold =
-      e.button === 0 &&
-      activeTool === "select" &&
-      now - lastCanvasClickAtRef.current < 380;
-    lastCanvasClickAtRef.current = now;
-
-    if (e.button === 1 || activeTool === "pan" || isSpacePressed || isDoubleClickHold) {
+    const isCtrlPan = (e.ctrlKey || e.metaKey) && e.button === 0;
+    if (e.button === 1 || activeTool === "pan" || isSpacePressed || isCtrlPan) {
       setIsPanning(true);
       setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
       return;
@@ -804,6 +806,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   };
 
   const handleElementPointerDown = (e: React.MouseEvent, el: CanvasElement) => {
+    if ((e.ctrlKey || e.metaKey) && e.button === 0) {
+      // Allow Ctrl + click & hold anywhere (even over nodes) to pan the board
+      setIsPanning(true);
+      setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+      return;
+    }
     e.stopPropagation();
     if (activeTool === "pan" || isSpacePressed) return;
 
@@ -898,7 +906,6 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      onWheel={handleWheel}
       onMouseDown={handlePointerDownCanvas}
       onMouseMove={handlePointerMoveCanvas}
       onMouseUp={handlePointerUpCanvas}
@@ -930,6 +937,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         <span>·</span>
         <span className="px-1.5 py-0.5 rounded bg-[#f1effe] text-[#6c63ff] font-bold">Enter</span>
         <span>irmão</span>
+        <span>·</span>
+        <span className="px-1.5 py-0.5 rounded bg-[#f1effe] text-[#6c63ff] font-bold">Ctrl + arrastar</span>
+        <span>move o quadro</span>
         <span>·</span>
         <span>Duplo clique edita</span>
       </div>
