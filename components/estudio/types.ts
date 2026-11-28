@@ -166,9 +166,12 @@ export function getLocalDateStr(offsetDays = 0): string {
 }
 
 export function formatBRL(value: number): string {
+  const safeVal = value || 0;
+  const hasCents = Math.round(Math.abs(safeVal % 1) * 100) !== 0;
   return new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: "BRL",
-    maximumFractionDigits: 0,
-  }).format(value || 0);
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(safeVal);
 }

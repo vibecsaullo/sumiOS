@@ -24,6 +24,33 @@ interface ProjectModalProps {
   knownClients?: string[];
 }
 
+function sanitizeCurrencyInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d,]/g, "");
+  const commaIdx = cleaned.indexOf(",");
+  if (commaIdx === -1) return cleaned;
+  const intPart = cleaned.slice(0, commaIdx);
+  const decPart = cleaned.slice(commaIdx + 1).replace(/,/g, "").slice(0, 2);
+  return `${intPart},${decPart}`;
+}
+
+function formatCurrencyInput(val: string): string {
+  if (!val) return "";
+  const [intPart, decPart] = val.split(",");
+  const formattedInt = intPart ? Number(intPart).toLocaleString("pt-BR") : "0";
+  return decPart !== undefined ? `R$ ${formattedInt},${decPart}` : `R$ ${formattedInt}`;
+}
+
+function parseCurrencyInput(val: string): number {
+  if (!val) return 0;
+  return Math.max(0, Number(val.replace(",", ".")) || 0);
+}
+
+function numberToCurrencyInput(num: number): string {
+  if (!num) return "";
+  const hasCents = Math.round(Math.abs(num % 1) * 100) !== 0;
+  return hasCents ? num.toFixed(2).replace(".", ",") : String(Math.round(num));
+}
+
 export const ProjectModal: React.FC<ProjectModalProps> = ({
   isOpen,
   onClose,
@@ -53,9 +80,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setClientName(projectToEdit.clientName);
       setColumnId(projectToEdit.columnId);
       setProjectType(projectToEdit.projectType);
-      setAmount(String(projectToEdit.amount || 0));
+      setAmount(numberToCurrencyInput(projectToEdit.amount || 0));
       setPaymentStatus(projectToEdit.paymentStatus);
-      setPaidAmount(String(projectToEdit.paidAmount || 0));
+      setPaidAmount(numberToCurrencyInput(projectToEdit.paidAmount || 0));
       setStartDate(projectToEdit.startDate || getLocalDateStr(0));
       setDueDate(projectToEdit.dueDate || getLocalDateStr(14));
       setPriorityTag(projectToEdit.priorityTag || "");
@@ -94,8 +121,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     e.preventDefault();
     if (!title.trim()) return;
 
-    const numericAmount = Math.max(0, Number(amount.replace(/\D/g, "")) || 0);
-    let numericPaid = Math.max(0, Number(paidAmount.replace(/\D/g, "")) || 0);
+    const numericAmount = parseCurrencyInput(amount);
+    let numericPaid = parseCurrencyInput(paidAmount);
     if (paymentStatus === "pago") numericPaid = numericAmount;
     if (paymentStatus === "pendente") numericPaid = 0;
     if (numericPaid > numericAmount && numericAmount > 0) numericPaid = numericAmount;
@@ -238,10 +265,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               </label>
               <input
                 type="text"
-                inputMode="numeric"
-                value={amount ? `R$ ${Number(amount).toLocaleString("pt-BR")}` : ""}
-                onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))}
-                placeholder="R$ 4.500"
+                inputMode="decimal"
+                value={formatCurrencyInput(amount)}
+                onChange={(e) => setAmount(sanitizeCurrencyInput(e.target.value))}
+                placeholder="R$ 4.500,00"
                 className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm font-semibold text-[#18181b] outline-none"
               />
             </div>
@@ -268,10 +295,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 </label>
                 <input
                   type="text"
-                  inputMode="numeric"
-                  value={paidAmount && Number(paidAmount) > 0 ? `R$ ${Number(paidAmount).toLocaleString("pt-BR")}` : ""}
-                  onChange={(e) => setPaidAmount(e.target.value.replace(/\D/g, ""))}
-                  placeholder="R$ 2.250"
+                  inputMode="decimal"
+                  value={formatCurrencyInput(paidAmount)}
+                  onChange={(e) => setPaidAmount(sanitizeCurrencyInput(e.target.value))}
+                  placeholder="R$ 2.250,00"
                   className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm font-semibold text-[#18181b] outline-none"
                 />
               </div>
