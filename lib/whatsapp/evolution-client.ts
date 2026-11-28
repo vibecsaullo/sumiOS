@@ -42,6 +42,7 @@ const g = global as typeof global & {
   evoMessages: Record<string, any[]>
   evoMediaCache: Record<string, string>
   evoOnlineUntil: Record<string, number>
+  evoReadAt: Record<string, number>
   evoLidToPhone: Record<string, string>
   evoPhoneToLid: Record<string, string>
   evoMeta: ChatMetaStore | null
@@ -61,6 +62,7 @@ g.evoContacts = g.evoContacts ?? {}
 g.evoMessages = g.evoMessages ?? {}
 g.evoMediaCache = g.evoMediaCache ?? {}
 g.evoOnlineUntil = g.evoOnlineUntil ?? {}
+g.evoReadAt = g.evoReadAt ?? {}
 g.evoLidToPhone = g.evoLidToPhone ?? {}
 g.evoPhoneToLid = g.evoPhoneToLid ?? {}
 g.evoMeta = g.evoMeta ?? null
@@ -649,14 +651,17 @@ export async function fetchChatsFromEvolution(force = false) {
         c.profilePicUrl || g.evoContacts[id]?.avatar || g.evoContacts[rawId]?.avatar || null
 
       const prevInMem = g.evoChats.find((ch) => ch.id === id)
+      const readAt = Math.max(g.evoReadAt[id] || 0, g.evoReadAt[rawId] || 0)
+      const wasReadLocally = readAt > 0 && ts <= readAt
       const evoUnread =
         typeof c.unreadCount === 'number' && c.unreadCount >= 0 ? c.unreadCount : undefined
-      const preservedUnread =
-        evoUnread !== undefined && evoUnread > 0
-          ? evoUnread
-          : prevInMem && prevInMem.unreadCount > 0 && ts >= (prevInMem._ts || 0)
-          ? prevInMem.unreadCount
-          : evoUnread ?? 0
+      const preservedUnread = wasReadLocally
+        ? 0
+        : evoUnread !== undefined && evoUnread > 0
+        ? evoUnread
+        : prevInMem && prevInMem.unreadCount > 0 && ts >= (prevInMem._ts || 0)
+        ? prevInMem.unreadCount
+        : evoUnread ?? 0
 
       const prev = unifiedMap.get(id)
       if (!prev) {
@@ -986,13 +991,33 @@ export async function performChatAction(chatId: string, action: string, payload?
   const idx = g.evoChats.findIndex((c) => c.id === chatId)
 
   switch (action) {
-    case 'markRead':
+    case 'markRead': {
+      const nowSec = Math.floor(Date.now() / 1000)
+      for (const jid of getAllLinkedJids(chatId)) {
+        g.evoReadAt[jid] = nowSec
+      }
       if (idx >= 0) g.evoChats[idx].unreadCount = 0
-      await evoFetch(`/chat/markMessageAsRead/${INSTANCE_NAME}`, {
-        method: 'POST',
-        body: JSON.stringify({ readMessages: [{ remoteJid: chatId, fromMe: false, id: payload?.id || '' }] }),
-      }).catch(() => {})
+      const msgs = (g.evoMessages[chatId] || []).filter((m) => m.sender === 'client').slice(-5)
+      const readMessages = msgs.map((m) => ({
+        remoteJid: chatId,
+        fromMe: false,
+        id: m.id,
+      }))
+      if (readMessages.length > 0) {
+        await evoFetch(`/chat/markMessageAsRead/${INSTANCE_NAME}`, {
+          method: 'POST',
+          body: JSON.stringify({ readMessages }),
+        }).catch(() => {})
+      }
       break
+    }
+    case 'markUnread': {
+      for (const jid of getAllLinkedJids(chatId)) {
+        delete g.evoReadAt[jid]
+      }
+      if (idx >= 0) g.evoChats[idx].unreadCount = Math.max(1, g.evoChats[idx].unreadCount || 1)
+      break
+    }
     case 'archive':
     case 'unarchive': {
       const archive = action === 'archive'
