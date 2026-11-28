@@ -31,6 +31,8 @@ interface ChatMetaStore {
   deleted: string[]
   clearedAt: Record<string, number>
   mutedUntil: Record<string, number>
+  readAt: Record<string, number>
+  unreadBase: Record<string, number>
 }
 
 const g = global as typeof global & {
@@ -45,6 +47,7 @@ const g = global as typeof global & {
   evoOnlineUntil: Record<string, number>
   evoReadAt: Record<string, number>
   evoUnreadBase: Record<string, number>
+  evoLastRawEvoUnread: Record<string, number>
   evoLidToPhone: Record<string, string>
   evoPhoneToLid: Record<string, string>
   evoMeta: ChatMetaStore | null
@@ -66,6 +69,7 @@ g.evoMediaCache = g.evoMediaCache ?? {}
 g.evoOnlineUntil = g.evoOnlineUntil ?? {}
 g.evoReadAt = g.evoReadAt ?? {}
 g.evoUnreadBase = g.evoUnreadBase ?? {}
+g.evoLastRawEvoUnread = g.evoLastRawEvoUnread ?? {}
 g.evoLidToPhone = g.evoLidToPhone ?? {}
 g.evoPhoneToLid = g.evoPhoneToLid ?? {}
 g.evoMeta = g.evoMeta ?? null
@@ -117,6 +121,8 @@ function loadMetaStore(): ChatMetaStore {
         deleted: Array.isArray(parsed.deleted) ? parsed.deleted : [],
         clearedAt: parsed.clearedAt && typeof parsed.clearedAt === 'object' ? parsed.clearedAt : {},
         mutedUntil: parsed.mutedUntil && typeof parsed.mutedUntil === 'object' ? parsed.mutedUntil : {},
+        readAt: parsed.readAt && typeof parsed.readAt === 'object' ? parsed.readAt : {},
+        unreadBase: parsed.unreadBase && typeof parsed.unreadBase === 'object' ? parsed.unreadBase : {},
       }
       return g.evoMeta
     } catch {}
@@ -129,6 +135,8 @@ function loadMetaStore(): ChatMetaStore {
     deleted: [],
     clearedAt: {},
     mutedUntil: {},
+    readAt: {},
+    unreadBase: {},
   }
   return g.evoMeta
 }
@@ -658,15 +666,34 @@ export async function fetchChatsFromEvolution(force = false) {
         c.profilePicUrl || g.evoContacts[id]?.avatar || g.evoContacts[rawId]?.avatar || null
 
       const prevInMem = g.evoChats.find((ch) => ch.id === id)
-      const readAt = Math.max(g.evoReadAt[id] || 0, g.evoReadAt[rawId] || 0)
+      const metaStore = loadMetaStore()
+      const readAt = Math.max(
+        metaStore.readAt[id] || 0,
+        metaStore.readAt[rawId] || 0,
+        g.evoReadAt[id] || 0,
+        g.evoReadAt[rawId] || 0
+      )
       const wasReadLocally = readAt > 0 && ts <= readAt
       const evoUnread =
         typeof c.unreadCount === 'number' && c.unreadCount >= 0 ? c.unreadCount : undefined
+      if (evoUnread !== undefined) {
+        g.evoLastRawEvoUnread[rawId] = evoUnread
+      }
       let preservedUnread = 0
       if (wasReadLocally) {
         preservedUnread = 0
+        if (evoUnread !== undefined && metaStore.unreadBase[rawId] !== evoUnread) {
+          metaStore.unreadBase[rawId] = evoUnread
+          g.evoUnreadBase[rawId] = evoUnread
+          saveMetaStore(metaStore)
+        }
       } else if (readAt > 0 && ts > readAt) {
-        const base = Math.max(g.evoUnreadBase[id] || 0, g.evoUnreadBase[rawId] || 0)
+        const base =
+          metaStore.unreadBase[rawId] ??
+          metaStore.unreadBase[id] ??
+          g.evoUnreadBase[rawId] ??
+          g.evoUnreadBase[id] ??
+          0
         const newerInMem = (g.evoMessages[id] || []).filter(
           (m) => m.sender === 'client' && (m._ts || 0) > readAt
         ).length
@@ -676,7 +703,9 @@ export async function fetchChatsFromEvolution(force = false) {
             deltaFromEvo = evoUnread - base
           } else {
             // Evolution zerou o banco interno quando marcou como lido; usar evoUnread direto
-            g.evoUnreadBase[id] = 0
+            metaStore.unreadBase[rawId] = 0
+            g.evoUnreadBase[rawId] = 0
+            saveMetaStore(metaStore)
             deltaFromEvo = evoUnread
           }
         }
@@ -1027,12 +1056,17 @@ export async function performChatAction(chatId: string, action: string, payload?
 
   switch (action) {
     case 'markRead': {
-      const nowSec = Math.floor(Date.now() / 1000)
-      const currentRawEvo = idx >= 0 ? (g.evoChats[idx]._rawEvoUnread ?? g.evoChats[idx].unreadCount ?? 0) : 0
+      const lastMsgTs = idx >= 0 ? g.evoChats[idx]._ts || 0 : 0
+      const nowSec = Math.max(Math.floor(Date.now() / 1000), lastMsgTs)
+      const fallbackRaw = idx >= 0 ? (g.evoChats[idx]._rawEvoUnread ?? g.evoChats[idx].unreadCount ?? 0) : 0
       for (const jid of getAllLinkedJids(chatId)) {
+        const rawForJid = g.evoLastRawEvoUnread[jid] ?? fallbackRaw
         g.evoReadAt[jid] = nowSec
-        g.evoUnreadBase[jid] = currentRawEvo
+        meta.readAt[jid] = nowSec
+        g.evoUnreadBase[jid] = rawForJid
+        meta.unreadBase[jid] = rawForJid
       }
+      saveMetaStore(meta)
       if (idx >= 0) g.evoChats[idx].unreadCount = 0
       const msgs = (g.evoMessages[chatId] || []).filter((m) => m.sender === 'client').slice(-10)
       const linkedJids = getAllLinkedJids(chatId)
@@ -1053,7 +1087,11 @@ export async function performChatAction(chatId: string, action: string, payload?
     case 'markUnread': {
       for (const jid of getAllLinkedJids(chatId)) {
         delete g.evoReadAt[jid]
+        delete meta.readAt[jid]
+        delete g.evoUnreadBase[jid]
+        delete meta.unreadBase[jid]
       }
+      saveMetaStore(meta)
       if (idx >= 0) g.evoChats[idx].unreadCount = Math.max(1, g.evoChats[idx].unreadCount || 1)
       break
     }
@@ -1280,9 +1318,11 @@ export function handleEvolutionWebhook(body: any) {
       }
 
       const idx = g.evoChats.findIndex((c) => c.id === chatId)
+      const readAt = Math.max(meta.readAt[chatId] || 0, g.evoReadAt[chatId] || 0)
+      const isBeforeReadAt = readAt > 0 && parsed._ts > 0 && parsed._ts <= readAt
       if (idx >= 0) {
         const nextUnread =
-          parsed.sender === 'me'
+          parsed.sender === 'me' || isBeforeReadAt
             ? 0
             : alreadySeen
             ? g.evoChats[idx].unreadCount || 0
@@ -1302,7 +1342,7 @@ export function handleEvolutionWebhook(body: any) {
           avatar: g.evoContacts[chatId]?.avatar || null,
           lastMessage: parsed.text,
           timestamp: parsed.timestamp,
-          unreadCount: parsed.sender === 'me' ? 0 : 1,
+          unreadCount: parsed.sender === 'me' || isBeforeReadAt ? 0 : 1,
           online: false,
           isGroup: chatId.endsWith('@g.us'),
           archived: false,
