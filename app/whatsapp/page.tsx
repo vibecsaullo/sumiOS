@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { getDocumentBlob } from "@/lib/document-storage";
 import {
   MessageCircle,
   MessageSquare,
@@ -907,6 +908,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [fileAccept, setFileAccept] = useState<string>("*/*");
   const [showDocsModal, setShowDocsModal] = useState(false);
+  const [docsModalError, setDocsModalError] = useState<string | null>(null);
   const [sumiosDocs, setSumiosDocs] = useState<
     Array<{ id: string; title: string; subtitle: string; kind: "doc" | "sop"; base64?: string; textContent?: string; mimeType?: string }>
   >([]);
@@ -920,6 +922,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
 
   const openSumiosDocsModal = () => {
     setShowAttachMenu(false);
+    setDocsModalError(null);
     try {
       const items: Array<{
         id: string;
@@ -969,30 +972,62 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
     setShowDocsModal(true);
   };
 
-  const handleSelectSumiosDoc = (item: (typeof sumiosDocs)[number]) => {
-    if (item.base64) {
+  const handleSelectSumiosDoc = async (item: (typeof sumiosDocs)[number]) => {
+    let dataUrl = item.base64;
+    let resolvedMime = item.mimeType || "application/octet-stream";
+    let resolvedSize = "SumiOS Docs";
+
+    if (!dataUrl && item.kind === "doc") {
+      try {
+        const blob = await getDocumentBlob(item.id);
+        if (blob) {
+          resolvedMime = blob.type || resolvedMime;
+          resolvedSize =
+            blob.size < 1024 * 1024
+              ? `${Math.max(1, Math.round(blob.size / 1024))} KB`
+              : `${(blob.size / (1024 * 1024)).toFixed(1)} MB`;
+          dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+        }
+      } catch {}
+    }
+
+    if (dataUrl) {
       setSelectedAttachment({
         name: item.title,
-        type: item.mimeType?.startsWith("image/") ? "image" : "document",
-        size: "SumiOS Docs",
-        base64: item.base64,
-        mimeType: item.mimeType || "application/octet-stream",
+        type: resolvedMime.startsWith("image/") ? "image" : "document",
+        size: resolvedSize,
+        base64: dataUrl,
+        mimeType: resolvedMime,
       });
-    } else {
+      setShowDocsModal(false);
+      return;
+    }
+
+    if (item.kind === "sop") {
       const content = item.textContent || item.title;
       const b64 =
         typeof window !== "undefined"
           ? `data:text/plain;base64,${btoa(unescape(encodeURIComponent(content)))}`
           : "";
       setSelectedAttachment({
-        name: item.title.includes(".") ? item.title : `${item.title}.txt`,
+        name: `${item.title.replace(/\.[^.]+$/, "")}.txt`,
         type: "document",
         size: `${Math.max(1, Math.round(content.length / 1024))} KB`,
         base64: b64,
         mimeType: "text/plain",
       });
+      setShowDocsModal(false);
+      return;
     }
-    setShowDocsModal(false);
+
+    setDocsModalError(
+      "Este documento ainda não tem o arquivo real salvo. Reenvie-o na aba Documentos primeiro."
+    );
   };
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -1203,6 +1238,11 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+          {docsModalError && (
+            <div className="mb-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800">
+              {docsModalError}
+            </div>
+          )}
           <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
             {sumiosDocs.length === 0 ? (
               <p className="text-xs text-[#94a3b8] py-4 text-center">
