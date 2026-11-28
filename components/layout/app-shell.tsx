@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { SidebarDock } from "./sidebar-dock";
 import { TopNavbar } from "./top-navbar";
 import { QuickCreateModal } from "@/components/modals/quick-create-modal";
+import { ActivationChecklist } from "@/components/onboarding/activation-checklist";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -53,6 +54,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           console.log("Selected action:", actionId);
         }}
       />
+
+      {/* Onboarding Aha! Moment Floating Checklist */}
+      <ActivationChecklist />
     </div>
   );
 };
