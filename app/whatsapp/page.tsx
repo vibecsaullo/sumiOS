@@ -1472,14 +1472,11 @@ export default function WhatsAppPage() {
     [messages, visibleMsgLimit]
   );
 
-  // Poll status every 3s ONLY when not connected and SSE is not open
+  // Poll status every 2.5s ONLY when not connected (auto-enters chat right after scanning QR)
   useEffect(() => {
     if (status === "connected") return;
 
     const interval = setInterval(async () => {
-      if (sseRef.current && sseRef.current.readyState === 1 && qrCode) {
-        return;
-      }
       try {
         const res = await fetch("/api/whatsapp/status");
         if (res.ok) {
@@ -1503,7 +1500,7 @@ export default function WhatsAppPage() {
           }
         }
       } catch {}
-    }, 3000);
+    }, 2500);
 
     return () => clearInterval(interval);
   }, [status, qrCode, fetchChats]);

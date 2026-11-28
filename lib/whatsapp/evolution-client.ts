@@ -135,21 +135,30 @@ function toUnixSeconds(ts: any): number {
 function formatTime(ts: any): string {
   const sec = toUnixSeconds(ts)
   if (!sec) return ''
-  return new Date(sec * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  return new Date(sec * 1000).toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Cuiaba',
+  })
 }
 
 export function formatChatTimestamp(ts: any): string {
   const sec = toUnixSeconds(ts)
   if (!sec) return ''
   const date = new Date(sec * 1000)
-  const now = new Date()
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const yesterdayStart = todayStart - 86400 * 1000
-  if (date.getTime() >= todayStart) {
-    return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  const tz = 'America/Cuiaba'
+  const fmtDay = (d: Date) =>
+    d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: tz })
+
+  const todayStr = fmtDay(new Date())
+  const yesterdayStr = fmtDay(new Date(Date.now() - 86400 * 1000))
+  const msgDayStr = fmtDay(date)
+
+  if (msgDayStr === todayStr) {
+    return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: tz })
   }
-  if (date.getTime() >= yesterdayStart) return 'Ontem'
-  return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  if (msgDayStr === yesterdayStr) return 'Ontem'
+  return msgDayStr
 }
 
 function unwrapMessage(message: any): any {
@@ -456,35 +465,37 @@ export async function fetchChatsFromEvolution(force = false) {
 
   const rawChats = Array.isArray(chatsRes.data) ? chatsRes.data : []
 
-  // 2. Buscar nomes apenas dos contatos que têm chats abertos (evita timeout de 10k+ contatos)
+  // 2. Buscar nomes reais dos contatos na Evolution API (um por chat faltante em lotes de 8 — Evolution não aceita {in:[...]})
   const missingContactIds = rawChats
     .map((c: any) => c.remoteJid || c.id)
     .filter((id: string) => id && !id.endsWith('@g.us') && !g.evoContacts[id]?.name)
+    .slice(0, 60)
 
   if (missingContactIds.length > 0) {
-    try {
-      const contactsRes = await evoFetch(
-        `/chat/findContacts/${INSTANCE_NAME}`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ where: { remoteJid: { in: missingContactIds.slice(0, 150) } } }),
-        },
-        10000
-      )
-      if (Array.isArray(contactsRes.data)) {
-        for (const c of contactsRes.data) {
-          const id = c.remoteJid || c.id
-          if (!id) continue
-          const resolvedName = c.name || c.pushName || c.verifiedName
-          if (resolvedName || c.profilePicUrl) {
-            g.evoContacts[id] = {
-              name: resolvedName || g.evoContacts[id]?.name || id.split('@')[0],
-              avatar: c.profilePicUrl || g.evoContacts[id]?.avatar,
+    for (let i = 0; i < missingContactIds.length; i += 8) {
+      const batch = missingContactIds.slice(i, i + 8)
+      await Promise.allSettled(
+        batch.map(async (jid: string) => {
+          try {
+            const cRes = await evoFetch(
+              `/chat/findContacts/${INSTANCE_NAME}`,
+              { method: 'POST', body: JSON.stringify({ where: { remoteJid: jid } }) },
+              5000
+            )
+            const first = Array.isArray(cRes.data) ? cRes.data[0] : null
+            if (first) {
+              const resolvedName = first.name || first.pushName || first.verifiedName
+              if (resolvedName || first.profilePicUrl) {
+                g.evoContacts[jid] = {
+                  name: resolvedName || g.evoContacts[jid]?.name || jid.split('@')[0],
+                  avatar: first.profilePicUrl || g.evoContacts[jid]?.avatar,
+                }
+              }
             }
-          }
-        }
-      }
-    } catch {}
+          } catch {}
+        })
+      )
+    }
   }
 
   if (rawChats.length > 0) {
