@@ -94,8 +94,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     e.preventDefault();
     if (!title.trim()) return;
 
-    const numericAmount = Math.max(0, Number(amount.replace(/[^\d.,]/g, "").replace(",", ".")) || 0);
-    let numericPaid = Math.max(0, Number(paidAmount.replace(/[^\d.,]/g, "").replace(",", ".")) || 0);
+    const numericAmount = Math.max(0, Number(amount.replace(/\D/g, "")) || 0);
+    let numericPaid = Math.max(0, Number(paidAmount.replace(/\D/g, "")) || 0);
     if (paymentStatus === "pago") numericPaid = numericAmount;
     if (paymentStatus === "pendente") numericPaid = 0;
     if (numericPaid > numericAmount && numericAmount > 0) numericPaid = numericAmount;
@@ -237,13 +237,12 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 Valor Total (R$)
               </label>
               <input
-                type="number"
-                min="0"
-                step="50"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="4500"
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] outline-none"
+                type="text"
+                inputMode="numeric"
+                value={amount ? `R$ ${Number(amount).toLocaleString("pt-BR")}` : ""}
+                onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))}
+                placeholder="R$ 4.500"
+                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm font-semibold text-[#18181b] outline-none"
               />
             </div>
 
@@ -268,13 +267,12 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                   Já Recebido (R$)
                 </label>
                 <input
-                  type="number"
-                  min="0"
-                  step="50"
-                  value={paidAmount}
-                  onChange={(e) => setPaidAmount(e.target.value)}
-                  placeholder="2250"
-                  className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] outline-none"
+                  type="text"
+                  inputMode="numeric"
+                  value={paidAmount && Number(paidAmount) > 0 ? `R$ ${Number(paidAmount).toLocaleString("pt-BR")}` : ""}
+                  onChange={(e) => setPaidAmount(e.target.value.replace(/\D/g, ""))}
+                  placeholder="R$ 2.250"
+                  className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm font-semibold text-[#18181b] outline-none"
                 />
               </div>
             ) : (
