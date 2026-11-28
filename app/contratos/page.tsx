@@ -19,6 +19,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SelectPill } from "@/components/ui/select-pill";
 import {
   saveDocumentBlob,
   getDocumentBlob,
@@ -798,15 +799,15 @@ export default function ContratosPage() {
                   <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                     Status
                   </label>
-                  <select
+                  <SelectPill
                     value={modalStatus}
-                    onChange={(e) => setModalStatus(e.target.value as ContractStatus)}
-                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none"
-                  >
-                    <option value="awaiting_signature">Esperando assinatura</option>
-                    <option value="drafts">Rascunhos</option>
-                    <option value="signed">Assinados</option>
-                  </select>
+                    onChange={(val) => setModalStatus(val as ContractStatus)}
+                    options={[
+                      { value: "awaiting_signature", label: "Esperando assinatura" },
+                      { value: "drafts", label: "Rascunhos" },
+                      { value: "signed", label: "Assinados" },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -866,17 +867,19 @@ export default function ContratosPage() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <select
+                  <SelectPill
+                    compact
                     value={previewContract.status}
-                    onChange={(e) =>
-                      handleStatusChange(previewContract.id, e.target.value as ContractStatus)
+                    onChange={(val) =>
+                      handleStatusChange(previewContract.id, val as ContractStatus)
                     }
-                    className="bg-[#f8f9fc] border border-[#eef0f6] rounded-full px-3 py-1.5 text-xs font-semibold text-[#18181b] outline-none"
-                  >
-                    <option value="awaiting_signature">Esperando assinatura</option>
-                    <option value="drafts">Rascunhos</option>
-                    <option value="signed">Assinados</option>
-                  </select>
+                    options={[
+                      { value: "awaiting_signature", label: "Esperando assinatura" },
+                      { value: "drafts", label: "Rascunhos" },
+                      { value: "signed", label: "Assinados" },
+                    ]}
+                    className="w-44"
+                  />
                   <button
                     type="button"
                     onClick={() => setPreviewContract(null)}

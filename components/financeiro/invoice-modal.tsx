@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Trash2 } from "lucide-react";
 import { Invoice } from "./types";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 
 interface InvoiceModalProps {
   isOpen: boolean;
@@ -157,13 +158,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Data de Vencimento *
               </label>
-              <input
-                type="date"
-                required
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-all"
-              />
+              <DatePicker value={dueDate} onChange={setDueDate} />
             </div>
           </div>
 

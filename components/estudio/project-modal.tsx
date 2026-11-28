@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from "react";
 import { X, Plus, Trash2, Check, FolderKanban } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import { SelectPill } from "@/components/ui/select-pill";
 import {
   StudioProject,
   StudioColumnId,
@@ -189,49 +191,43 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Etapa
               </label>
-              <select
+              <SelectPill
                 value={columnId}
-                onChange={(e) => setColumnId(e.target.value as StudioColumnId)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-4 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none"
-              >
-                {STUDIO_COLUMNS.map((col) => (
-                  <option key={col.id} value={col.id}>
-                    {col.title}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setColumnId(val as StudioColumnId)}
+                options={STUDIO_COLUMNS.map((col) => ({ value: col.id, label: col.title }))}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Tipo
               </label>
-              <select
+              <SelectPill
                 value={projectType}
-                onChange={(e) => setProjectType(e.target.value as ProjectType)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-4 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none"
-              >
-                <option value="design">Design UI/UX</option>
-                <option value="dev">Desenvolvimento</option>
-                <option value="branding">Branding</option>
-                <option value="other">Outro</option>
-              </select>
+                onChange={(val) => setProjectType(val as ProjectType)}
+                options={[
+                  { value: "design", label: "Design UI/UX" },
+                  { value: "dev", label: "Desenvolvimento" },
+                  { value: "branding", label: "Branding" },
+                  { value: "other", label: "Outro" },
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Prioridade
               </label>
-              <select
+              <SelectPill
                 value={priorityTag || ""}
-                onChange={(e) => setPriorityTag(e.target.value as StudioProject["priorityTag"])}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-4 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none"
-              >
-                <option value="Em dia">Em dia</option>
-                <option value="Atenção">Atenção</option>
-                <option value="Urgente">Urgente</option>
-                <option value="">Sem tag</option>
-              </select>
+                onChange={(val) => setPriorityTag(val as StudioProject["priorityTag"])}
+                options={[
+                  { value: "Em dia", label: "Em dia" },
+                  { value: "Atenção", label: "Atenção" },
+                  { value: "Urgente", label: "Urgente" },
+                  { value: "", label: "Sem tag" },
+                ]}
+              />
             </div>
           </div>
 
@@ -255,15 +251,15 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Pagamento
               </label>
-              <select
+              <SelectPill
                 value={paymentStatus}
-                onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-4 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none"
-              >
-                <option value="pendente">Pendente</option>
-                <option value="parcelado">Parcelado</option>
-                <option value="pago">Pago</option>
-              </select>
+                onChange={(val) => setPaymentStatus(val as PaymentStatus)}
+                options={[
+                  { value: "pendente", label: "Pendente" },
+                  { value: "parcelado", label: "Parcelado" },
+                  { value: "pago", label: "Pago" },
+                ]}
+              />
             </div>
 
             {paymentStatus === "parcelado" ? (
@@ -282,57 +278,36 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 />
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 sm:col-span-1">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-                    Início
-                  </label>
-                  <input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-3 py-2.5 text-xs text-[#18181b] outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-                    Entrega
-                  </label>
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-3 py-2.5 text-xs text-[#18181b] outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
+                  Entrega
+                </label>
+                <DatePicker value={dueDate} onChange={setDueDate} />
               </div>
             )}
           </div>
 
-          {paymentStatus === "parcelado" && (
-            <div className="grid grid-cols-2 gap-4">
+          {paymentStatus === "parcelado" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                   Data de Início
                 </label>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-4 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none"
-                />
+                <DatePicker value={startDate} onChange={setStartDate} />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                   Prazo de Entrega
                 </label>
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-4 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none"
-                />
+                <DatePicker value={dueDate} onChange={setDueDate} />
               </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
+                Data de Início
+              </label>
+              <DatePicker value={startDate} onChange={setStartDate} />
             </div>
           )}
 

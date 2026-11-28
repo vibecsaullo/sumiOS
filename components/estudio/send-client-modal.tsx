@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { X, Send, Copy, Check, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SelectPill } from "@/components/ui/select-pill";
 import { StudioProject, STUDIO_COLUMNS, formatBRL } from "./types";
 
 interface SendClientModalProps {
@@ -104,17 +105,14 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
               <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Selecionar Projeto
               </label>
-              <select
+              <SelectPill
                 value={selectedId}
-                onChange={(e) => setSelectedId(e.target.value)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:border-[#6c63ff] rounded-full px-4 py-2.5 text-sm text-[#18181b] outline-none"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title} — {p.clientName}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedId}
+                options={projects.map((p) => ({
+                  value: p.id,
+                  label: `${p.title} — ${p.clientName}`,
+                }))}
+              />
             </div>
 
             <div>

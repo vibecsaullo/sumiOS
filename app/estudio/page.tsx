@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
+import { SelectPill } from "@/components/ui/select-pill";
 import { PastelCard } from "@/components/ui/pastel-card";
 import {
   StudioProject,
@@ -801,19 +802,18 @@ export default function EstudioPage() {
                           {p.clientName}
                         </td>
                         <td className="px-4 py-4">
-                          <select
+                          <SelectPill
+                            compact
                             value={p.columnId}
-                            onChange={(e) =>
-                              handleMoveColumn(p.id, e.target.value as StudioColumnId)
+                            onChange={(val) =>
+                              handleMoveColumn(p.id, val as StudioColumnId)
                             }
-                            className="bg-[#f4f5f9] border border-[#eef0f6] rounded-full px-3 py-1.5 text-xs font-semibold text-[#18181b] outline-none cursor-pointer"
-                          >
-                            {STUDIO_COLUMNS.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.title}
-                              </option>
-                            ))}
-                          </select>
+                            options={STUDIO_COLUMNS.map((c) => ({
+                              value: c.id,
+                              label: c.title,
+                            }))}
+                            className="w-44"
+                          />
                         </td>
                         <td className="px-4 py-4">
                           <span

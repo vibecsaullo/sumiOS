@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { CalendarEvent } from "./types";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 
 interface EventModalProps {
   isOpen: boolean;
@@ -218,13 +219,7 @@ export const EventModal: React.FC<EventModalProps> = ({
               <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Data *
               </label>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-all"
-              />
+              <DatePicker value={date} onChange={setDate} />
             </div>
 
             <div>
