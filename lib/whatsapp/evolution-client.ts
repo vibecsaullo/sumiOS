@@ -28,6 +28,8 @@ interface ChatMetaStore {
   lists: Record<string, string[]>
   blocked: string[]
   archived: string[]
+  deleted: string[]
+  clearedAt: Record<string, number>
 }
 
 const g = global as typeof global & {
@@ -107,11 +109,20 @@ function loadMetaStore(): ChatMetaStore {
         lists: parsed.lists && typeof parsed.lists === 'object' ? parsed.lists : {},
         blocked: Array.isArray(parsed.blocked) ? parsed.blocked : [],
         archived: Array.isArray(parsed.archived) ? parsed.archived : [],
+        deleted: Array.isArray(parsed.deleted) ? parsed.deleted : [],
+        clearedAt: parsed.clearedAt && typeof parsed.clearedAt === 'object' ? parsed.clearedAt : {},
       }
       return g.evoMeta
     } catch {}
   }
-  g.evoMeta = { favorites: [], lists: { 'Leads Quentes': [], Clientes: [] }, blocked: [], archived: [] }
+  g.evoMeta = {
+    favorites: [],
+    lists: { 'Leads Quentes': [], Clientes: [] },
+    blocked: [],
+    archived: [],
+    deleted: [],
+    clearedAt: {},
+  }
   return g.evoMeta
 }
 
@@ -518,13 +529,17 @@ function decorateChats(rawChats: any[]): any[] {
   const meta = loadMetaStore()
   const now = Date.now()
   return rawChats
+    .filter((c) => !meta.deleted?.includes(c.id))
     .map((c) => {
+      const clearedTs = meta.clearedAt?.[c.id] || 0
+      const wasCleared = clearedTs > 0 && (c._ts || 0) <= clearedTs
       const listNames: string[] = []
       for (const [lname, members] of Object.entries(meta.lists || {})) {
         if (Array.isArray(members) && members.includes(c.id)) listNames.push(lname)
       }
       return {
         ...c,
+        lastMessage: wasCleared ? '' : c.lastMessage,
         name: g.evoContacts[c.id]?.name || c.name || c.id.split('@')[0],
         avatar: g.evoContacts[c.id]?.avatar || c.avatar || null,
         online: !c.isGroup && Boolean(g.evoOnlineUntil[c.id] && g.evoOnlineUntil[c.id] > now),
@@ -742,7 +757,11 @@ export async function fetchMessagesFromEvolution(chatId: string, limit = 120, pa
       dedupMap.set(parsed.id, parsed)
     }
   }
-  const parsedList = Array.from(dedupMap.values()).sort((a: any, b: any) => a._ts - b._ts)
+  const meta = loadMetaStore()
+  const clearedTs = meta.clearedAt?.[chatId] || 0
+  const parsedList = Array.from(dedupMap.values())
+    .filter((m: any) => !clearedTs || (m._ts || 0) > clearedTs)
+    .sort((a: any, b: any) => a._ts - b._ts)
 
   if (page === 1) {
     g.evoMessages[chatId] = parsedList
@@ -979,14 +998,28 @@ export async function performChatAction(chatId: string, action: string, payload?
         saveMetaStore(meta)
       }
       break
-    case 'clear':
+    case 'clear': {
+      const nowSec = Math.floor(Date.now() / 1000)
+      meta.clearedAt[chatId] = nowSec
+      saveMetaStore(meta)
       g.evoMessages[chatId] = []
       if (idx >= 0) g.evoChats[idx].lastMessage = ''
       break
-    case 'delete':
+    }
+    case 'delete': {
+      for (const jid of getAllLinkedJids(chatId)) {
+        if (!meta.deleted.includes(jid)) meta.deleted.push(jid)
+        meta.clearedAt[jid] = Math.floor(Date.now() / 1000)
+      }
+      saveMetaStore(meta)
       g.evoChats = g.evoChats.filter((c) => c.id !== chatId)
       delete g.evoMessages[chatId]
+      await evoFetch(`/chat/archiveChat/${INSTANCE_NAME}`, {
+        method: 'POST',
+        body: JSON.stringify({ chat: chatId, archive: true }),
+      }).catch(() => {})
       break
+    }
   }
 
   g.evoEmitter.emit('chats_update')
@@ -1096,6 +1129,11 @@ export function handleEvolutionWebhook(body: any) {
       if (!item?.key?.remoteJid) continue
       const rawJid = item.key.remoteJid
       const chatId = toCanonicalChatId(rawJid, item.key.remoteJidAlt)
+      const meta = loadMetaStore()
+      if (meta.deleted?.includes(chatId)) {
+        meta.deleted = meta.deleted.filter((id) => id !== chatId)
+        saveMetaStore(meta)
+      }
       if (!item.key.fromMe && item.pushName && !g.evoContacts[chatId]?.name) {
         g.evoContacts[chatId] = { ...g.evoContacts[chatId], name: item.pushName }
       }
