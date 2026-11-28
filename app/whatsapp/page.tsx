@@ -62,6 +62,7 @@ import {
 } from "@/lib/whatsapp/types";
 import type { Lead, Column } from "@/components/leads/types";
 import { LeadModal } from "@/components/leads/lead-modal";
+import { ConfirmModal } from "@/components/ui/confirm-modal";
 
 const DEFAULT_LEADS_COLUMNS: Column[] = [
   { id: "chegou", title: "Chegou", subtitle: "Alguém te procurou", dotColor: "#6c63ff", order: 0 },
@@ -1366,6 +1367,38 @@ export default function WhatsAppPage() {
   const [leadsData, setLeadsData] = useState<Lead[]>([]);
   const [showLeadModal, setShowLeadModal] = useState(false);
 
+  const [confirmState, setConfirmState] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    tone: "danger" | "primary";
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "Tem certeza?",
+    message: "",
+    tone: "danger",
+    onConfirm: () => {},
+  });
+
+  const openConfirm = useCallback(
+    (opts: {
+      title?: string;
+      message: string;
+      tone?: "danger" | "primary";
+      onConfirm: () => void;
+    }) => {
+      setConfirmState({
+        isOpen: true,
+        title: opts.title || "Tem certeza?",
+        message: opts.message,
+        tone: opts.tone || "danger",
+        onConfirm: opts.onConfirm,
+      });
+    },
+    []
+  );
+
   const loadLeadsFromStorage = useCallback(() => {
     if (typeof window === "undefined") return;
     try {
@@ -1497,21 +1530,30 @@ export default function WhatsAppPage() {
     [leadsData, persistLeads]
   );
 
-  const handleDeleteMessage = useCallback(async (msg: WhatsAppMessage) => {
-    if (!confirm("Apagar esta mensagem para todos?")) return;
-    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
-    try {
-      await fetch("/api/whatsapp/message-action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chatId: msg.chatId,
-          messageId: msg.id,
-          action: "deleteForEveryone",
-        }),
+  const handleDeleteMessage = useCallback(
+    (msg: WhatsAppMessage) => {
+      openConfirm({
+        title: "Tem certeza?",
+        message: "Deseja apagar esta mensagem para todos?",
+        tone: "danger",
+        onConfirm: async () => {
+          setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+          try {
+            await fetch("/api/whatsapp/message-action", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chatId: msg.chatId,
+                messageId: msg.id,
+                action: "deleteForEveryone",
+              }),
+            });
+          } catch {}
+        },
       });
-    } catch {}
-  }, []);
+    },
+    [openConfirm]
+  );
 
   // Reply & Highlight state
   const [replyingTo, setReplyingTo] = useState<WhatsAppMessage | null>(null);
@@ -2216,24 +2258,30 @@ export default function WhatsAppPage() {
   }, [activePresence]);
 
   // Disconnect session
-  const handleDisconnect = async () => {
-    if (!confirm("Deseja realmente desconectar a sessão do WhatsApp?")) return;
-    try {
-      setIsDisconnecting(true);
-      await fetch("/api/whatsapp/disconnect", { method: "POST" });
-      setStatus("disconnected");
-      setProfile(null);
-      setMessages([]);
-      setChats([]);
-      setActiveChatId(null);
-      setLoadedMedia({});
-      hasInitialSyncedRef.current = false;
-      fetchQrCode();
-    } catch (err) {
-      console.error("Erro ao desconectar:", err);
-    } finally {
-      setIsDisconnecting(false);
-    }
+  const handleDisconnect = () => {
+    openConfirm({
+      title: "Tem certeza?",
+      message: "Deseja realmente desconectar a sessão do WhatsApp?",
+      tone: "danger",
+      onConfirm: async () => {
+        try {
+          setIsDisconnecting(true);
+          await fetch("/api/whatsapp/disconnect", { method: "POST" });
+          setStatus("disconnected");
+          setProfile(null);
+          setMessages([]);
+          setChats([]);
+          setActiveChatId(null);
+          setLoadedMedia({});
+          hasInitialSyncedRef.current = false;
+          fetchQrCode(true);
+        } catch (err) {
+          console.error("Erro ao desconectar:", err);
+        } finally {
+          setIsDisconnecting(false);
+        }
+      },
+    });
   };
 
   // Send message (called from isolated ChatInputFooter)
@@ -2682,11 +2730,14 @@ export default function WhatsAppPage() {
         {/* 6. Limpar conversa */}
         <button
           type="button"
-          onClick={() => {
-            if (confirm(`Deseja limpar todas as mensagens da conversa com ${chat.name}?`)) {
-              executeChatAction(chat.id, "clear");
-            }
-          }}
+          onClick={() =>
+            openConfirm({
+              title: "Tem certeza?",
+              message: `Deseja limpar todas as mensagens da conversa com ${chat.name}?`,
+              tone: "danger",
+              onConfirm: () => executeChatAction(chat.id, "clear"),
+            })
+          }
           className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[#f8f9fc] text-left text-[#475569] transition-colors cursor-pointer font-medium"
         >
           <Eraser className="w-3.5 h-3.5 text-[#64748b]" />
@@ -2696,11 +2747,14 @@ export default function WhatsAppPage() {
         {/* 7. Apagar conversa */}
         <button
           type="button"
-          onClick={() => {
-            if (confirm(`Deseja apagar a conversa com ${chat.name}?`)) {
-              executeChatAction(chat.id, "delete");
-            }
-          }}
+          onClick={() =>
+            openConfirm({
+              title: "Tem certeza?",
+              message: `Deseja apagar a conversa com ${chat.name}?`,
+              tone: "danger",
+              onConfirm: () => executeChatAction(chat.id, "delete"),
+            })
+          }
           className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-red-50 text-left text-red-600 transition-colors cursor-pointer font-medium"
         >
           <Trash2 className="w-3.5 h-3.5 text-red-500" />
@@ -2713,15 +2767,14 @@ export default function WhatsAppPage() {
             type="button"
             onClick={() => {
               const act = chat.isBlocked ? "unblock" : "block";
-              if (
-                confirm(
-                  chat.isBlocked
-                    ? `Desbloquear ${chat.name}?`
-                    : `Deseja bloquear o contato ${chat.name}?`
-                )
-              ) {
-                executeChatAction(chat.id, act);
-              }
+              openConfirm({
+                title: "Tem certeza?",
+                message: chat.isBlocked
+                  ? `Deseja desbloquear ${chat.name}?`
+                  : `Deseja bloquear o contato ${chat.name}?`,
+                tone: chat.isBlocked ? "primary" : "danger",
+                onConfirm: () => executeChatAction(chat.id, act),
+              });
             }}
             className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-red-50 text-left text-red-600 font-semibold transition-colors cursor-pointer"
           >
@@ -4069,15 +4122,14 @@ export default function WhatsAppPage() {
                 <div className="pt-3 mt-3 border-t border-[#1e1b4b]/10 flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (
-                        confirm(
-                          `Deseja limpar as mensagens da conversa com ${activeChat.name}?`
-                        )
-                      ) {
-                        executeChatAction(activeChat.id, "clear");
-                      }
-                    }}
+                    onClick={() =>
+                      openConfirm({
+                        title: "Tem certeza?",
+                        message: `Deseja limpar as mensagens da conversa com ${activeChat.name}?`,
+                        tone: "danger",
+                        onConfirm: () => executeChatAction(activeChat.id, "clear"),
+                      })
+                    }
                     className="flex-1 py-2 px-2.5 rounded-xl bg-white/80 hover:bg-white text-[#1e1b4b] text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Eraser className="w-3.5 h-3.5" />
@@ -4089,15 +4141,14 @@ export default function WhatsAppPage() {
                       type="button"
                       onClick={() => {
                         const act = activeChat.isBlocked ? "unblock" : "block";
-                        if (
-                          confirm(
-                            activeChat.isBlocked
-                              ? `Desbloquear ${activeChat.name}?`
-                              : `Bloquear ${activeChat.name}?`
-                          )
-                        ) {
-                          executeChatAction(activeChat.id, act);
-                        }
+                        openConfirm({
+                          title: "Tem certeza?",
+                          message: activeChat.isBlocked
+                            ? `Deseja desbloquear ${activeChat.name}?`
+                            : `Deseja bloquear ${activeChat.name}?`,
+                          tone: activeChat.isBlocked ? "primary" : "danger",
+                          onConfirm: () => executeChatAction(activeChat.id, act),
+                        });
                       }}
                       className="flex-1 py-2 px-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-900 text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
@@ -4122,6 +4173,17 @@ export default function WhatsAppPage() {
         columns={leadsColumns}
         defaultColumnId={leadsColumns[0]?.id}
         defaultClientName={activeChat?.name || ""}
+      />
+
+      <ConfirmModal
+        isOpen={confirmState.isOpen}
+        title={confirmState.title}
+        message={confirmState.message}
+        tone={confirmState.tone}
+        confirmLabel="Sim"
+        cancelLabel="Não"
+        onConfirm={confirmState.onConfirm}
+        onCancel={() => setConfirmState((s) => ({ ...s, isOpen: false }))}
       />
     </div>
   );
