@@ -392,13 +392,11 @@ const FloatingTimerWidget: React.FC = () => {
               backgroundSize: "240% 240%",
               animation: "sumiosTimerGradientShift 2.2s ease-in-out infinite",
             }
-          : {}),
+          : {
+              backgroundColor: theme.base,
+            }),
       }}
-      className={`fixed z-[9990] rounded-[24px] shadow-2xl border flex flex-col justify-between p-3.5 select-none transition-shadow ${
-        isRinging
-          ? "text-white border-white/30"
-          : "bg-white/95 backdrop-blur-xl text-[#18181b] border-[#eef0f6]"
-      }`}
+      className="fixed z-[9990] rounded-[24px] shadow-2xl border border-white/25 text-white flex flex-col justify-between p-3.5 select-none transition-shadow"
     >
       {/* Drag Handle Header */}
       <div
@@ -414,14 +412,9 @@ const FloatingTimerWidget: React.FC = () => {
         className="flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          <GripHorizontal
-            className={`w-3.5 h-3.5 shrink-0 ${isRinging ? "text-white/80" : "text-[#94a3b8]"}`}
-          />
-          <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{ backgroundColor: isRinging ? "#ffffff" : theme.base }}
-          />
-          <span className="text-[11px] font-bold truncate">
+          <GripHorizontal className="w-3.5 h-3.5 shrink-0 text-white/80" />
+          <span className="w-2 h-2 rounded-full shrink-0 bg-white" />
+          <span className="text-[11px] font-bold truncate text-white">
             {isRinging ? "Tempo finalizado!" : focusLabel || "Temporizador"}
           </span>
         </div>
@@ -430,11 +423,7 @@ const FloatingTimerWidget: React.FC = () => {
           <Link
             href="/timer"
             title="Abrir Temporizador"
-            className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
-              isRinging
-                ? "hover:bg-white/20 text-white"
-                : "hover:bg-[#f4f5f9] text-[#64748b] hover:text-[#18181b]"
-            }`}
+            className="w-6 h-6 rounded-full flex items-center justify-center transition-colors hover:bg-white/20 text-white"
           >
             <Maximize2 className="w-3 h-3" />
           </Link>
@@ -443,7 +432,7 @@ const FloatingTimerWidget: React.FC = () => {
               type="button"
               onClick={() => setWidgetVisible(false)}
               title="Ocultar flutuante"
-              className="w-6 h-6 rounded-full hover:bg-[#f4f5f9] text-[#64748b] hover:text-[#18181b] flex items-center justify-center cursor-pointer"
+              className="w-6 h-6 rounded-full hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -454,8 +443,8 @@ const FloatingTimerWidget: React.FC = () => {
       {/* Clock Display */}
       <div className="flex items-center justify-between gap-2 my-auto">
         <div
-          style={{ fontSize: clockFontSize, color: isRinging ? "#ffffff" : theme.base }}
-          className="font-display font-black tracking-tighter leading-none"
+          style={{ fontSize: clockFontSize }}
+          className="font-display font-black tracking-tighter leading-none text-white"
         >
           {formatTimerClock(seconds)}
         </div>
@@ -475,8 +464,8 @@ const FloatingTimerWidget: React.FC = () => {
               <button
                 type="button"
                 onClick={toggleTimer}
-                style={{ backgroundColor: theme.base }}
-                className="w-8 h-8 rounded-full text-white flex items-center justify-center shadow-sm hover:opacity-90 transition-opacity cursor-pointer"
+                style={{ color: theme.base }}
+                className="w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-sm hover:scale-105 transition-transform cursor-pointer"
                 title={isActive ? "Pausar" : "Retomar"}
               >
                 {isActive ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
@@ -484,7 +473,7 @@ const FloatingTimerWidget: React.FC = () => {
               <button
                 type="button"
                 onClick={resetTimer}
-                className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#475569] flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer"
                 title="Reiniciar"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -495,16 +484,11 @@ const FloatingTimerWidget: React.FC = () => {
       </div>
 
       {/* Progress bar */}
-      <div
-        className={`w-full h-1.5 rounded-full overflow-hidden ${
-          isRinging ? "bg-white/25" : "bg-[#f1f5f9]"
-        }`}
-      >
+      <div className="w-full h-1.5 rounded-full overflow-hidden bg-white/25">
         <div
-          className="h-full rounded-full transition-all duration-500"
+          className="h-full rounded-full transition-all duration-500 bg-white"
           style={{
             width: `${isRinging ? 100 : progressPct}%`,
-            backgroundColor: isRinging ? "#ffffff" : theme.base,
           }}
         />
       </div>
@@ -522,13 +506,9 @@ const FloatingTimerWidget: React.FC = () => {
           };
         }}
         title="Arraste para redimensionar"
-        className="absolute bottom-1.5 right-1.5 w-3.5 h-3.5 cursor-nwse-resize flex items-end justify-end opacity-50 hover:opacity-100"
+        className="absolute bottom-1.5 right-1.5 w-3.5 h-3.5 cursor-nwse-resize flex items-end justify-end opacity-60 hover:opacity-100"
       >
-        <span
-          className={`w-2 h-2 rounded-br-sm border-r-2 border-b-2 ${
-            isRinging ? "border-white" : "border-[#94a3b8]"
-          }`}
-        />
+        <span className="w-2 h-2 rounded-br-sm border-r-2 border-b-2 border-white" />
       </div>
     </div>
   );
