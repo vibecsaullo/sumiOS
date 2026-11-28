@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -15,6 +15,13 @@ import {
   Sun,
   Workflow,
   MessageCircle,
+  MoreHorizontal,
+  Calendar,
+  Wallet,
+  FolderOpen,
+  ClipboardList,
+  Mail,
+  X,
   LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -31,6 +38,22 @@ export const SidebarDock: React.FC = () => {
   const pathname = usePathname();
   const [whatsappStatus, setWhatsappStatus] = useState<"disconnected" | "connected">("disconnected");
   const [whatsappUnread, setWhatsappUnread] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     const checkWppStatus = async () => {
@@ -83,7 +106,19 @@ export const SidebarDock: React.FC = () => {
     },
   ];
 
-  const isConfigActive = pathname.startsWith("/configuracoes");
+  const moreFunctionsItems: DockItem[] = [
+    { icon: Calendar, label: "Calendário", href: "/calendario" },
+    { icon: Wallet, label: "Financeiro", href: "/financeiro" },
+    { icon: FolderOpen, label: "Documentos", href: "/documentos" },
+    { icon: Phone, label: "Clientes", href: "/clientes" },
+    { icon: ClipboardList, label: "Formulários", href: "/formularios" },
+    { icon: Mail, label: "E-mail", href: "/email" },
+    { icon: Workflow, label: "Fluxograma", href: "/fluxograma" },
+    { icon: Clock, label: "Temporizador", href: "/timer" },
+    { icon: HelpCircle, label: "Ajuda", href: "/ajuda" },
+  ];
+
+  const isMoreActive = moreFunctionsItems.some((item) => pathname.startsWith(item.href));
 
   return (
     <>
@@ -255,19 +290,59 @@ export const SidebarDock: React.FC = () => {
           <FileText className="w-5 h-5" strokeWidth={1.8} />
         </Link>
 
-        {/* Configurações Mobile Button */}
-        <Link
-          href="/configuracoes"
-          aria-label="Configurações"
-          className={cn(
-            "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
-            isConfigActive
-              ? "bg-[#6c63ff] text-white shadow-sm"
-              : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
+        {/* Mais funções Mobile Button */}
+        <div className="relative" ref={moreRef}>
+          <button
+            type="button"
+            onClick={() => setMoreOpen((prev) => !prev)}
+            aria-label="Mais funções"
+            title="Mais funções"
+            className={cn(
+              "w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer",
+              moreOpen || isMoreActive
+                ? "bg-[#6c63ff] text-white shadow-sm"
+                : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
+            )}
+          >
+            {moreOpen ? (
+              <X className="w-5 h-5" strokeWidth={1.8} />
+            ) : (
+              <MoreHorizontal className="w-5 h-5" strokeWidth={1.8} />
+            )}
+          </button>
+
+          {moreOpen && (
+            <div className="absolute bottom-16 right-0 w-[260px] bg-[#1e1f26] border border-white/10 rounded-[24px] p-3 shadow-2xl z-50 animate-scale-in">
+              <div className="px-2 pb-2 mb-2 border-b border-white/10 flex items-center justify-between">
+                <span className="text-xs font-bold text-white/90 tracking-wide">
+                  Mais funções
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {moreFunctionsItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      onClick={() => setMoreOpen(false)}
+                      className={cn(
+                        "flex flex-col items-center justify-center gap-1.5 py-2.5 px-1.5 rounded-2xl text-[11px] font-medium transition-all",
+                        isActive
+                          ? "bg-[#6c63ff] text-white shadow-sm"
+                          : "text-[#cbd5e1] hover:text-white hover:bg-white/[0.08]"
+                      )}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" strokeWidth={1.8} />
+                      <span className="truncate max-w-full">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
           )}
-        >
-          <Settings className="w-5 h-5" strokeWidth={1.8} />
-        </Link>
+        </div>
       </nav>
     </>
   );

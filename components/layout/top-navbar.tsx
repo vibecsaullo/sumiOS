@@ -12,6 +12,7 @@ import {
   User,
   ShieldCheck,
   CreditCard,
+  Settings,
   LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -227,6 +228,14 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
                     <ShieldCheck className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
                     <span>Segurança</span>
                   </button>
+                  <Link
+                    href="/configuracoes"
+                    onClick={() => setProfileOpen(false)}
+                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
+                  >
+                    <Settings className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
+                    <span>Configurações</span>
+                  </Link>
                 </div>
 
                 <div className="pt-1.5 border-t border-[#eef0f6]">
@@ -248,8 +257,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
         </div>
       </div>
 
-      {/* Row 2 (Mobile / Tablet < lg): Scrollable Horizontal Light Navigation Capsule */}
-      <div className="flex lg:hidden px-3 pb-2 w-full">
+      {/* Row 2 (Tablet md..lg): Scrollable Horizontal Light Navigation Capsule (oculta no mobile) */}
+      <div className="hidden md:flex lg:hidden px-3 pb-2 w-full">
         <nav
           className="w-full overflow-x-auto no-scrollbar bg-white border border-[#eef0f6] rounded-full p-1 flex items-center gap-1 shadow-sm"
           aria-label="Navegação Mobile"
