@@ -8,15 +8,8 @@ import {
   Plus,
   MessageSquare,
   Bell,
-  ChevronDown,
-  User,
-  ShieldCheck,
-  CreditCard,
-  Settings,
-  LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 
 interface TopNavbarProps {
   onOpenCreate?: () => void;
@@ -24,13 +17,7 @@ interface TopNavbarProps {
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
   const pathname = usePathname();
-  const { profile, signOut } = useAuthProfile();
-  const displayName = profile?.full_name?.trim() || "Operador";
-  const displayEmail = profile?.email || "";
-  const displayInitial = displayName.charAt(0).toUpperCase() || "O";
-  const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
   const navItems = [
@@ -46,12 +33,6 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
-      if (
-        profileRef.current &&
-        !profileRef.current.contains(e.target as Node)
-      ) {
-        setProfileOpen(false);
-      }
       if (
         notifRef.current &&
         !notifRef.current.contains(e.target as Node)
@@ -166,90 +147,6 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
                   <span className="text-[10px] text-[#94a3b8] mt-2 block">
                     Agora mesmo
                   </span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* User Profile Chip */}
-          <div className="relative" ref={profileRef}>
-            <button
-              type="button"
-              onClick={() => setProfileOpen(!profileOpen)}
-              className={cn(
-                "flex items-center gap-1.5 sm:gap-2 pl-1.5 pr-2 sm:pl-2 sm:pr-3 py-1 sm:py-1.5 rounded-full bg-white border border-[#eef0f6] hover:border-[#d8dce8] text-[#18181b] text-[13.5px] transition-all cursor-pointer shadow-2xs",
-                profileOpen && "border-[#6c63ff]/40 bg-[#f1effe]"
-              )}
-            >
-              <div className="w-7 h-7 rounded-full bg-[#ece8fd] text-[#4c1d95] text-xs font-extrabold flex items-center justify-center shrink-0">
-                {displayInitial}
-              </div>
-              <span className="font-semibold text-[13.5px] text-[#18181b] max-w-[120px] truncate hidden sm:inline">
-                {displayName}
-              </span>
-              <ChevronDown
-                className={cn(
-                  "w-3.5 h-3.5 text-[#64748b] transition-transform duration-200",
-                  profileOpen && "rotate-180"
-                )}
-                strokeWidth={1.8}
-              />
-            </button>
-
-            {/* User Profile Menu */}
-            {profileOpen && (
-              <div className="absolute right-0 mt-3 w-56 bg-white border border-[#eef0f6] rounded-[24px] p-2 shadow-2xl z-50 animate-scale-in">
-                <div className="px-3.5 py-2.5 border-b border-[#eef0f6]">
-                  <p className="text-sm font-bold text-[#18181b] truncate">{displayName}</p>
-                  {displayEmail && (
-                    <p className="text-xs text-[#64748b] truncate">{displayEmail}</p>
-                  )}
-                </div>
-
-                <div className="py-1.5">
-                  <button
-                    type="button"
-                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
-                  >
-                    <User className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
-                    <span>Perfil do Operador</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
-                  >
-                    <CreditCard className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
-                    <span>Plano & Assinatura</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
-                  >
-                    <ShieldCheck className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
-                    <span>Segurança</span>
-                  </button>
-                  <Link
-                    href="/configuracoes"
-                    onClick={() => setProfileOpen(false)}
-                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
-                  >
-                    <Settings className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
-                    <span>Configurações</span>
-                  </Link>
-                </div>
-
-                <div className="pt-1.5 border-t border-[#eef0f6]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      signOut();
-                    }}
-                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2.5 font-semibold cursor-pointer"
-                  >
-                    <LogOut className="w-4 h-4" strokeWidth={1.8} />
-                    <span>Sair da Sessão</span>
-                  </button>
                 </div>
               </div>
             )}

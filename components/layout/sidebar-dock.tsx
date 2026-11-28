@@ -22,9 +22,14 @@ import {
   ClipboardList,
   Mail,
   X,
+  User,
+  CreditCard,
+  ShieldCheck,
+  LogOut,
   LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 
 interface DockItem {
   icon: LucideIcon;
@@ -36,15 +41,31 @@ interface DockItem {
 
 export const SidebarDock: React.FC = () => {
   const pathname = usePathname();
+  const { profile, signOut } = useAuthProfile();
+  const displayName = profile?.full_name?.trim() || "Operador";
+  const displayEmail = profile?.email || "";
+  const initials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join("") || "O";
+
   const [whatsappStatus, setWhatsappStatus] = useState<"disconnected" | "connected">("disconnected");
   const [whatsappUnread, setWhatsappUnread] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
       if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
         setMoreOpen(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
       }
     };
     document.addEventListener("mousedown", handleOutside);
@@ -53,6 +74,7 @@ export const SidebarDock: React.FC = () => {
 
   useEffect(() => {
     setMoreOpen(false);
+    setProfileOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -228,10 +250,77 @@ export const SidebarDock: React.FC = () => {
             <Sun className="w-4 h-4" strokeWidth={1.8} />
           </button>
 
-          <div className="pt-1">
-            <div className="w-9 h-9 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-xs flex items-center justify-center shadow-md ring-2 ring-white/10">
-              SS
-            </div>
+          <div className="pt-1 relative" ref={profileRef}>
+            <button
+              type="button"
+              onClick={() => setProfileOpen((prev) => !prev)}
+              title={displayName}
+              className={cn(
+                "w-9 h-9 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-xs flex items-center justify-center shadow-md ring-2 transition-all cursor-pointer",
+                profileOpen
+                  ? "ring-[#6c63ff] scale-105"
+                  : "ring-white/10 hover:ring-white/30"
+              )}
+            >
+              {initials}
+            </button>
+
+            {profileOpen && (
+              <div className="absolute left-14 bottom-0 w-60 bg-white border border-[#eef0f6] rounded-[24px] p-2 shadow-2xl z-50 animate-scale-in text-left">
+                <div className="px-3.5 py-2.5 border-b border-[#eef0f6]">
+                  <p className="text-sm font-bold text-[#18181b] truncate">{displayName}</p>
+                  {displayEmail && (
+                    <p className="text-xs text-[#64748b] truncate">{displayEmail}</p>
+                  )}
+                </div>
+
+                <div className="py-1.5">
+                  <button
+                    type="button"
+                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
+                  >
+                    <User className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
+                    <span>Perfil do Operador</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
+                  >
+                    <CreditCard className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
+                    <span>Plano & Assinatura</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
+                    <span>Segurança</span>
+                  </button>
+                  <Link
+                    href="/configuracoes"
+                    onClick={() => setProfileOpen(false)}
+                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] transition-colors flex items-center gap-2.5 font-medium"
+                  >
+                    <Settings className="w-4 h-4 text-[#6c63ff]" strokeWidth={1.8} />
+                    <span>Configurações</span>
+                  </Link>
+                </div>
+
+                <div className="pt-1.5 border-t border-[#eef0f6]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      signOut();
+                    }}
+                    className="w-full text-left px-3.5 py-2 rounded-full text-[13px] text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2.5 font-semibold cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" strokeWidth={1.8} />
+                    <span>Sair da Sessão</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -339,6 +428,41 @@ export const SidebarDock: React.FC = () => {
                     </Link>
                   );
                 })}
+              </div>
+
+              {/* Conta / Configurações / Sair no mobile */}
+              <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 px-1">
+                <Link
+                  href="/configuracoes"
+                  onClick={() => setMoreOpen(false)}
+                  className="flex items-center gap-2 min-w-0 text-white/90 hover:text-white"
+                >
+                  <span className="w-7 h-7 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-[10px] flex items-center justify-center shrink-0">
+                    {initials}
+                  </span>
+                  <span className="text-xs font-semibold truncate">{displayName}</span>
+                </Link>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Link
+                    href="/configuracoes"
+                    onClick={() => setMoreOpen(false)}
+                    title="Configurações"
+                    className="w-7 h-7 rounded-full text-[#cbd5e1] hover:text-white hover:bg-white/10 flex items-center justify-center"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      signOut();
+                    }}
+                    title="Sair da Sessão"
+                    className="w-7 h-7 rounded-full text-red-400 hover:text-red-300 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           )}
