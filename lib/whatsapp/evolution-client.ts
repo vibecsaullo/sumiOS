@@ -39,6 +39,8 @@ const g = global as typeof global & {
   evoMessages: Record<string, any[]>
   evoMediaCache: Record<string, string>
   evoOnlineUntil: Record<string, number>
+  evoLidToPhone: Record<string, string>
+  evoPhoneToLid: Record<string, string>
   evoMeta: ChatMetaStore | null
   evoLastFetchChatsAt: number
   evoWebhookConfigured: boolean
@@ -56,6 +58,8 @@ g.evoContacts = g.evoContacts ?? {}
 g.evoMessages = g.evoMessages ?? {}
 g.evoMediaCache = g.evoMediaCache ?? {}
 g.evoOnlineUntil = g.evoOnlineUntil ?? {}
+g.evoLidToPhone = g.evoLidToPhone ?? {}
+g.evoPhoneToLid = g.evoPhoneToLid ?? {}
 g.evoMeta = g.evoMeta ?? null
 g.evoLastFetchChatsAt = g.evoLastFetchChatsAt ?? 0
 g.evoWebhookConfigured = g.evoWebhookConfigured ?? false
@@ -119,6 +123,33 @@ function saveMetaStore(meta: ChatMetaStore) {
 
 export function getMetaLists(): string[] {
   return Object.keys(loadMetaStore().lists || {})
+}
+
+function linkAltJid(jidA?: string | null, jidB?: string | null) {
+  if (!jidA || !jidB || jidA === jidB) return
+  if (jidA.endsWith('@lid') && jidB.endsWith('@s.whatsapp.net')) {
+    g.evoLidToPhone[jidA] = jidB
+    g.evoPhoneToLid[jidB] = jidA
+  } else if (jidB.endsWith('@lid') && jidA.endsWith('@s.whatsapp.net')) {
+    g.evoLidToPhone[jidB] = jidA
+    g.evoPhoneToLid[jidA] = jidB
+  }
+}
+
+function toCanonicalChatId(jid?: string | null, altJid?: string | null): string {
+  if (!jid) return ''
+  linkAltJid(jid, altJid)
+  if (jid.endsWith('@lid') && g.evoLidToPhone[jid]) {
+    return g.evoLidToPhone[jid]
+  }
+  return jid
+}
+
+function getAllLinkedJids(chatId: string): string[] {
+  const set = new Set<string>([chatId])
+  if (g.evoLidToPhone[chatId]) set.add(g.evoLidToPhone[chatId])
+  if (g.evoPhoneToLid[chatId]) set.add(g.evoPhoneToLid[chatId])
+  return Array.from(set)
 }
 
 function toUnixSeconds(ts: any): number {
@@ -261,9 +292,12 @@ function parseEvoMessage(raw: any) {
     }
   }
 
+  const rawJid = key.remoteJid || raw?.remoteJid || ''
+  const canonicalId = toCanonicalChatId(rawJid, key.remoteJidAlt)
+
   return {
     id: key.id || raw?.id || `msg-${numTs}-${Math.random().toString(36).slice(2, 7)}`,
-    chatId: key.remoteJid || raw?.remoteJid || '',
+    chatId: canonicalId,
     sender: fromMe ? 'me' : 'client',
     text: extractText(msgContent),
     mediaType: getMediaType(msgContent),
@@ -516,35 +550,42 @@ export async function fetchChatsFromEvolution(force = false) {
   }
 
   if (rawChats.length > 0) {
-    const mapped = rawChats
-      .filter((c: any) => {
-        const jid = c.remoteJid || c.id || ''
-        return jid.endsWith('@s.whatsapp.net') || jid.endsWith('@g.us') || jid.endsWith('@lid')
-      })
-      .map((c: any) => {
-        const id = c.remoteJid || c.id
-        const isGrp = id.endsWith('@g.us')
-        // NUNCA usar c.updatedAt como fallback (updatedAt é a data de sync do banco, não da conversa)
-        const ts = toUnixSeconds(
-          c.lastMessage?.messageTimestamp || c.conversationTimestamp
-        )
-        const lastMsgText = c.lastMessage ? extractText(c.lastMessage.message || c.lastMessage) : ''
-        const lastFromMe = Boolean(c.lastMessage?.key?.fromMe)
-        const msgPushName = !lastFromMe ? c.lastMessage?.pushName : undefined
-        const resolvedName =
-          g.evoContacts[id]?.name ||
-          c.name ||
-          c.pushName ||
-          msgPushName ||
-          (isGrp ? 'Grupo' : id.split('@')[0])
+    const unifiedMap = new Map<string, any>()
+    for (const c of rawChats) {
+      const rawId = c.remoteJid || c.id || ''
+      if (!rawId.endsWith('@s.whatsapp.net') && !rawId.endsWith('@g.us') && !rawId.endsWith('@lid')) {
+        continue
+      }
+      const altId = c.lastMessage?.key?.remoteJidAlt
+      const id = toCanonicalChatId(rawId, altId)
+      const isGrp = id.endsWith('@g.us')
+      // NUNCA usar c.updatedAt como fallback (updatedAt é a data de sync do banco, não da conversa)
+      const ts = toUnixSeconds(
+        c.lastMessage?.messageTimestamp || c.conversationTimestamp
+      )
+      const lastMsgText = c.lastMessage ? extractText(c.lastMessage.message || c.lastMessage) : ''
+      const lastFromMe = Boolean(c.lastMessage?.key?.fromMe)
+      const msgPushName = !lastFromMe ? c.lastMessage?.pushName : undefined
+      const resolvedName =
+        g.evoContacts[id]?.name ||
+        g.evoContacts[rawId]?.name ||
+        c.name ||
+        c.pushName ||
+        msgPushName ||
+        (isGrp ? 'Grupo' : id.split('@')[0])
 
-        return {
+      const candidateAvatar =
+        c.profilePicUrl || g.evoContacts[id]?.avatar || g.evoContacts[rawId]?.avatar || null
+
+      const prev = unifiedMap.get(id)
+      if (!prev) {
+        unifiedMap.set(id, {
           id,
           name: resolvedName,
           number: id.split('@')[0],
-          avatar: c.profilePicUrl || g.evoContacts[id]?.avatar || null,
+          avatar: candidateAvatar,
           lastMessage: lastMsgText,
-          lastMessageStatus: lastFromMe ? mapAckStatus(c.lastMessage?.status, true) : undefined,
+          lastMessageStatus: lastFromMe ? resolveHighestAckStatus(c.lastMessage, true) : undefined,
           lastMessageFromMe: lastFromMe,
           timestamp: ts ? formatChatTimestamp(ts) : '',
           unreadCount: Number(c.unreadCount) || 0,
@@ -554,10 +595,34 @@ export async function fetchChatsFromEvolution(force = false) {
           pinned: Boolean(c.pinned),
           muteEndTime: 0,
           _ts: ts,
-        }
-      })
+        })
+      } else {
+        // Mescla duplicado (@lid + @s.whatsapp.net): mantém melhor nome, foto e mensagem mais recente
+        const keepNewMsg = ts >= (prev._ts || 0)
+        const isPrevNumeric = /^\d+$/.test(prev.name || '')
+        const isNewNumeric = /^\d+$/.test(resolvedName || '')
+        const bestName = !isPrevNumeric ? prev.name : !isNewNumeric ? resolvedName : prev.name
+        unifiedMap.set(id, {
+          ...prev,
+          name: bestName,
+          avatar: prev.avatar || candidateAvatar,
+          lastMessage: keepNewMsg && lastMsgText ? lastMsgText : prev.lastMessage,
+          lastMessageStatus: keepNewMsg
+            ? lastFromMe
+              ? resolveHighestAckStatus(c.lastMessage, true)
+              : undefined
+            : prev.lastMessageStatus,
+          lastMessageFromMe: keepNewMsg ? lastFromMe : prev.lastMessageFromMe,
+          timestamp: keepNewMsg && ts ? formatChatTimestamp(ts) : prev.timestamp,
+          unreadCount: (prev.unreadCount || 0) + (Number(c.unreadCount) || 0),
+          archived: prev.archived && Boolean(c.archived),
+          pinned: prev.pinned || Boolean(c.pinned),
+          _ts: Math.max(prev._ts || 0, ts),
+        })
+      }
+    }
 
-    g.evoChats = mapped
+    g.evoChats = Array.from(unifiedMap.values())
     g.evoLastFetchChatsAt = Date.now()
   }
 
@@ -580,23 +645,36 @@ export function getContacts() {
 
 export async function fetchMessagesFromEvolution(chatId: string, limit = 120, page = 1) {
   if (!chatId) return []
-  const res = await evoFetch(`/chat/findMessages/${INSTANCE_NAME}`, {
-    method: 'POST',
-    body: JSON.stringify({
-      where: { key: { remoteJid: chatId } },
-      page,
-      limit,
-    }),
-  })
+  const linkedJids = getAllLinkedJids(chatId)
+  const responses = await Promise.all(
+    linkedJids.map((jid) =>
+      evoFetch(`/chat/findMessages/${INSTANCE_NAME}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          where: { key: { remoteJid: jid } },
+          page,
+          limit,
+        }),
+      }).catch(() => ({ ok: false, data: null }))
+    )
+  )
 
-  const records = res.data?.messages?.records || res.data?.records || (Array.isArray(res.data) ? res.data : [])
+  const records: any[] = []
+  for (const res of responses) {
+    const arr = res.data?.messages?.records || res.data?.records || (Array.isArray(res.data) ? res.data : [])
+    if (Array.isArray(arr)) records.push(...arr)
+  }
+
   // Inverter os registros da página (Evolution retorna do mais novo pro mais antigo) para preservar a ordem dentro do mesmo segundo!
   const chronologicalRecords = [...records].reverse()
   const dedupMap = new Map<string, any>()
+  const allowedSet = new Set(linkedJids)
   for (const r of chronologicalRecords) {
     const rJid = r?.key?.remoteJid || r?.remoteJid
-    if (rJid && rJid !== chatId) continue
+    if (rJid && !allowedSet.has(rJid)) continue
+    if (r?.key?.remoteJidAlt) linkAltJid(rJid, r.key.remoteJidAlt)
     const parsed = parseEvoMessage(r)
+    parsed.chatId = toCanonicalChatId(chatId)
     if (!dedupMap.has(parsed.id)) {
       dedupMap.set(parsed.id, parsed)
     }
@@ -905,8 +983,13 @@ export function handleEvolutionWebhook(body: any) {
   }
 
   if (event === 'MESSAGES_UPSERT' && data?.key?.remoteJid) {
-    const chatId = data.key.remoteJid
+    const rawJid = data.key.remoteJid
+    const chatId = toCanonicalChatId(rawJid, data.key.remoteJidAlt)
+    if (!data.key.fromMe && data.pushName && !g.evoContacts[chatId]?.name) {
+      g.evoContacts[chatId] = { ...g.evoContacts[chatId], name: data.pushName }
+    }
     const parsed = parseEvoMessage(data)
+    parsed.chatId = chatId
     if (!g.evoMessages[chatId]) g.evoMessages[chatId] = []
     if (!g.evoMessages[chatId].find((m) => m.id === parsed.id)) {
       g.evoMessages[chatId].push(parsed)
@@ -947,7 +1030,8 @@ export function handleEvolutionWebhook(body: any) {
     const items = Array.isArray(data) ? data : [data]
     const rank = { pending: 0, sent: 1, delivered: 2, read: 3 }
     for (const item of items) {
-      const chatId = item?.key?.remoteJid || item?.remoteJid
+      const rawChatId = item?.key?.remoteJid || item?.remoteJid
+      const chatId = toCanonicalChatId(rawChatId, item?.key?.remoteJidAlt)
       const msgId = item?.key?.id || item?.id
       const st = item?.update?.status ?? item?.status
       if (!chatId || !msgId || st === undefined) continue
