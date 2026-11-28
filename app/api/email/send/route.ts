@@ -8,9 +8,11 @@ import {
 import { sendGmailMessage } from "@/lib/email/google";
 import { sendMicrosoftGraphEmail } from "@/lib/email/microsoft";
 import { SendEmailRequest, EmailMessage, UserEmailConnection } from "@/lib/email/types";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export async function POST(req: NextRequest) {
   try {
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
     const body: SendEmailRequest & { fromAccount?: string } = await req.json();
 
     if (!body.to || !body.subject || !body.body) {
@@ -20,8 +22,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const allAccounts = await getConnectedAccounts(DEFAULT_USER_ID);
-    let targetAccount = await getActiveAccount(DEFAULT_USER_ID);
+    const allAccounts = await getConnectedAccounts(userId);
+    let targetAccount = await getActiveAccount(userId);
 
     if (body.fromAccount) {
       const match = allAccounts.find(
@@ -39,7 +41,7 @@ export async function POST(req: NextRequest) {
 
     const conn: UserEmailConnection = {
       id: targetAccount.id,
-      userId: DEFAULT_USER_ID,
+      userId,
       provider: targetAccount.provider,
       emailAddress: targetAccount.email,
       accessToken: targetAccount.tokens.accessToken,

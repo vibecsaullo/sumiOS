@@ -8,11 +8,13 @@ import {
 } from "@/lib/email/store";
 import { fetchGoogleSingleMessage } from "@/lib/email/google";
 import { UserEmailConnection } from "@/lib/email/types";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
     const { searchParams } = new URL(req.url);
     const messageId = searchParams.get("id");
     const requestedEmail = searchParams.get("email");
@@ -21,8 +23,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "id é obrigatório" }, { status: 400 });
     }
 
-    const allAccounts = await getConnectedAccounts(DEFAULT_USER_ID);
-    let targetAccount = await getActiveAccount(DEFAULT_USER_ID);
+    const allAccounts = await getConnectedAccounts(userId);
+    let targetAccount = await getActiveAccount(userId);
 
     if (requestedEmail) {
       const match = allAccounts.find(
@@ -55,7 +57,7 @@ export async function GET(req: NextRequest) {
     ) {
       const conn: UserEmailConnection = {
         id: targetAccount.id,
-        userId: DEFAULT_USER_ID,
+        userId,
         provider: targetAccount.provider,
         emailAddress: targetAccount.email,
         accessToken: targetAccount.tokens.accessToken,

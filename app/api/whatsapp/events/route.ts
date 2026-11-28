@@ -1,10 +1,11 @@
-import { getEmitter, getStatus } from '@/lib/whatsapp/evolution-client'
+import { getEmitter, getStatus, runWithCurrentUserWhatsApp } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
-  const emitter = getEmitter()
-  const encoder = new TextEncoder()
+  return runWithCurrentUserWhatsApp(async () => {
+    const emitter = getEmitter()
+    const encoder = new TextEncoder()
 
   let closed = false
   let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -95,5 +96,6 @@ export async function GET(request: Request) {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     },
+  })
   })
 }

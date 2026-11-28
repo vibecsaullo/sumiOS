@@ -11,19 +11,21 @@ import {
 import { fetchGoogleInboxMessages } from "@/lib/email/google";
 import { fetchMicrosoftInboxMessages } from "@/lib/email/microsoft";
 import { EmailFolder, EmailMessage, UserEmailConnection } from "@/lib/email/types";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
     const { searchParams } = new URL(req.url);
     const folderParam = (searchParams.get("folder") || "inbox") as EmailFolder;
     const requestedEmail = searchParams.get("email");
     const pageToken = searchParams.get("pageToken") || undefined;
     const cacheOnly = searchParams.get("cacheOnly") === "true";
 
-    const allAccounts = await getConnectedAccounts(DEFAULT_USER_ID);
-    let targetAccount = await getActiveAccount(DEFAULT_USER_ID);
+    const allAccounts = await getConnectedAccounts(userId);
+    let targetAccount = await getActiveAccount(userId);
 
     if (requestedEmail) {
       const match = allAccounts.find(
@@ -57,7 +59,7 @@ export async function GET(req: NextRequest) {
 
     const conn: UserEmailConnection = {
       id: targetAccount.id,
-      userId: DEFAULT_USER_ID,
+      userId,
       provider: targetAccount.provider,
       emailAddress: targetAccount.email,
       accessToken: targetAccount.tokens.accessToken,

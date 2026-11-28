@@ -352,16 +352,54 @@ function saveUserAccountsList(accounts: ConnectedAccount[], userId = DEFAULT_USE
 // ----------------------------------------------------
 // MULTI-ACCOUNT MANAGEMENT
 // ----------------------------------------------------
+function isSupabaseUuid(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
+
+async function getSupabaseAdmin() {
+  const { createSupabaseAdminClient } = await import("@/lib/supabase/admin");
+  return createSupabaseAdminClient();
+}
+
+function mapRowToConnectedAccount(row: any): ConnectedAccount {
+  return {
+    id: row.account_email || row.id,
+    email: row.account_email,
+    provider: row.provider,
+    name: row.account_name || row.account_email,
+    active: Boolean(row.is_active),
+    tokens: {
+      accessToken: row.access_token || "",
+      refreshToken: row.refresh_token || undefined,
+      expiresAt: Number(row.expires_at || 0),
+    },
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
 export async function getConnectedAccounts(
   userId = DEFAULT_USER_ID
 ): Promise<ConnectedAccount[]> {
+  if (isSupabaseUuid(userId)) {
+    const admin = await getSupabaseAdmin();
+    if (admin) {
+      const { data, error } = await admin
+        .from("email_connections")
+        .select("*")
+        .eq("user_id", userId)
+        .order("is_active", { ascending: false });
+      if (!error && data) {
+        return data.map(mapRowToConnectedAccount);
+      }
+    }
+  }
   return getUserAccountsList(userId);
 }
 
 export async function getActiveAccount(
   userId = DEFAULT_USER_ID
 ): Promise<ConnectedAccount | null> {
-  const accounts = getUserAccountsList(userId);
+  const accounts = await getConnectedAccounts(userId);
   if (accounts.length === 0) return null;
   const active = accounts.find((a) => a.active);
   return active || accounts[0] || null;
@@ -371,6 +409,31 @@ export async function setActiveAccount(
   emailOrId: string,
   userId = DEFAULT_USER_ID
 ): Promise<ConnectedAccount | null> {
+  if (isSupabaseUuid(userId)) {
+    const admin = await getSupabaseAdmin();
+    if (admin) {
+      const { data: rows } = await admin
+        .from("email_connections")
+        .select("*")
+        .eq("user_id", userId);
+      const targetRow = (rows || []).find(
+        (r: any) =>
+          r.id === emailOrId ||
+          String(r.account_email || "").toLowerCase() === emailOrId.toLowerCase()
+      );
+      if (!targetRow) return null;
+      await admin
+        .from("email_connections")
+        .update({ is_active: false })
+        .eq("user_id", userId);
+      await admin
+        .from("email_connections")
+        .update({ is_active: true })
+        .eq("id", targetRow.id);
+      return { ...mapRowToConnectedAccount(targetRow), active: true };
+    }
+  }
+
   const accounts = getUserAccountsList(userId);
   let newlyActive: ConnectedAccount | null = null;
 
@@ -395,6 +458,46 @@ export async function saveConnectedAccount(
   account: ConnectedAccount,
   userId = DEFAULT_USER_ID
 ): Promise<void> {
+  if (isSupabaseUuid(userId)) {
+    const admin = await getSupabaseAdmin();
+    if (admin) {
+      const { data: existingRows } = await admin
+        .from("email_connections")
+        .select("id, account_email, refresh_token, is_active")
+        .eq("user_id", userId);
+
+      const shouldBeActive =
+        account.active ?? (!existingRows || existingRows.length === 0);
+
+      if (shouldBeActive && existingRows && existingRows.length > 0) {
+        await admin
+          .from("email_connections")
+          .update({ is_active: false })
+          .eq("user_id", userId);
+      }
+
+      const prev = (existingRows || []).find(
+        (r: any) =>
+          String(r.account_email || "").toLowerCase() === account.email.toLowerCase()
+      );
+
+      await admin.from("email_connections").upsert(
+        {
+          user_id: userId,
+          provider: account.provider,
+          account_email: account.email,
+          account_name: account.name || account.email,
+          access_token: account.tokens.accessToken,
+          refresh_token: account.tokens.refreshToken || prev?.refresh_token || null,
+          expires_at: account.tokens.expiresAt || 0,
+          is_active: shouldBeActive ? true : Boolean(prev?.is_active),
+        },
+        { onConflict: "user_id,provider,account_email" }
+      );
+      return;
+    }
+  }
+
   const accounts = getUserAccountsList(userId);
   const targetEmail = account.email.toLowerCase();
   const shouldBeActive = account.active ?? (accounts.length === 0);
@@ -444,6 +547,31 @@ export async function disconnectAccount(
   emailOrId: string,
   userId = DEFAULT_USER_ID
 ): Promise<boolean> {
+  if (isSupabaseUuid(userId)) {
+    const admin = await getSupabaseAdmin();
+    if (admin) {
+      const { data: rows } = await admin
+        .from("email_connections")
+        .select("id, account_email, is_active")
+        .eq("user_id", userId);
+      const targetRow = (rows || []).find(
+        (r: any) =>
+          r.id === emailOrId ||
+          String(r.account_email || "").toLowerCase() === emailOrId.toLowerCase()
+      );
+      if (!targetRow) return false;
+      await admin.from("email_connections").delete().eq("id", targetRow.id);
+      const remaining = (rows || []).filter((r: any) => r.id !== targetRow.id);
+      if (remaining.length > 0 && !remaining.some((r: any) => r.is_active)) {
+        await admin
+          .from("email_connections")
+          .update({ is_active: true })
+          .eq("id", remaining[0].id);
+      }
+      return true;
+    }
+  }
+
   const accounts = getUserAccountsList(userId);
   const filtered = accounts.filter(
     (a) => a.id !== emailOrId && a.email.toLowerCase() !== emailOrId.toLowerCase()
@@ -469,6 +597,32 @@ export async function updateAccountTokens(
   userId = DEFAULT_USER_ID,
   refreshToken?: string
 ): Promise<void> {
+  if (isSupabaseUuid(userId)) {
+    const admin = await getSupabaseAdmin();
+    if (admin) {
+      const { data: rows } = await admin
+        .from("email_connections")
+        .select("id, account_email, refresh_token")
+        .eq("user_id", userId);
+      const targetRow = (rows || []).find(
+        (r: any) =>
+          r.id === emailOrId ||
+          String(r.account_email || "").toLowerCase() === emailOrId.toLowerCase()
+      );
+      if (targetRow) {
+        await admin
+          .from("email_connections")
+          .update({
+            access_token: accessToken,
+            expires_at: expiresAt,
+            refresh_token: refreshToken || targetRow.refresh_token || null,
+          })
+          .eq("id", targetRow.id);
+      }
+      return;
+    }
+  }
+
   const accounts = getUserAccountsList(userId);
   const updated = accounts.map((a) => {
     if (a.id === emailOrId || a.email.toLowerCase() === emailOrId.toLowerCase()) {

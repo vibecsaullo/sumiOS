@@ -6,11 +6,13 @@ import {
   DEFAULT_USER_ID,
 } from "@/lib/email/store";
 import { ConnectedAccountSummary } from "@/lib/email/types";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export async function GET() {
   try {
-    const accounts = await getConnectedAccounts(DEFAULT_USER_ID);
-    const active = await getActiveAccount(DEFAULT_USER_ID);
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const accounts = await getConnectedAccounts(userId);
+    const active = await getActiveAccount(userId);
 
     if (accounts.length === 0 || !active) {
       return NextResponse.json({
@@ -47,14 +49,15 @@ export async function GET() {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
     const { searchParams } = new URL(req.url);
     const targetEmail = searchParams.get("email") || searchParams.get("id");
 
     if (targetEmail) {
       // Disconnect specific account
-      const removed = await disconnectAccount(targetEmail, DEFAULT_USER_ID);
-      const remainingAccounts = await getConnectedAccounts(DEFAULT_USER_ID);
-      const newActive = await getActiveAccount(DEFAULT_USER_ID);
+      const removed = await disconnectAccount(targetEmail, userId);
+      const remainingAccounts = await getConnectedAccounts(userId);
+      const newActive = await getActiveAccount(userId);
 
       return NextResponse.json({
         success: removed,
@@ -68,7 +71,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Default: Disconnect active account
-    const active = await getActiveAccount(DEFAULT_USER_ID);
+    const active = await getActiveAccount(userId);
     if (!active) {
       return NextResponse.json({
         success: false,
@@ -76,9 +79,9 @@ export async function DELETE(req: NextRequest) {
       });
     }
 
-    const removed = await disconnectAccount(active.id, DEFAULT_USER_ID);
-    const remainingAccounts = await getConnectedAccounts(DEFAULT_USER_ID);
-    const newActive = await getActiveAccount(DEFAULT_USER_ID);
+    const removed = await disconnectAccount(active.id, userId);
+    const remainingAccounts = await getConnectedAccounts(userId);
+    const newActive = await getActiveAccount(userId);
 
     return NextResponse.json({
       success: removed,

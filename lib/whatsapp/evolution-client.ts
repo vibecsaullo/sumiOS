@@ -1,7 +1,13 @@
+import { AsyncLocalStorage } from 'async_hooks'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import path from 'path'
 import QRCode from 'qrcode'
+import {
+  createSupabaseAdminClient,
+  getAuthenticatedUserId,
+  getOrCreateWhatsAppInstanceName,
+} from '@/lib/supabase/admin'
 import type { WhatsAppReplyInfo } from './types'
 
 const EVOLUTION_URL = (
@@ -12,7 +18,7 @@ const EVOLUTION_KEY =
   process.env.EVOLUTION_API_KEY ||
   '449c4a81d89302a2782c2af369176722c5d650e374142cf139218b556b3aeba6'
 
-const INSTANCE_NAME = process.env.EVOLUTION_INSTANCE || 'sumios'
+const DEFAULT_INSTANCE_NAME = process.env.EVOLUTION_INSTANCE || 'sumios'
 
 const PUBLIC_APP_URL = (
   process.env.NEXT_PUBLIC_APP_URL ||
@@ -21,7 +27,10 @@ const PUBLIC_APP_URL = (
 ).replace(/\/+$/, '')
 
 const BASE_WPP_DIR = path.join(process.cwd(), '.wpp_auth')
-const META_FILE_PATH = path.join(BASE_WPP_DIR, 'meta.json')
+
+function getMetaFilePath(): string {
+  return path.join(BASE_WPP_DIR, `meta_${getCurrentInstanceName()}.json`)
+}
 
 interface ChatMetaStore {
   favorites: string[]
@@ -35,7 +44,7 @@ interface ChatMetaStore {
   unreadBase: Record<string, number>
 }
 
-const g = global as typeof global & {
+interface EvoInstanceState {
   evoEmitter: EventEmitter
   evoStatus: 'disconnected' | 'connecting' | 'connected'
   evoQR: string | null
@@ -53,28 +62,120 @@ const g = global as typeof global & {
   evoMeta: ChatMetaStore | null
   evoLastFetchChatsAt: number
   evoWebhookConfigured: boolean
+  evoMetaHydrated?: boolean
 }
 
-if (!g.evoEmitter) {
-  g.evoEmitter = new EventEmitter()
-  g.evoEmitter.setMaxListeners(50)
+const evoInstanceAls = new AsyncLocalStorage<string>()
+
+export function getCurrentInstanceName(): string {
+  return evoInstanceAls.getStore() || DEFAULT_INSTANCE_NAME
 }
-g.evoStatus = g.evoStatus ?? 'disconnected'
-g.evoQR = g.evoQR ?? null
-g.evoProfile = g.evoProfile ?? null
-g.evoChats = g.evoChats ?? []
-g.evoContacts = g.evoContacts ?? {}
-g.evoMessages = g.evoMessages ?? {}
-g.evoMediaCache = g.evoMediaCache ?? {}
-g.evoOnlineUntil = g.evoOnlineUntil ?? {}
-g.evoReadAt = g.evoReadAt ?? {}
-g.evoUnreadBase = g.evoUnreadBase ?? {}
-g.evoLastRawEvoUnread = g.evoLastRawEvoUnread ?? {}
-g.evoLidToPhone = g.evoLidToPhone ?? {}
-g.evoPhoneToLid = g.evoPhoneToLid ?? {}
-g.evoMeta = g.evoMeta ?? null
-g.evoLastFetchChatsAt = g.evoLastFetchChatsAt ?? 0
-g.evoWebhookConfigured = g.evoWebhookConfigured ?? false
+
+export function runWithWhatsAppInstance<T>(instanceName: string, fn: () => T): T {
+  return evoInstanceAls.run(instanceName, fn)
+}
+
+const globalStore = global as typeof global & {
+  evoInstances?: Record<string, EvoInstanceState>
+}
+if (!globalStore.evoInstances) {
+  globalStore.evoInstances = {}
+}
+
+function createEmptyInstanceState(): EvoInstanceState {
+  const emitter = new EventEmitter()
+  emitter.setMaxListeners(50)
+  return {
+    evoEmitter: emitter,
+    evoStatus: 'disconnected',
+    evoQR: null,
+    evoProfile: null,
+    evoChats: [],
+    evoContacts: {},
+    evoMessages: {},
+    evoMediaCache: {},
+    evoOnlineUntil: {},
+    evoReadAt: {},
+    evoUnreadBase: {},
+    evoLastRawEvoUnread: {},
+    evoLidToPhone: {},
+    evoPhoneToLid: {},
+    evoMeta: null,
+    evoLastFetchChatsAt: 0,
+    evoWebhookConfigured: false,
+    evoMetaHydrated: false,
+  }
+}
+
+function getInstanceState(instanceName = getCurrentInstanceName()): EvoInstanceState {
+  if (!globalStore.evoInstances![instanceName]) {
+    globalStore.evoInstances![instanceName] = createEmptyInstanceState()
+  }
+  return globalStore.evoInstances![instanceName]
+}
+
+const g = new Proxy({} as EvoInstanceState, {
+  get(_target, prop: keyof EvoInstanceState) {
+    return getInstanceState()[prop]
+  },
+  set(_target, prop: keyof EvoInstanceState, value: any) {
+    ;(getInstanceState() as any)[prop] = value
+    return true
+  },
+})
+
+function normalizeMetaStore(parsed: any): ChatMetaStore {
+  return {
+    favorites: Array.isArray(parsed?.favorites) ? parsed.favorites : [],
+    lists:
+      parsed?.lists && typeof parsed.lists === 'object'
+        ? parsed.lists
+        : { 'Leads Quentes': [], Clientes: [] },
+    blocked: Array.isArray(parsed?.blocked) ? parsed.blocked : [],
+    archived: Array.isArray(parsed?.archived) ? parsed.archived : [],
+    deleted: Array.isArray(parsed?.deleted) ? parsed.deleted : [],
+    clearedAt: parsed?.clearedAt && typeof parsed.clearedAt === 'object' ? parsed.clearedAt : {},
+    mutedUntil: parsed?.mutedUntil && typeof parsed.mutedUntil === 'object' ? parsed.mutedUntil : {},
+    readAt: parsed?.readAt && typeof parsed.readAt === 'object' ? parsed.readAt : {},
+    unreadBase: parsed?.unreadBase && typeof parsed.unreadBase === 'object' ? parsed.unreadBase : {},
+  }
+}
+
+async function hydrateInstanceMetaFromSupabase(instanceName: string): Promise<void> {
+  const state = getInstanceState(instanceName)
+  if (state.evoMetaHydrated || state.evoMeta) return
+  state.evoMetaHydrated = true
+  try {
+    const admin = createSupabaseAdminClient()
+    if (!admin) return
+    const { data } = await admin
+      .from('whatsapp_connections')
+      .select('meta_json')
+      .eq('instance_name', instanceName)
+      .maybeSingle()
+    if (data?.meta_json && typeof data.meta_json === 'object' && Object.keys(data.meta_json).length > 0) {
+      state.evoMeta = normalizeMetaStore(data.meta_json)
+    }
+  } catch {}
+}
+
+async function syncMetaToSupabase(instanceName: string, meta: ChatMetaStore): Promise<void> {
+  try {
+    const admin = createSupabaseAdminClient()
+    if (!admin) return
+    await admin
+      .from('whatsapp_connections')
+      .update({ meta_json: meta })
+      .eq('instance_name', instanceName)
+  } catch {}
+}
+
+export async function runWithCurrentUserWhatsApp<T>(fn: () => Promise<T>): Promise<T> {
+  const userId = await getAuthenticatedUserId()
+  const instanceName = await getOrCreateWhatsAppInstanceName(userId)
+  await hydrateInstanceMetaFromSupabase(instanceName)
+  return evoInstanceAls.run(instanceName, fn)
+}
 
 export function getEmitter(): EventEmitter {
   return g.evoEmitter
@@ -110,43 +211,26 @@ async function evoFetch(endpoint: string, options: RequestInit = {}, timeoutMs =
 
 function loadMetaStore(): ChatMetaStore {
   if (g.evoMeta) return g.evoMeta
-  if (fs.existsSync(META_FILE_PATH)) {
+  const metaPath = getMetaFilePath()
+  if (fs.existsSync(metaPath)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(META_FILE_PATH, 'utf-8'))
-      g.evoMeta = {
-        favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
-        lists: parsed.lists && typeof parsed.lists === 'object' ? parsed.lists : {},
-        blocked: Array.isArray(parsed.blocked) ? parsed.blocked : [],
-        archived: Array.isArray(parsed.archived) ? parsed.archived : [],
-        deleted: Array.isArray(parsed.deleted) ? parsed.deleted : [],
-        clearedAt: parsed.clearedAt && typeof parsed.clearedAt === 'object' ? parsed.clearedAt : {},
-        mutedUntil: parsed.mutedUntil && typeof parsed.mutedUntil === 'object' ? parsed.mutedUntil : {},
-        readAt: parsed.readAt && typeof parsed.readAt === 'object' ? parsed.readAt : {},
-        unreadBase: parsed.unreadBase && typeof parsed.unreadBase === 'object' ? parsed.unreadBase : {},
-      }
+      const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
+      g.evoMeta = normalizeMetaStore(parsed)
       return g.evoMeta
     } catch {}
   }
-  g.evoMeta = {
-    favorites: [],
-    lists: { 'Leads Quentes': [], Clientes: [] },
-    blocked: [],
-    archived: [],
-    deleted: [],
-    clearedAt: {},
-    mutedUntil: {},
-    readAt: {},
-    unreadBase: {},
-  }
+  g.evoMeta = normalizeMetaStore({})
   return g.evoMeta
 }
 
 function saveMetaStore(meta: ChatMetaStore) {
   g.evoMeta = meta
+  const inst = getCurrentInstanceName()
   try {
     if (!fs.existsSync(BASE_WPP_DIR)) fs.mkdirSync(BASE_WPP_DIR, { recursive: true })
-    fs.writeFileSync(META_FILE_PATH, JSON.stringify(meta, null, 2), 'utf-8')
+    fs.writeFileSync(getMetaFilePath(), JSON.stringify(meta, null, 2), 'utf-8')
   } catch {}
+  void syncMetaToSupabase(inst, meta)
 }
 
 export function getMetaLists(): string[] {
@@ -387,7 +471,7 @@ async function ensureWebhookConfigured() {
   if (g.evoWebhookConfigured) return
   if (!PUBLIC_APP_URL.startsWith('https://')) return
   try {
-    await evoFetch(`/webhook/set/${INSTANCE_NAME}`, {
+    await evoFetch(`/webhook/set/${getCurrentInstanceName()}`, {
       method: 'POST',
       body: JSON.stringify({
         webhook: {
@@ -414,7 +498,7 @@ async function ensureWebhookConfigured() {
 
 export async function startConnection(): Promise<void> {
   // 1. Verificar estado atual da instância
-  const stateRes = await evoFetch(`/instance/connectionState/${INSTANCE_NAME}`)
+  const stateRes = await evoFetch(`/instance/connectionState/${getCurrentInstanceName()}`)
   const state = stateRes.data?.instance?.state || stateRes.data?.state
 
   if (stateRes.ok && state === 'open') {
@@ -428,7 +512,7 @@ export async function startConnection(): Promise<void> {
   // 2. Se não existe (404), criar instância
   if (stateRes.status === 404 || !stateRes.ok) {
     const createBody: any = {
-      instanceName: INSTANCE_NAME,
+      instanceName: getCurrentInstanceName(),
       integration: 'WHATSAPP-BAILEYS',
       qrcode: true,
       syncFullHistory: true,
@@ -467,7 +551,7 @@ export async function startConnection(): Promise<void> {
   }
 
   // 3. Instância existe mas não está conectada: pedir novo QR Code
-  const connRes = await evoFetch(`/instance/connect/${INSTANCE_NAME}`)
+  const connRes = await evoFetch(`/instance/connect/${getCurrentInstanceName()}`)
   const qrBase64 = connRes.data?.base64
   const qrCodeStr = connRes.data?.code
   if (qrBase64) {
@@ -481,7 +565,7 @@ export async function startConnection(): Promise<void> {
 
 async function refreshInstanceProfile() {
   try {
-    const res = await evoFetch(`/instance/fetchInstances?instanceName=${INSTANCE_NAME}`)
+    const res = await evoFetch(`/instance/fetchInstances?instanceName=${getCurrentInstanceName()}`)
     const inst = Array.isArray(res.data) ? res.data[0] : res.data?.value?.[0]
     if (inst) {
       const ownerNum = (inst.ownerJid || inst.number || '').split('@')[0].split(':')[0]
@@ -496,7 +580,7 @@ async function refreshInstanceProfile() {
 
 export async function getStatusAsync() {
   try {
-    const stateRes = await evoFetch(`/instance/connectionState/${INSTANCE_NAME}`, {}, 5000)
+    const stateRes = await evoFetch(`/instance/connectionState/${getCurrentInstanceName()}`, {}, 5000)
     const state = stateRes.data?.instance?.state || stateRes.data?.state
     if (stateRes.ok && state === 'open') {
       g.evoStatus = 'connected'
@@ -529,7 +613,7 @@ export function getStatus() {
 
 export async function disconnectSocket() {
   try {
-    await evoFetch(`/instance/logout/${INSTANCE_NAME}`, { method: 'DELETE' })
+    await evoFetch(`/instance/logout/${getCurrentInstanceName()}`, { method: 'DELETE' })
   } catch {}
   g.evoStatus = 'disconnected'
   g.evoQR = null
@@ -580,8 +664,8 @@ export async function fetchChatsFromEvolution(force = false) {
 
   // 1. Buscar chats e grupos em paralelo (rápido, sem baixar 10k contatos de uma vez)
   const [chatsRes, groupsRes] = await Promise.all([
-    evoFetch(`/chat/findChats/${INSTANCE_NAME}`, { method: 'POST', body: JSON.stringify({}) }, 15000),
-    evoFetch(`/group/fetchAllGroups/${INSTANCE_NAME}?getParticipants=false`, {}, 15000).catch(() => ({ ok: false, data: null })),
+    evoFetch(`/chat/findChats/${getCurrentInstanceName()}`, { method: 'POST', body: JSON.stringify({}) }, 15000),
+    evoFetch(`/group/fetchAllGroups/${getCurrentInstanceName()}?getParticipants=false`, {}, 15000).catch(() => ({ ok: false, data: null })),
   ])
 
   if (Array.isArray(groupsRes?.data)) {
@@ -610,7 +694,7 @@ export async function fetchChatsFromEvolution(force = false) {
         batch.map(async (jid: string) => {
           try {
             const cRes = await evoFetch(
-              `/chat/findContacts/${INSTANCE_NAME}`,
+              `/chat/findContacts/${getCurrentInstanceName()}`,
               { method: 'POST', body: JSON.stringify({ where: { remoteJid: jid } }) },
               5000
             )
@@ -795,7 +879,7 @@ export async function fetchMessagesFromEvolution(chatId: string, limit = 120, pa
   if (!chatId) return []
   // Assina/renova a presença desse chat na Evolution API em background para receber "digitando..." e "online"
   if (page === 1 && !chatId.endsWith('@g.us')) {
-    void evoFetch(`/chat/sendPresence/${INSTANCE_NAME}`, {
+    void evoFetch(`/chat/sendPresence/${getCurrentInstanceName()}`, {
       method: 'POST',
       body: JSON.stringify({ number: chatId, delay: 100, presence: 'available' }),
     }).catch(() => {})
@@ -803,7 +887,7 @@ export async function fetchMessagesFromEvolution(chatId: string, limit = 120, pa
   const linkedJids = getAllLinkedJids(chatId)
   const responses = await Promise.all(
     linkedJids.map((jid) =>
-      evoFetch(`/chat/findMessages/${INSTANCE_NAME}`, {
+      evoFetch(`/chat/findMessages/${getCurrentInstanceName()}`, {
         method: 'POST',
         body: JSON.stringify({
           where: { key: { remoteJid: jid } },
@@ -885,7 +969,7 @@ export async function sendMessage(
   if (attachmentBase64) {
     const pureBase64 = attachmentBase64.includes(',') ? attachmentBase64.split(',')[1] : attachmentBase64
     if (mimeType?.startsWith('audio/')) {
-      res = await evoFetch(`/message/sendWhatsAppAudio/${INSTANCE_NAME}`, {
+      res = await evoFetch(`/message/sendWhatsAppAudio/${getCurrentInstanceName()}`, {
         method: 'POST',
         body: JSON.stringify({ number: numberOrJid, audio: pureBase64, quoted }),
       })
@@ -895,7 +979,7 @@ export async function sendMessage(
         : mimeType?.startsWith('video/')
         ? 'video'
         : 'document'
-      res = await evoFetch(`/message/sendMedia/${INSTANCE_NAME}`, {
+      res = await evoFetch(`/message/sendMedia/${getCurrentInstanceName()}`, {
         method: 'POST',
         body: JSON.stringify({
           number: numberOrJid,
@@ -909,7 +993,7 @@ export async function sendMessage(
       })
     }
   } else {
-    res = await evoFetch(`/message/sendText/${INSTANCE_NAME}`, {
+    res = await evoFetch(`/message/sendText/${getCurrentInstanceName()}`, {
       method: 'POST',
       body: JSON.stringify({ number: numberOrJid, text, quoted }),
     })
@@ -983,7 +1067,7 @@ export async function sendMessage(
 
 export async function downloadMedia(msgId: string, chatId?: string): Promise<string | null> {
   if (g.evoMediaCache[msgId]) return g.evoMediaCache[msgId]
-  const res = await evoFetch(`/chat/getBase64FromMediaMessage/${INSTANCE_NAME}`, {
+  const res = await evoFetch(`/chat/getBase64FromMediaMessage/${getCurrentInstanceName()}`, {
     method: 'POST',
     body: JSON.stringify({
       message: { key: { id: msgId, ...(chatId ? { remoteJid: chatId } : {}) } },
@@ -1009,7 +1093,7 @@ export async function resolveExistingChatId(query: string, contactName?: string)
   }
   const normalized = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits
 
-  const res = await evoFetch(`/chat/whatsappNumbers/${INSTANCE_NAME}`, {
+  const res = await evoFetch(`/chat/whatsappNumbers/${getCurrentInstanceName()}`, {
     method: 'POST',
     body: JSON.stringify({ numbers: [normalized] }),
   })
@@ -1077,7 +1161,7 @@ export async function performChatAction(chatId: string, action: string, payload?
         }
       }
       if (readMessages.length > 0) {
-        await evoFetch(`/chat/markMessageAsRead/${INSTANCE_NAME}`, {
+        await evoFetch(`/chat/markMessageAsRead/${getCurrentInstanceName()}`, {
           method: 'POST',
           body: JSON.stringify({ readMessages }),
         }).catch(() => {})
@@ -1125,7 +1209,7 @@ export async function performChatAction(chatId: string, action: string, payload?
         meta.archived = meta.archived.filter((id) => id !== chatId)
       }
       saveMetaStore(meta)
-      await evoFetch(`/chat/archiveChat/${INSTANCE_NAME}`, {
+      await evoFetch(`/chat/archiveChat/${getCurrentInstanceName()}`, {
         method: 'POST',
         body: JSON.stringify({ chat: chatId, archive }),
       }).catch(() => {})
@@ -1137,7 +1221,7 @@ export async function performChatAction(chatId: string, action: string, payload?
       if (action === 'block' && !meta.blocked.includes(chatId)) meta.blocked.push(chatId)
       if (action === 'unblock') meta.blocked = meta.blocked.filter((id) => id !== chatId)
       saveMetaStore(meta)
-      await evoFetch(`/message/updateBlockStatus/${INSTANCE_NAME}`, {
+      await evoFetch(`/message/updateBlockStatus/${getCurrentInstanceName()}`, {
         method: 'POST',
         body: JSON.stringify({ number: chatId, status }),
       }).catch(() => {})
@@ -1185,7 +1269,7 @@ export async function performChatAction(chatId: string, action: string, payload?
       saveMetaStore(meta)
       g.evoChats = g.evoChats.filter((c) => c.id !== chatId)
       delete g.evoMessages[chatId]
-      await evoFetch(`/chat/archiveChat/${INSTANCE_NAME}`, {
+      await evoFetch(`/chat/archiveChat/${getCurrentInstanceName()}`, {
         method: 'POST',
         body: JSON.stringify({ chat: chatId, archive: true }),
       }).catch(() => {})
@@ -1203,7 +1287,7 @@ export async function performMessageAction(
   payload?: { emoji?: string; fromMe?: boolean }
 ) {
   if (action === 'react' && payload?.emoji !== undefined) {
-    await evoFetch(`/message/sendReaction/${INSTANCE_NAME}`, {
+    await evoFetch(`/message/sendReaction/${getCurrentInstanceName()}`, {
       method: 'POST',
       body: JSON.stringify({
         key: {
@@ -1218,7 +1302,7 @@ export async function performMessageAction(
   }
 
   if (action === 'deleteForEveryone') {
-    await evoFetch(`/chat/deleteMessageForEveryone/${INSTANCE_NAME}`, {
+    await evoFetch(`/chat/deleteMessageForEveryone/${getCurrentInstanceName()}`, {
       method: 'DELETE',
       body: JSON.stringify({
         id: messageId,
@@ -1238,6 +1322,12 @@ export async function performMessageAction(
 
 // ─── Webhook Handler (Tempo Real da Evolution API -> SSE) ─────────────────────
 export function handleEvolutionWebhook(body: any) {
+  const instanceName = String(body?.instance || '').trim() || DEFAULT_INSTANCE_NAME
+  void hydrateInstanceMetaFromSupabase(instanceName)
+  return runWithWhatsAppInstance(instanceName, () => handleEvolutionWebhookInternal(body))
+}
+
+function handleEvolutionWebhookInternal(body: any) {
   const event = String(body?.event || '').toUpperCase().replace(/\./g, '_')
   const data = body?.data
 

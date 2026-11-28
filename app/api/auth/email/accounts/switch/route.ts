@@ -4,9 +4,11 @@ import {
   getConnectedAccounts,
   DEFAULT_USER_ID,
 } from "@/lib/email/store";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export async function POST(req: NextRequest) {
   try {
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
     const body = await req.json();
     const target = body.email || body.id;
 
@@ -17,7 +19,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const newActive = await setActiveAccount(target, DEFAULT_USER_ID);
+    const newActive = await setActiveAccount(target, userId);
 
     if (!newActive) {
       return NextResponse.json(
@@ -26,7 +28,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const accounts = await getConnectedAccounts(DEFAULT_USER_ID);
+    const accounts = await getConnectedAccounts(userId);
 
     return NextResponse.json({
       success: true,

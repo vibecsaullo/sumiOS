@@ -7,6 +7,7 @@ import {
   getInitialMockMessages,
 } from "@/lib/email/store";
 import { ConnectedAccount } from "@/lib/email/types";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -40,9 +41,9 @@ export async function GET(req: NextRequest) {
       const randomSuffix = isAddAccount ? `.${Math.floor(Math.random() * 899 + 100)}` : "";
       emailAddress =
         provider === "google"
-          ? `saullo.design${randomSuffix}@gmail.com`
-          : `saullo${randomSuffix}@estudiosumi.com`;
-      name = "Saullo Sumy";
+          ? `demo${randomSuffix}@gmail.com`
+          : `demo${randomSuffix}@outlook.com`;
+      name = "Conta Demo";
       accessToken = `mock_access_token_${Date.now()}`;
       refreshToken = `mock_refresh_token_${Date.now()}`;
       getInitialMockMessages(emailAddress, provider);
@@ -78,7 +79,8 @@ export async function GET(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
-    await saveConnectedAccount(account, DEFAULT_USER_ID);
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    await saveConnectedAccount(account, userId);
 
     return NextResponse.redirect(
       `${baseUrl}/email?connected=true&provider=${provider}&email=${encodeURIComponent(

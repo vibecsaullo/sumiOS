@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
-import { startConnection, getStatus } from '@/lib/whatsapp/evolution-client'
+import { startConnection, getStatus, runWithCurrentUserWhatsApp } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST() {
-  await startConnection()
-  return NextResponse.json(getStatus())
+  return runWithCurrentUserWhatsApp(async () => {
+    await startConnection()
+    return NextResponse.json(getStatus())
+  })
 }

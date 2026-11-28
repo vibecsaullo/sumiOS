@@ -7,11 +7,13 @@ import {
 } from "@/lib/email/store";
 import { modifyGoogleMessageAction } from "@/lib/email/google";
 import { EmailActionType, UserEmailConnection } from "@/lib/email/types";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
+    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
     const { emailAccount, messageId, action, payload } = await req.json();
     if (!messageId || !action) {
       return NextResponse.json(
@@ -20,8 +22,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const allAccounts = await getConnectedAccounts(DEFAULT_USER_ID);
-    let targetAccount = await getActiveAccount(DEFAULT_USER_ID);
+    const allAccounts = await getConnectedAccounts(userId);
+    let targetAccount = await getActiveAccount(userId);
 
     if (emailAccount) {
       const match = allAccounts.find(
@@ -53,7 +55,7 @@ export async function POST(req: NextRequest) {
     ) {
       const conn: UserEmailConnection = {
         id: targetAccount.id,
-        userId: DEFAULT_USER_ID,
+        userId,
         provider: targetAccount.provider,
         emailAddress: targetAccount.email,
         accessToken: targetAccount.tokens.accessToken,
