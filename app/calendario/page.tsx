@@ -225,7 +225,7 @@ export default function CalendarioPage() {
   };
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12 select-none">
+    <div className="space-y-8 pb-12 select-none">
       {/* 1. Header & Controles de Ação Rápida */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
         <div>

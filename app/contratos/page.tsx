@@ -383,7 +383,7 @@ export default function ContratosPage() {
   ];
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12">
+    <div className="space-y-8 pb-12">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start pt-2">
         {/* Left Filter Sidebar */}
         <div className="lg:col-span-3 space-y-5">
@@ -716,7 +716,7 @@ export default function ContratosPage() {
 
       {/* Modal: Novo Contrato / Modelo */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 select-none">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setIsModalOpen(false)}
@@ -845,7 +845,7 @@ export default function ContratosPage() {
         const BadgeIcon = badge.icon;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 select-none">
             <div
               className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
               onClick={() => setPreviewContract(null)}
@@ -952,7 +952,7 @@ export default function ContratosPage() {
 
       {/* Delete Confirmation Modal */}
       {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 select-none">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setDeleteConfirm(null)}

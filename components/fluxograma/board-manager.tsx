@@ -316,7 +316,7 @@ export const BoardManager: React.FC<BoardManagerProps> = ({
 
       {/* MODAL: CRIAR NOVO QUADRO */}
       {isNewBoardModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 select-none animate-fade-in">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setIsNewBoardModalOpen(false)}

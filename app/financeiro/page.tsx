@@ -436,7 +436,7 @@ export default function FinanceiroPage() {
   let accumulatedOffset = 0;
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12 select-none">
+    <div className="space-y-8 pb-12 select-none">
       {/* 1. Header & Actions */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
         <div>
@@ -646,7 +646,7 @@ export default function FinanceiroPage() {
 
             <div className="h-7 mt-3">
               {hoveredMonth ? (
-                <div className="text-xs font-bold text-[#6c63ff] inline-flex items-center gap-3 animate-fade-in bg-[#f1effe] px-3 py-1 rounded-full">
+                <div className="text-xs font-bold text-[#6c63ff] inline-flex items-center gap-3 bg-[#f1effe] px-3 py-1 rounded-full">
                   <span>
                     {hoveredMonth.label}/{hoveredMonth.year}:
                   </span>
@@ -1074,7 +1074,7 @@ export default function FinanceiroPage() {
 
       {/* Delete Confirmation Modal */}
       {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 select-none">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setDeleteConfirm(null)}

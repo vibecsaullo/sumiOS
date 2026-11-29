@@ -62,7 +62,7 @@ const config: Config = {
         "pill-elevated": "0 10px 30px -5px rgba(0, 0, 0, 0.5)",
       },
       animation: {
-        "fade-in": "fadeIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards",
+        "fade-in": "fadeIn 0.2s ease-out",
         "scale-in": "scaleIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards",
       },
       keyframes: {

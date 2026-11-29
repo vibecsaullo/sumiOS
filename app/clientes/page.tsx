@@ -294,7 +294,7 @@ export default function ClientesPage() {
   const detailsStats = detailsClient ? getClientStats(detailsClient) : null;
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12">
+    <div className="space-y-8 pb-12">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
         <div>
@@ -562,7 +562,7 @@ export default function ClientesPage() {
 
       {/* Delete Confirmation Modal */}
       {deleteConfirm && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 select-none animate-fade-in">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 select-none">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setDeleteConfirm(null)}

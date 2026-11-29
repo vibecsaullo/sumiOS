@@ -704,7 +704,7 @@ export default function DocumentosPage() {
   };
 
   return (
-    <div className="space-y-7 animate-fade-in pb-16">
+    <div className="space-y-7 pb-16">
       {/* ---------------------------------------------------- */}
       {/* HEADER & TOP SUB-NAVIGATION IN PILL                  */}
       {/* ---------------------------------------------------- */}
@@ -1414,7 +1414,7 @@ export default function DocumentosPage() {
         const BadgeIcon = badge.icon;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 select-none">
             <div
               className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
               onClick={() => setPreviewDoc(null)}
@@ -1515,7 +1515,7 @@ export default function DocumentosPage() {
 
       {/* Delete Confirmation Modal */}
       {deleteConfirmDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 select-none">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setDeleteConfirmDoc(null)}

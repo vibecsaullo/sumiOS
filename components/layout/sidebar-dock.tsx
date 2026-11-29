@@ -146,7 +146,7 @@ export const SidebarDock: React.FC = () => {
     <>
       {/* ─── DESKTOP VERTICAL DOCK (hidden md:flex) ─── */}
       <aside
-        className="fixed left-4 top-4 bottom-4 w-16 rounded-[28px] hidden md:flex flex-col items-center justify-between py-5 z-40 shadow-2xl select-none bg-[#1e1f26] border border-black/10"
+        className="fixed left-4 top-4 bottom-4 w-16 rounded-[28px] hidden md:flex flex-col items-center justify-between py-5 z-30 shadow-2xl select-none bg-[#1e1f26] border border-black/10"
         aria-label="Barra de ferramentas lateral"
       >
         {/* Top / Main Navigation Icons */}
@@ -342,7 +342,7 @@ export const SidebarDock: React.FC = () => {
 
       {/* ─── MOBILE FLOATING BOTTOM NAVIGATION BAR (flex md:hidden) ─── */}
       <nav
-        className="fixed bottom-3 left-3 right-3 h-14 backdrop-blur-xl border border-white/10 rounded-full px-3 flex md:hidden items-center justify-around z-50 shadow-2xl select-none bg-[#1e1f26]/95"
+        className="fixed bottom-3 left-3 right-3 h-14 backdrop-blur-xl border border-white/10 rounded-full px-3 flex md:hidden items-center justify-around z-30 shadow-2xl select-none bg-[#1e1f26]/95"
         aria-label="Navegação inferior mobile"
       >
         {mobileNavItems.map((item) => {

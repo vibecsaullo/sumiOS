@@ -336,7 +336,7 @@ export const ActivationChecklist: React.FC = () => {
 
       {/* Minimal Quick Client Modal (only Name + Email/WhatsApp) */}
       {showQuickClientModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-white border border-[#eef0f6] rounded-[28px] p-6 shadow-2xl space-y-5 animate-scale-in">
             <div className="flex items-center justify-between">
               <div>
@@ -406,7 +406,7 @@ export const ActivationChecklist: React.FC = () => {
 
       {/* Aha! Moment: Visualizar como Cliente (Portal / Proposta Preview) */}
       {showClientPreviewModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-xl bg-[#f8f9fc] border border-[#eef0f6] rounded-[32px] overflow-hidden shadow-2xl animate-scale-in">
             {/* Top preview banner */}
             <div className="bg-[#1e1f26] text-white px-6 py-3 flex items-center justify-between">

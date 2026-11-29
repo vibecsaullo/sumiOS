@@ -113,7 +113,7 @@ export const ClientModal: React.FC<ClientModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
       <div
         className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
         onClick={onClose}

@@ -470,7 +470,7 @@ export default function EmailPage() {
   const accountsList = status.accounts || [];
 
   return (
-    <div className="space-y-5 sm:space-y-7 animate-fade-in pb-16">
+    <div className="space-y-5 sm:space-y-7 pb-16">
       {/* ---------------------------------------------------- */}
       {/* HEADER & TOP CONTROLS                                */}
       {/* ---------------------------------------------------- */}

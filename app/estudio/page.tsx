@@ -457,7 +457,7 @@ export default function EstudioPage() {
   }, [filteredProjects, todayStr, nextWeekStr]);
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12">
+    <div className="space-y-8 pb-12">
       {/* Top Controls Row */}
       <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -1159,7 +1159,7 @@ export default function EstudioPage() {
 
       {/* Delete Confirmation Modal */}
       {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 select-none">
           <div
             className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
             onClick={() => setDeleteConfirm(null)}
