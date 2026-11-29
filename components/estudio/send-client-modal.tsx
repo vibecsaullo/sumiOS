@@ -87,7 +87,7 @@ export const SendClientModal: React.FC<SendClientModalProps> = ({
         className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
         onClick={onClose}
       />
-      <div className="relative w-[calc(100vw-24px)] max-w-lg bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in text-[#18181b] space-y-5">
+      <div className="relative w-[calc(100vw-24px)] max-w-lg max-h-[90dvh] overflow-y-auto no-scrollbar bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in text-[#18181b] space-y-5">
         <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-[#f1effe] text-[#6c63ff] flex items-center justify-center">

@@ -103,7 +103,7 @@ export const SOPModal: React.FC<SOPModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="relative w-[calc(100vw-24px)] max-w-xl bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in max-h-[90dvh] overflow-y-auto no-scrollbar text-[#18181b]">
+      <div className="relative w-[calc(100vw-24px)] max-w-xl bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in max-h-[calc(100dvh-32px)] sm:max-h-[88dvh] overflow-y-auto no-scrollbar text-[#18181b]">
         {/* Header */}
         <div className="flex items-center justify-between pb-5 border-b border-[#eef0f6]">
           <div className="flex items-center gap-3">

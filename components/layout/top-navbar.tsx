@@ -45,7 +45,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
   }, []);
 
   return (
-    <header className="w-full select-none relative z-30">
+    <header className="w-full select-none relative z-20">
       {/* Row 1: Brand, Desktop Nav Capsule & Global Actions */}
       <div className="w-full flex items-center justify-between px-4 py-3 md:px-6 lg:px-8 md:py-5">
         {/* Left: Brand / Logo */}
