@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
   Plus,
@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   ArrowRight,
   Check,
+  GripVertical,
 } from "lucide-react";
 import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudio/types";
 import { Button } from "@/components/ui/button";
@@ -87,8 +88,16 @@ export default function LeadsPage() {
 
   // Drag & drop state
   const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
+  const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const kanbanRef = useRef<HTMLElement | null>(null);
+  const panStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({
+    active: false,
+    startX: 0,
+    scrollLeft: 0,
+  });
+  const [isPanning, setIsPanning] = useState(false);
   const confirm = useConfirm();
 
   const toggleLeadSelection = (id: string) => {
@@ -415,8 +424,17 @@ export default function LeadsPage() {
 
   // Drag and Drop handlers
   const handleDragStart = (e: React.DragEvent, leadId: string) => {
+    e.stopPropagation();
     e.dataTransfer.setData("text/plain", leadId);
     setDraggingLeadId(leadId);
+    setDraggingColumnId(null);
+  };
+
+  const handleColumnDragStart = (e: React.DragEvent, colId: string) => {
+    e.dataTransfer.setData("application/x-sumios-col", colId);
+    e.dataTransfer.effectAllowed = "move";
+    setDraggingColumnId(colId);
+    setDraggingLeadId(null);
   };
 
   const handleDragOver = (e: React.DragEvent, colId: string) => {
@@ -432,6 +450,24 @@ export default function LeadsPage() {
 
   const handleDrop = (e: React.DragEvent, targetColId: string) => {
     e.preventDefault();
+    const draggedCol =
+      e.dataTransfer.getData("application/x-sumios-col") || draggingColumnId;
+    if (draggedCol) {
+      if (draggedCol !== targetColId) {
+        const ordered = [...sortedColumns];
+        const fromIdx = ordered.findIndex((c) => c.id === draggedCol);
+        const toIdx = ordered.findIndex((c) => c.id === targetColId);
+        if (fromIdx >= 0 && toIdx >= 0) {
+          const [moved] = ordered.splice(fromIdx, 1);
+          ordered.splice(toIdx, 0, moved);
+          setColumns(ordered.map((c, idx) => ({ ...c, order: idx })));
+        }
+      }
+      setDraggingColumnId(null);
+      setDragOverColId(null);
+      return;
+    }
+
     const leadId = e.dataTransfer.getData("text/plain") || draggingLeadId;
     if (leadId) {
       setLeads((prev) =>
@@ -444,6 +480,39 @@ export default function LeadsPage() {
     }
     setDraggingLeadId(null);
     setDragOverColId(null);
+  };
+
+  // Grab-to-scroll horizontal (clicar e segurar para arrastar para o lado)
+  const handlePanMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.button !== 0 || !kanbanRef.current) return;
+    const target = e.target as HTMLElement;
+    if (
+      target.closest(
+        'button, a, input, textarea, select, [draggable="true"], [data-no-pan="true"]'
+      )
+    ) {
+      return;
+    }
+    panStateRef.current = {
+      active: true,
+      startX: e.pageX,
+      scrollLeft: kanbanRef.current.scrollLeft,
+    };
+    setIsPanning(true);
+  };
+
+  const handlePanMouseMove = (e: React.MouseEvent<HTMLElement>) => {
+    if (!panStateRef.current.active || !kanbanRef.current) return;
+    e.preventDefault();
+    const walk = e.pageX - panStateRef.current.startX;
+    kanbanRef.current.scrollLeft = panStateRef.current.scrollLeft - walk;
+  };
+
+  const stopPanning = () => {
+    if (panStateRef.current.active) {
+      panStateRef.current.active = false;
+      setIsPanning(false);
+    }
   };
 
   return (
@@ -597,8 +666,17 @@ export default function LeadsPage() {
         </div>
       </div>
 
-      {/* 4. Pipeline Kanban 100% Dinâmico com Drag & Drop */}
-      <section className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-8 pt-2 no-scrollbar items-start min-h-[480px]">
+      {/* 4. Pipeline Kanban 100% Dinâmico com Drag & Drop e Arrastar Horizontal */}
+      <section
+        ref={kanbanRef}
+        onMouseDown={handlePanMouseDown}
+        onMouseMove={handlePanMouseMove}
+        onMouseUp={stopPanning}
+        onMouseLeave={stopPanning}
+        className={`flex gap-4 overflow-x-auto pb-8 pt-2 no-scrollbar items-start min-h-[480px] ${
+          isPanning ? "cursor-grabbing select-none" : "cursor-grab"
+        }`}
+      >
         {sortedColumns.map((column, colIndex) => {
           const colLeads = filteredLeads.filter((l) => l.columnId === column.id);
           const colTotalValue = colLeads.reduce((acc, l) => acc + (l.value || 0), 0);
@@ -616,9 +694,19 @@ export default function LeadsPage() {
                   : "bg-[#f1f3f9]/85 border border-[#eef0f6] hover:border-[#d8dce8]"
               }`}
             >
-              {/* Cabeçalho da Etapa com Dot Semântico e Menu de Opções */}
-              <div className="flex items-center justify-between pb-1 px-1 relative">
+              {/* Cabeçalho da Etapa com Drag para Reordenar, Dot Semântico e Menu de Opções */}
+              <div
+                draggable
+                onDragStart={(e) => handleColumnDragStart(e, column.id)}
+                onDragEnd={() => {
+                  setDraggingColumnId(null);
+                  setDragOverColId(null);
+                }}
+                title="Arraste para reordenar esta etapa"
+                className="flex items-center justify-between pb-1 px-1 relative cursor-grab active:cursor-grabbing group/colhead"
+              >
                 <div className="flex items-center gap-2 min-w-0">
+                  <GripVertical className="w-3.5 h-3.5 text-[#94a3b8] group-hover/colhead:text-[#6c63ff] shrink-0 transition-colors" />
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs"
                     style={{ backgroundColor: column.dotColor }}
