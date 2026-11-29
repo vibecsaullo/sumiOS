@@ -313,6 +313,13 @@ function unwrapMessage(message: any): any {
   if (message.ephemeralMessage?.message) return unwrapMessage(message.ephemeralMessage.message)
   if (message.viewOnceMessage?.message) return unwrapMessage(message.viewOnceMessage.message)
   if (message.viewOnceMessageV2?.message) return unwrapMessage(message.viewOnceMessageV2.message)
+  if (message.viewOnceMessageV2Extension?.message)
+    return unwrapMessage(message.viewOnceMessageV2Extension.message)
+  if (message.documentWithCaptionMessage?.message)
+    return unwrapMessage(message.documentWithCaptionMessage.message)
+  if (message.editedMessage?.message) return unwrapMessage(message.editedMessage.message)
+  if (message.lottieStickerMessage?.message)
+    return unwrapMessage(message.lottieStickerMessage.message)
   return message
 }
 
@@ -322,9 +329,41 @@ function extractText(message: any): string {
   if (inner.protocolMessage?.editedMessage) {
     return extractText(inner.protocolMessage.editedMessage)
   }
+
+  const templateText =
+    inner.templateMessage?.hydratedTemplate?.hydratedContentText ||
+    inner.templateMessage?.hydratedFourRowTemplate?.hydratedContentText ||
+    inner.templateMessage?.hydratedTemplate?.hydratedTitleText ||
+    inner.templateMessage?.fourRowTemplate?.content?.namespace ||
+    ''
+
+  const interactiveText =
+    inner.interactiveMessage?.body?.text ||
+    inner.interactiveMessage?.header?.title ||
+    inner.interactiveMessage?.header?.subtitle ||
+    ''
+
+  const buttonsText =
+    inner.buttonsMessage?.contentText ||
+    inner.listMessage?.description ||
+    inner.listMessage?.title ||
+    inner.templateButtonReplyMessage?.selectedDisplayText ||
+    inner.buttonsResponseMessage?.selectedDisplayText ||
+    inner.listResponseMessage?.title ||
+    ''
+
+  const pollText =
+    inner.pollCreationMessage?.name ||
+    inner.pollCreationMessageV3?.name ||
+    ''
+
   return (
     inner.conversation ||
     inner.extendedTextMessage?.text ||
+    templateText ||
+    interactiveText ||
+    buttonsText ||
+    pollText ||
     inner.imageMessage?.caption ||
     inner.videoMessage?.caption ||
     (inner.audioMessage?.ptt ? '🎤 Áudio' : inner.audioMessage ? '🎵 Áudio' : '') ||
@@ -704,10 +743,19 @@ export async function fetchChatsFromEvolution(force = false) {
             )
             const first = Array.isArray(cRes.data) ? cRes.data[0] : null
             if (first) {
-              const resolvedName = first.name || first.pushName || first.verifiedName
+              const resolvedName =
+                first.name ||
+                first.verifiedName ||
+                first.pushName ||
+                first.notify ||
+                first.businessName
               if (resolvedName || first.profilePicUrl) {
+                const existingName = g.evoContacts[jid]?.name
+                const bestName =
+                  resolvedName ||
+                  (existingName && !/^\d+$/.test(existingName) ? existingName : '')
                 g.evoContacts[jid] = {
-                  name: resolvedName || g.evoContacts[jid]?.name || jid.split('@')[0],
+                  name: bestName,
                   avatar: first.profilePicUrl || g.evoContacts[jid]?.avatar,
                 }
               }
@@ -741,13 +789,21 @@ export async function fetchChatsFromEvolution(force = false) {
       )
       const lastMsgText = c.lastMessage ? extractText(c.lastMessage.message || c.lastMessage) : ''
       const lastFromMe = Boolean(c.lastMessage?.key?.fromMe)
-      const msgPushName = !lastFromMe ? c.lastMessage?.pushName : undefined
+      const msgPushName = !lastFromMe
+        ? c.lastMessage?.verifiedBizName || c.lastMessage?.pushName
+        : undefined
+      const nameCandidates = [
+        g.evoContacts[id]?.name,
+        g.evoContacts[rawId]?.name,
+        c.verifiedName,
+        c.name,
+        c.pushName,
+        msgPushName,
+      ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      const nonNumericName = nameCandidates.find((v) => !/^\d+$/.test(v.trim()))
       const resolvedName =
-        g.evoContacts[id]?.name ||
-        g.evoContacts[rawId]?.name ||
-        c.name ||
-        c.pushName ||
-        msgPushName ||
+        nonNumericName ||
+        nameCandidates[0] ||
         (isGrp ? 'Grupo' : id.split('@')[0])
 
       const candidateAvatar =
@@ -1400,8 +1456,14 @@ function handleEvolutionWebhookInternal(body: any) {
         meta.deleted = meta.deleted.filter((id) => !linked.has(id))
         saveMetaStore(meta)
       }
-      if (!item.key.fromMe && item.pushName && !g.evoContacts[chatId]?.name) {
-        g.evoContacts[chatId] = { ...g.evoContacts[chatId], name: item.pushName }
+      const incomingName = !item.key.fromMe
+        ? item.verifiedBizName || item.pushName
+        : undefined
+      if (
+        incomingName &&
+        (!g.evoContacts[chatId]?.name || /^\d+$/.test(g.evoContacts[chatId].name))
+      ) {
+        g.evoContacts[chatId] = { ...g.evoContacts[chatId], name: incomingName }
       }
       const parsed = parseEvoMessage(item)
       parsed.chatId = chatId
@@ -1421,8 +1483,14 @@ function handleEvolutionWebhookInternal(body: any) {
             : alreadySeen
             ? g.evoChats[idx].unreadCount || 0
             : (g.evoChats[idx].unreadCount || 0) + 1
+        const currentChatName = g.evoChats[idx].name
+        const updatedChatName =
+          incomingName && (!currentChatName || /^\d+$/.test(currentChatName))
+            ? incomingName
+            : currentChatName
         g.evoChats[idx] = {
           ...g.evoChats[idx],
+          name: updatedChatName,
           lastMessage: parsed.text,
           timestamp: parsed.timestamp,
           unreadCount: nextUnread,
@@ -1431,7 +1499,7 @@ function handleEvolutionWebhookInternal(body: any) {
       } else {
         g.evoChats.unshift({
           id: chatId,
-          name: item.pushName || g.evoContacts[chatId]?.name || chatId.split('@')[0],
+          name: incomingName || g.evoContacts[chatId]?.name || chatId.split('@')[0],
           number: chatId.split('@')[0],
           avatar: g.evoContacts[chatId]?.avatar || null,
           lastMessage: parsed.text,
