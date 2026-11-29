@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DarkCard } from "@/components/ui/dark-card";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   EmailMessage,
   EmailStatusResponse,
@@ -32,6 +33,7 @@ import { ComposeModal } from "@/components/email/compose-modal";
 import { EmailViewer } from "@/components/email/email-viewer";
 
 export default function EmailPage() {
+  const confirm = useConfirm();
   const [status, setStatus] = useState<EmailStatusResponse>({ connected: false });
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [messages, setMessages] = useState<EmailMessage[]>([]);
@@ -230,11 +232,13 @@ export default function EmailPage() {
     ) => {
       if (e) e.stopPropagation();
 
-      if (
-        action === "deleteForever" &&
-        !confirm("Deseja excluir este e-mail permanentemente?")
-      ) {
-        return;
+      if (action === "deleteForever") {
+        const ok = await confirm({
+          title: "Tem certeza?",
+          description: "Deseja excluir este e-mail permanentemente?",
+          confirmLabel: "Sim, excluir",
+        });
+        if (!ok) return;
       }
 
       const nextStarred = action === "toggleStar" ? !email.isStarred : email.isStarred;
@@ -394,7 +398,12 @@ export default function EmailPage() {
   // Handle Disconnect Specific Account
   const handleDisconnectAccount = async (emailToDisconnect: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm(`Deseja realmente desconectar a conta ${emailToDisconnect}?`)) return;
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: `Deseja realmente desconectar a conta ${emailToDisconnect}?`,
+      confirmLabel: "Desconectar",
+    });
+    if (!ok) return;
 
     try {
       setIsDisconnectingId(emailToDisconnect);

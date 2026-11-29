@@ -26,6 +26,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   saveDocumentBlob,
   getDocumentBlob,
@@ -83,11 +84,14 @@ const INITIAL_SOPS: SOPItem[] = [
 ];
 
 export default function DocumentosPage() {
+  const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<"files" | "sops">("files");
 
   const [documents, setDocuments] = useState<StoredDocument[]>(INITIAL_DOCUMENTS);
   const [sops, setSops] = useState<SOPItem[]>(INITIAL_SOPS);
-  const [categories] = useState<SOPCategory[]>(INITIAL_CATEGORIES);
+  const [categories, setCategories] = useState<SOPCategory[]>(INITIAL_CATEGORIES);
+  const [isAddingList, setIsAddingList] = useState(false);
+  const [newListName, setNewListName] = useState("");
 
   const [fileFilter, setFileFilter] = useState<DocumentCategory>("all");
   const [fileSearch, setFileSearch] = useState("");
@@ -127,6 +131,13 @@ export default function DocumentosPage() {
           if (parsedSops.length > 0) {
             setSelectedSopId(parsedSops[0].id);
           }
+        }
+      }
+      const savedCats = localStorage.getItem("@sumios:sop-categories");
+      if (savedCats) {
+        const parsedCats: SOPCategory[] = JSON.parse(savedCats);
+        if (Array.isArray(parsedCats) && parsedCats.length > 0) {
+          setCategories(parsedCats);
         }
       }
     } catch {}
@@ -175,6 +186,51 @@ export default function DocumentosPage() {
     try {
       localStorage.setItem("@sumios:sops", JSON.stringify(newSops));
     } catch {}
+  };
+
+  const saveCategories = (newCats: SOPCategory[]) => {
+    setCategories(newCats);
+    try {
+      localStorage.setItem("@sumios:sop-categories", JSON.stringify(newCats));
+    } catch {}
+  };
+
+  const handleCreateCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newListName.trim();
+    if (!trimmed) return;
+    const prefix = String(categories.length + 1).padStart(2, "0");
+    const newCat: SOPCategory = {
+      id: `cat-${Date.now()}`,
+      code: prefix,
+      title: `${prefix}. ${trimmed.toUpperCase()}`,
+    };
+    saveCategories([...categories, newCat]);
+    setNewListName("");
+    setIsAddingList(false);
+    showDocToast(`Lista "${trimmed}" criada!`);
+  };
+
+  const handleDeleteCategory = async (cat: SOPCategory, count: number) => {
+    if (categories.length <= 1) return;
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description:
+        count > 0
+          ? `A lista "${cat.title}" possui ${count} SOP(s). Eles serão movidos para a primeira lista.`
+          : `Deseja excluir a lista "${cat.title}"?`,
+      confirmLabel: "Sim, excluir",
+    });
+    if (!ok) return;
+    const remainingCats = categories.filter((c) => c.id !== cat.id);
+    saveCategories(remainingCats);
+    if (count > 0 && remainingCats[0]) {
+      saveSops(
+        sops.map((s) =>
+          s.categoryId === cat.id ? { ...s, categoryId: remainingCats[0].id } : s
+        )
+      );
+    }
   };
 
   // EIXO 1: FILES & CONTRACTS LOGIC
@@ -509,13 +565,19 @@ export default function DocumentosPage() {
     setSelectedSopId(duplicated.id);
   };
 
-  const handleDeleteSop = (id: string) => {
-    if (confirm("Deseja realmente excluir este SOP?")) {
+  const handleDeleteSop = async (id: string) => {
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: "Deseja realmente excluir este procedimento?",
+      confirmLabel: "Sim, excluir",
+    });
+    if (ok) {
       const remaining = sops.filter((s) => s.id !== id);
       saveSops(remaining);
       if (selectedSopId === id && remaining.length > 0) {
         setSelectedSopId(remaining[0].id);
       }
+      showDocToast("SOP excluído.");
     }
   };
 
@@ -907,6 +969,42 @@ export default function DocumentosPage() {
 
             {/* Collapsible Categories List */}
             <div className="bg-white border border-[#eef0f6] rounded-[28px] p-4 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between px-1 pb-1 border-b border-[#eef0f6]">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#94a3b8]">
+                  Listas de SOPs
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsAddingList((prev) => !prev)}
+                  className="text-xs font-bold text-[#6c63ff] hover:text-[#5a52e0] flex items-center gap-1 px-2.5 py-1 rounded-full hover:bg-[#f1effe] transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Nova lista</span>
+                </button>
+              </div>
+
+              {isAddingList && (
+                <form
+                  onSubmit={handleCreateCategory}
+                  className="flex items-center gap-2 px-1 pt-1"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newListName}
+                    onChange={(e) => setNewListName(e.target.value)}
+                    placeholder="Nome da nova lista..."
+                    className="flex-1 min-w-0 bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-3.5 py-1.5 text-xs text-[#18181b] outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3.5 py-1.5 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-xs font-bold cursor-pointer shrink-0"
+                  >
+                    Criar
+                  </button>
+                </form>
+              )}
+
               {categories.map((category) => {
                 const categorySops = sops.filter(
                   (s) =>
@@ -920,25 +1018,38 @@ export default function DocumentosPage() {
                 return (
                   <div key={category.id} className="space-y-1.5">
                     {/* Category Header */}
-                    <button
-                      type="button"
-                      onClick={() => toggleCategoryCollapse(category.id)}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-full hover:bg-[#f8f9fc] text-left transition-colors cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-2">
-                        {isCollapsed ? (
-                          <ChevronRight className="w-4 h-4 text-[#64748b]" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-[#64748b]" />
-                        )}
-                        <span className="text-xs font-extrabold uppercase tracking-wider text-[#18181b] group-hover:text-[#6c63ff] transition-colors">
-                          {category.title}
+                    <div className="flex items-center gap-1 group/cat">
+                      <button
+                        type="button"
+                        onClick={() => toggleCategoryCollapse(category.id)}
+                        className="flex-1 flex items-center justify-between px-3 py-2 rounded-full hover:bg-[#f8f9fc] text-left transition-colors cursor-pointer group min-w-0"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isCollapsed ? (
+                            <ChevronRight className="w-4 h-4 text-[#64748b] shrink-0" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-[#64748b] shrink-0" />
+                          )}
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#18181b] group-hover:text-[#6c63ff] transition-colors truncate">
+                            {category.title}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-bold text-[#64748b] px-2 py-0.5 rounded-full bg-[#f4f5f9] shrink-0">
+                          {categorySops.length}
                         </span>
-                      </div>
-                      <span className="text-[11px] font-bold text-[#64748b] px-2 py-0.5 rounded-full bg-[#f4f5f9]">
-                        {categorySops.length}
-                      </span>
-                    </button>
+                      </button>
+
+                      {categories.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCategory(category, categorySops.length)}
+                          title="Excluir lista"
+                          className="opacity-0 group-hover/cat:opacity-100 w-6 h-6 rounded-full hover:bg-red-50 text-[#94a3b8] hover:text-red-500 flex items-center justify-center transition-all cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
 
                     {/* SOP Items under this category */}
                     {!isCollapsed && (

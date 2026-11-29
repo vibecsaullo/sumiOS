@@ -4,6 +4,7 @@ import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
 import { TimerProvider } from "@/components/timer/timer-context";
 import { AuthWorkspaceProvider } from "@/components/auth/auth-workspace-provider";
+import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -44,9 +45,11 @@ export default function RootLayout({
     >
       <body className="bg-canvas text-white min-h-screen antialiased selection:bg-[#7c5cfc]/30 selection:text-white">
         <AuthWorkspaceProvider>
-          <TimerProvider>
-            <AppShell>{children}</AppShell>
-          </TimerProvider>
+          <ConfirmProvider>
+            <TimerProvider>
+              <AppShell>{children}</AppShell>
+            </TimerProvider>
+          </ConfirmProvider>
         </AuthWorkspaceProvider>
       </body>
     </html>

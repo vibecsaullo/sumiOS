@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Trash2, Check } from "lucide-react";
 import { Column } from "./types";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 interface ColumnModalProps {
   isOpen: boolean;
@@ -34,6 +35,7 @@ export const ColumnModal: React.FC<ColumnModalProps> = ({
   columnToEdit,
   leadsCount = 0,
 }) => {
+  const confirm = useConfirm();
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [dotColor, setDotColor] = useState("#6c63ff");
@@ -155,18 +157,16 @@ export const ColumnModal: React.FC<ColumnModalProps> = ({
             {columnToEdit && onDelete ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (leadsCount > 0) {
-                    if (
-                      !confirm(
-                        `Esta etapa possui ${leadsCount} lead(s). Ao excluí-la, esses leads serão removidos. Deseja continuar?`
-                      )
-                    ) {
-                      return;
-                    }
-                  } else {
-                    if (!confirm("Deseja realmente excluir esta etapa?")) return;
-                  }
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: "Tem certeza?",
+                    description:
+                      leadsCount > 0
+                        ? `Esta etapa possui ${leadsCount} lead(s). Ao excluí-la, esses leads serão removidos.`
+                        : "Deseja realmente excluir esta etapa?",
+                    confirmLabel: "Sim, excluir",
+                  });
+                  if (!ok) return;
                   onDelete(columnToEdit.id);
                   onClose();
                 }}

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Trash2 } from "lucide-react";
 import { Lead, Column } from "./types";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 interface LeadModalProps {
   isOpen: boolean;
@@ -35,6 +36,7 @@ export const LeadModal: React.FC<LeadModalProps> = ({
   defaultColumnId,
   defaultClientName,
 }) => {
+  const confirm = useConfirm();
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
   const [value, setValue] = useState("");
@@ -258,8 +260,13 @@ export const LeadModal: React.FC<LeadModalProps> = ({
             {leadToEdit && onDelete ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (confirm("Deseja realmente excluir esta oportunidade?")) {
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: "Tem certeza?",
+                    description: "Deseja realmente excluir esta oportunidade?",
+                    confirmLabel: "Sim, excluir",
+                  });
+                  if (ok) {
                     onDelete(leadToEdit.id);
                     onClose();
                   }

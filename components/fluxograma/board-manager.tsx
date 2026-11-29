@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Whiteboard } from "./types";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 interface BoardManagerProps {
   boards: Whiteboard[];
@@ -41,6 +42,7 @@ export const BoardManager: React.FC<BoardManagerProps> = ({
   isSaving,
   compact = false,
 }) => {
+  const confirm = useConfirm();
   const [boardDropdownOpen, setBoardDropdownOpen] = useState(false);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
   const [isNewBoardModalOpen, setIsNewBoardModalOpen] = useState(false);
@@ -218,9 +220,14 @@ export const BoardManager: React.FC<BoardManagerProps> = ({
                         {boards.length > 1 && (
                           <button
                             type="button"
-                            onClick={(e) => {
+                            onClick={async (e) => {
                               e.stopPropagation();
-                              if (confirm(`Deseja excluir o quadro "${b.title}"?`)) {
+                              const ok = await confirm({
+                                title: "Tem certeza?",
+                                description: `Deseja excluir o quadro "${b.title}"?`,
+                                confirmLabel: "Sim, excluir",
+                              });
+                              if (ok) {
                                 onDeleteBoard(b.id);
                               }
                             }}

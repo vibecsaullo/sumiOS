@@ -14,6 +14,7 @@ import {
 import { CalendarEvent } from "./types";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 interface EventModalProps {
   isOpen: boolean;
@@ -46,6 +47,7 @@ export const EventModal: React.FC<EventModalProps> = ({
   eventToEdit,
   defaultDate,
 }) => {
+  const confirm = useConfirm();
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
   const [type, setType] = useState<"call" | "delivery" | "meeting" | "payment">("call");
@@ -284,8 +286,13 @@ export const EventModal: React.FC<EventModalProps> = ({
             {eventToEdit && onDelete ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (confirm("Deseja realmente excluir este evento?")) {
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: "Tem certeza?",
+                    description: "Deseja realmente excluir este evento?",
+                    confirmLabel: "Sim, excluir",
+                  });
+                  if (ok) {
                     onDelete(eventToEdit.id);
                     onClose();
                   }
