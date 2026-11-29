@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { forceSync, getChats, getMetaLists, runWithCurrentUserWhatsApp } from '@/lib/whatsapp/evolution-client'
+import { forceSync, getChats, getMetaLists, getLabels, runWithCurrentUserWhatsApp } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,6 +11,7 @@ export async function POST() {
         ...syncInfo,
         chats: getChats(),
         customLists: getMetaLists(),
+        labels: getLabels(),
       })
     } catch (err: any) {
       return NextResponse.json(

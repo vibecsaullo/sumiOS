@@ -59,6 +59,14 @@ export interface WhatsAppChat {
   isFavorite?: boolean;
   isBlocked?: boolean;
   lists?: string[];
+  labels?: string[];
+}
+
+export interface WhatsAppLabel {
+  id: string;
+  name: string;
+  color: string;
+  predefinedId?: string;
 }
 
 export interface ChatMetaStore {

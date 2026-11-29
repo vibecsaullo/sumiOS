@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { fetchChatsFromEvolution, getMetaLists, runWithCurrentUserWhatsApp } from '@/lib/whatsapp/evolution-client'
+import { fetchChatsFromEvolution, getMetaLists, getLabels, runWithCurrentUserWhatsApp } from '@/lib/whatsapp/evolution-client'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,9 +10,10 @@ export async function GET() {
       return NextResponse.json({
         chats,
         customLists: getMetaLists(),
+        labels: getLabels(),
       })
     } catch (err: any) {
-      return NextResponse.json({ chats: [], customLists: getMetaLists(), error: err?.message })
+      return NextResponse.json({ chats: [], customLists: getMetaLists(), labels: getLabels(), error: err?.message })
     }
   })
 }

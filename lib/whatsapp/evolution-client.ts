@@ -9,7 +9,7 @@ import {
   getAuthenticatedUserId,
   getOrCreateWhatsAppInstanceName,
 } from '@/lib/supabase/admin'
-import type { WhatsAppReplyInfo } from './types'
+import type { WhatsAppReplyInfo, WhatsAppLabel } from './types'
 
 const EVOLUTION_URL = (
   process.env.EVOLUTION_API_URL || 'https://evolution-api-production-df80c9e9.up.railway.app'
@@ -36,6 +36,8 @@ function getMetaFilePath(): string {
 interface ChatMetaStore {
   favorites: string[]
   lists: Record<string, string[]>
+  labels?: WhatsAppLabel[]
+  chatLabels?: Record<string, string[]>
   blocked: string[]
   archived: string[]
   deleted: string[]
@@ -125,6 +127,22 @@ const g = new Proxy({} as EvoInstanceState, {
   },
 })
 
+const WHATSAPP_LABEL_PALETTE = [
+  '#00a884', '#53bdeb', '#ff7f50', '#ffd166', '#a78bfa',
+  '#f472b6', '#34d399', '#60a5fa', '#fb923c', '#f87171',
+  '#2dd4bf', '#818cf8', '#e879f9', '#facc15', '#4ade80',
+  '#38bdf8', '#fb7185', '#c084fc', '#a3e635', '#94a3b8',
+]
+
+function resolveLabelColor(rawColor: any, fallbackIdx = 0): string {
+  if (typeof rawColor === 'string' && rawColor.startsWith('#')) return rawColor
+  const num = Number(rawColor)
+  if (Number.isFinite(num) && num >= 0) {
+    return WHATSAPP_LABEL_PALETTE[num % WHATSAPP_LABEL_PALETTE.length]
+  }
+  return WHATSAPP_LABEL_PALETTE[fallbackIdx % WHATSAPP_LABEL_PALETTE.length]
+}
+
 function normalizeMetaStore(parsed: any): ChatMetaStore {
   return {
     favorites: Array.isArray(parsed?.favorites) ? parsed.favorites : [],
@@ -132,6 +150,9 @@ function normalizeMetaStore(parsed: any): ChatMetaStore {
       parsed?.lists && typeof parsed.lists === 'object'
         ? parsed.lists
         : { 'Leads Quentes': [], Clientes: [] },
+    labels: Array.isArray(parsed?.labels) ? parsed.labels : [],
+    chatLabels:
+      parsed?.chatLabels && typeof parsed.chatLabels === 'object' ? parsed.chatLabels : {},
     blocked: Array.isArray(parsed?.blocked) ? parsed.blocked : [],
     archived: Array.isArray(parsed?.archived) ? parsed.archived : [],
     deleted: Array.isArray(parsed?.deleted) ? parsed.deleted : [],
@@ -239,6 +260,10 @@ function saveMetaStore(meta: ChatMetaStore) {
 
 export function getMetaLists(): string[] {
   return Object.keys(loadMetaStore().lists || {})
+}
+
+export function getLabels(): WhatsAppLabel[] {
+  return loadMetaStore().labels || []
 }
 
 function linkAltJid(jidA?: string | null, jidB?: string | null) {
@@ -531,6 +556,8 @@ async function ensureWebhookConfigured() {
             'CHATS_UPSERT',
             'CHATS_UPDATE',
             'CONTACTS_UPSERT',
+            'LABELS_EDIT',
+            'LABELS_ASSOCIATION',
           ],
         },
       }),
@@ -679,6 +706,12 @@ function decorateChats(rawChats: any[]): any[] {
       for (const [lname, members] of Object.entries(meta.lists || {})) {
         if (Array.isArray(members) && members.includes(c.id)) listNames.push(lname)
       }
+      const chatLabelIds = Array.from(
+        new Set<string>([
+          ...(Array.isArray(c.labels) ? c.labels.map(String) : []),
+          ...(Array.isArray(meta.chatLabels?.[c.id]) ? meta.chatLabels![c.id] : []),
+        ])
+      )
       return {
         ...c,
         lastMessage: wasCleared ? '' : c.lastMessage,
@@ -687,6 +720,7 @@ function decorateChats(rawChats: any[]): any[] {
         online: !c.isGroup && Boolean(g.evoOnlineUntil[c.id] && g.evoOnlineUntil[c.id] > now),
         isFavorite: meta.favorites.includes(c.id),
         lists: listNames,
+        labels: chatLabelIds,
         isBlocked: meta.blocked.includes(c.id),
         archived: Boolean(c.archived || meta.archived?.includes(c.id)),
         muted: Boolean(meta.mutedUntil?.[c.id] && meta.mutedUntil[c.id] > now),
@@ -705,10 +739,13 @@ export async function fetchChatsFromEvolution(force = false) {
     return decorateChats(g.evoChats)
   }
 
-  // 1. Buscar chats e grupos em paralelo (rápido, sem baixar 10k contatos de uma vez)
-  const [chatsRes, groupsRes] = await Promise.all([
-    evoFetch(`/chat/findChats/${getCurrentInstanceName()}`, { method: 'POST', body: JSON.stringify({}) }, 15000),
-    evoFetch(`/group/fetchAllGroups/${getCurrentInstanceName()}?getParticipants=false`, {}, 15000).catch(() => ({ ok: false, data: null })),
+  // 1. Buscar chats, grupos, mensagens recentes (resgata conversas não indexadas) e etiquetas oficiais em paralelo
+  const inst = getCurrentInstanceName()
+  const [chatsRes, groupsRes, recentMsgsRes, labelsRes] = await Promise.all([
+    evoFetch(`/chat/findChats/${inst}`, { method: 'POST', body: JSON.stringify({}) }, 15000),
+    evoFetch(`/group/fetchAllGroups/${inst}?getParticipants=false`, {}, 15000).catch(() => ({ ok: false, data: null })),
+    evoFetch(`/chat/findMessages/${inst}`, { method: 'POST', body: JSON.stringify({ page: 1, limit: 250 }) }, 12000).catch(() => ({ ok: false, data: null })),
+    evoFetch(`/label/findLabels/${inst}`, {}, 10000).catch(() => ({ ok: false, data: null })),
   ])
 
   if (Array.isArray(groupsRes?.data)) {
@@ -722,13 +759,63 @@ export async function fetchChatsFromEvolution(force = false) {
     }
   }
 
-  const rawChats = Array.isArray(chatsRes.data) ? chatsRes.data : []
+  // Sincronizar etiquetas oficiais do WhatsApp Business
+  if (Array.isArray(labelsRes?.data)) {
+    const meta = loadMetaStore()
+    const evoLabels: WhatsAppLabel[] = labelsRes.data
+      .filter((l: any) => l?.id && l?.name)
+      .map((l: any, idx: number) => ({
+        id: String(l.id),
+        name: String(l.name),
+        color: resolveLabelColor(l.color ?? l.predefinedId, idx),
+        predefinedId: l.predefinedId ? String(l.predefinedId) : undefined,
+      }))
+    if (evoLabels.length > 0) {
+      const existingCustom = (meta.labels || []).filter(
+        (local) => !evoLabels.some((ev) => ev.id === local.id || ev.name.toLowerCase() === local.name.toLowerCase())
+      )
+      meta.labels = [...evoLabels, ...existingCustom]
+      saveMetaStore(meta)
+    }
+  }
 
-  // 2. Buscar nomes reais dos contatos na Evolution API (um por chat faltante em lotes de 8 — Evolution não aceita {in:[...]})
+  const baseChats: any[] = Array.isArray(chatsRes.data) ? [...chatsRes.data] : []
+  const seenRawIds = new Set(
+    baseChats
+      .map((c: any) => c.remoteJid || c.jid || (typeof c.id === 'string' && c.id.includes('@') ? c.id : ''))
+      .filter(Boolean)
+  )
+
+  // Resgatar conversas presentes em mensagens recentes que ainda não vieram no findChats
+  const recentRecords = Array.isArray(recentMsgsRes?.data?.messages?.records)
+    ? recentMsgsRes.data.messages.records
+    : Array.isArray(recentMsgsRes?.data)
+    ? recentMsgsRes.data
+    : []
+  for (const m of recentRecords) {
+    const rJid = m?.key?.remoteJid
+    if (!rJid || (!rJid.endsWith('@s.whatsapp.net') && !rJid.endsWith('@g.us') && !rJid.endsWith('@lid'))) {
+      continue
+    }
+    if (m.key?.remoteJidAlt) linkAltJid(rJid, m.key.remoteJidAlt)
+    if (!seenRawIds.has(rJid)) {
+      seenRawIds.add(rJid)
+      baseChats.push({
+        remoteJid: rJid,
+        pushName: !m.key?.fromMe ? m.pushName : undefined,
+        lastMessage: m,
+        conversationTimestamp: m.messageTimestamp,
+      })
+    }
+  }
+
+  const rawChats = baseChats
+
+  // 2. Buscar nomes reais dos contatos na Evolution API (um por chat faltante em lotes de 8)
   const missingContactIds = rawChats
-    .map((c: any) => c.remoteJid || c.id)
+    .map((c: any) => c.remoteJid || c.jid || (typeof c.id === 'string' && c.id.includes('@') ? c.id : ''))
     .filter((id: string) => id && !id.endsWith('@g.us') && !g.evoContacts[id]?.name)
-    .slice(0, 60)
+    .slice(0, 120)
 
   if (missingContactIds.length > 0) {
     for (let i = 0; i < missingContactIds.length; i += 8) {
@@ -769,14 +856,14 @@ export async function fetchChatsFromEvolution(force = false) {
   if (rawChats.length > 0) {
     // Passada prévia para mapear todos os pares @lid <-> @s.whatsapp.net antes de unificar
     for (const c of rawChats) {
-      const rId = c.remoteJid || c.id || ''
+      const rId = c.remoteJid || c.jid || (typeof c.id === 'string' && c.id.includes('@') ? c.id : '')
       const aId = c.lastMessage?.key?.remoteJidAlt
       if (rId && aId) linkAltJid(rId, aId)
     }
 
     const unifiedMap = new Map<string, any>()
     for (const c of rawChats) {
-      const rawId = c.remoteJid || c.id || ''
+      const rawId = c.remoteJid || c.jid || (typeof c.id === 'string' && c.id.includes('@') ? c.id : '')
       if (!rawId.endsWith('@s.whatsapp.net') && !rawId.endsWith('@g.us') && !rawId.endsWith('@lid')) {
         continue
       }
@@ -884,6 +971,7 @@ export async function fetchChatsFromEvolution(force = false) {
           isGroup: isGrp,
           archived: Boolean(c.archived),
           pinned: Boolean(c.pinned),
+          labels: Array.isArray(c.labels) ? c.labels.map(String) : [],
           muteEndTime: 0,
           _ts: ts,
         })
@@ -1346,6 +1434,66 @@ export async function performChatAction(chatId: string, action: string, payload?
         saveMetaStore(meta)
       }
       break
+    case 'createLabel': {
+      const name = String(payload?.name || '').trim()
+      const color = resolveLabelColor(payload?.color, (meta.labels || []).length)
+      if (name) {
+        if (!meta.labels) meta.labels = []
+        const existing = meta.labels.find((l) => l.name.toLowerCase() === name.toLowerCase())
+        if (!existing) {
+          const newLabel: WhatsAppLabel = {
+            id: `lbl-${Date.now()}`,
+            name,
+            color,
+          }
+          // Tenta criar na Evolution API caso suportado pela versão conectada
+          const createdRes = await evoFetch(`/label/createLabel/${getCurrentInstanceName()}`, {
+            method: 'POST',
+            body: JSON.stringify({ name, color }),
+          }).catch(() => ({ ok: false, data: null }))
+          if (createdRes.ok && createdRes.data?.id) {
+            newLabel.id = String(createdRes.data.id)
+          }
+          meta.labels.push(newLabel)
+          saveMetaStore(meta)
+        }
+      }
+      break
+    }
+    case 'deleteLabel': {
+      const labelId = String(payload?.labelId || '')
+      if (labelId && meta.labels) {
+        meta.labels = meta.labels.filter((l) => l.id !== labelId)
+        if (meta.chatLabels) {
+          for (const jid of Object.keys(meta.chatLabels)) {
+            meta.chatLabels[jid] = meta.chatLabels[jid].filter((id) => id !== labelId)
+          }
+        }
+        saveMetaStore(meta)
+      }
+      break
+    }
+    case 'assignLabel': {
+      const labelId = String(payload?.labelId || '')
+      if (labelId) {
+        if (!meta.chatLabels) meta.chatLabels = {}
+        const current = meta.chatLabels[chatId] || []
+        const isRemoving = current.includes(labelId)
+        meta.chatLabels[chatId] = isRemoving
+          ? current.filter((id) => id !== labelId)
+          : [...current, labelId]
+        saveMetaStore(meta)
+        await evoFetch(`/label/handleLabel/${getCurrentInstanceName()}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            number: chatId,
+            labelId,
+            action: isRemoving ? 'remove' : 'add',
+          }),
+        }).catch(() => {})
+      }
+      break
+    }
     case 'clear': {
       const nowSec = Math.floor(Date.now() / 1000)
       meta.clearedAt[chatId] = nowSec
@@ -1478,6 +1626,51 @@ function handleEvolutionWebhookInternal(body: any) {
       g.evoStatus = 'connecting'
       g.evoEmitter.emit('status', getStatus())
     }
+    return
+  }
+
+  if (event === 'LABELS_EDIT' && data) {
+    const items = Array.isArray(data) ? data : [data]
+    const meta = loadMetaStore()
+    if (!meta.labels) meta.labels = []
+    for (const l of items) {
+      if (!l?.id || !l?.name) continue
+      const idx = meta.labels.findIndex((x) => x.id === String(l.id))
+      const updated: WhatsAppLabel = {
+        id: String(l.id),
+        name: String(l.name),
+        color: resolveLabelColor(l.color ?? l.predefinedId, idx >= 0 ? idx : meta.labels.length),
+      }
+      if (l.deleted) {
+        meta.labels = meta.labels.filter((x) => x.id !== String(l.id))
+      } else if (idx >= 0) {
+        meta.labels[idx] = updated
+      } else {
+        meta.labels.push(updated)
+      }
+    }
+    saveMetaStore(meta)
+    g.evoEmitter.emit('chats_update')
+    return
+  }
+
+  if (event === 'LABELS_ASSOCIATION' && data) {
+    const items = Array.isArray(data) ? data : [data]
+    const meta = loadMetaStore()
+    if (!meta.chatLabels) meta.chatLabels = {}
+    for (const assoc of items) {
+      const cId = assoc?.chatId || assoc?.jid
+      const lId = assoc?.labelId ? String(assoc.labelId) : ''
+      if (!cId || !lId) continue
+      const cur = meta.chatLabels[cId] || []
+      if (assoc.type === 'remove') {
+        meta.chatLabels[cId] = cur.filter((id) => id !== lId)
+      } else if (!cur.includes(lId)) {
+        meta.chatLabels[cId] = [...cur, lId]
+      }
+    }
+    saveMetaStore(meta)
+    g.evoEmitter.emit('chats_update')
     return
   }
 

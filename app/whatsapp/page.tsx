@@ -55,6 +55,7 @@ import {
   ArrowLeft,
   Infinity as InfinityIcon,
   CheckSquare,
+  Tag,
 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -63,6 +64,7 @@ import {
   WhatsAppMessage,
   WhatsAppProfile,
   WhatsAppConnectionStatus,
+  WhatsAppLabel,
 } from "@/lib/whatsapp/types";
 import type { Lead, Column } from "@/components/leads/types";
 import { LeadModal } from "@/components/leads/lead-modal";
@@ -84,6 +86,7 @@ type ChatFilterTab =
   | "favorites"
   | "archived"
   | `list:${string}`
+  | `label:${string}`
   | `stage:${string}`;
 
 function findLeadForChat(
@@ -1499,6 +1502,9 @@ export default function WhatsAppPage() {
   // Chats & Active chat state
   const [chats, setChats] = useState<WhatsAppChat[]>([]);
   const [customLists, setCustomLists] = useState<string[]>(["Leads Quentes", "Clientes"]);
+  const [whatsappLabels, setWhatsappLabels] = useState<WhatsAppLabel[]>([]);
+  const [newLabelName, setNewLabelName] = useState("");
+  const [newLabelColor, setNewLabelColor] = useState("#00a884");
   const [activeFilter, setActiveFilter] = useState<ChatFilterTab>("all");
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedChatIds, setSelectedChatIds] = useState<string[]>([]);
@@ -1810,6 +1816,7 @@ export default function WhatsAppPage() {
       isFavorite: Boolean(c.isFavorite),
       isBlocked: Boolean(c.isBlocked),
       lists: Array.isArray(c.lists) ? c.lists : [],
+      labels: Array.isArray(c.labels) ? c.labels : [],
     };
   }, []);
 
@@ -1822,6 +1829,9 @@ export default function WhatsAppPage() {
         const chatList: any[] = Array.isArray(data) ? data : data.chats || [];
         if (Array.isArray(data.customLists)) {
           setCustomLists(data.customLists);
+        }
+        if (Array.isArray(data.labels)) {
+          setWhatsappLabels(data.labels);
         }
         const formattedChats: WhatsAppChat[] = chatList.map((c, i) => buildChatObject(c, i));
 
@@ -1875,6 +1885,9 @@ export default function WhatsAppPage() {
           if (Array.isArray(data.customLists)) {
             setCustomLists(data.customLists);
           }
+          if (Array.isArray(data.labels)) {
+            setWhatsappLabels(data.labels);
+          }
           if (activeChatIdRef.current) {
             await fetchMessages(activeChatIdRef.current, false);
           }
@@ -1906,6 +1919,9 @@ export default function WhatsAppPage() {
           }
           if (Array.isArray(data.customLists)) {
             setCustomLists(data.customLists);
+          }
+          if (Array.isArray(data.labels)) {
+            setWhatsappLabels(data.labels);
           }
           if (action === "clear" && activeChatId === chatId) {
             setMessages([]);
@@ -2678,6 +2694,9 @@ export default function WhatsAppPage() {
     } else if (activeFilter.startsWith("list:")) {
       const listName = activeFilter.slice(5);
       base = chats.filter((c) => !c.archived && c.lists?.includes(listName));
+    } else if (activeFilter.startsWith("label:")) {
+      const labelId = activeFilter.slice(6);
+      base = chats.filter((c) => !c.archived && c.labels?.includes(labelId));
     } else if (activeFilter.startsWith("stage:")) {
       const stageId = activeFilter.slice(6);
       base = chats.filter((c) => {
@@ -3330,7 +3349,7 @@ export default function WhatsAppPage() {
                 )}
               </button>
 
-              {/* 4. Listas / Fases do Funil (Popover) */}
+              {/* 4. Etiquetas / Fases do Funil (Popover) */}
               <div className="relative w-full">
                 <button
                   type="button"
@@ -3340,29 +3359,126 @@ export default function WhatsAppPage() {
                     setShowRailListsPopover((prev) => !prev);
                   }}
                   className={`relative w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                    activeFilter.startsWith("stage:") || activeFilter.startsWith("list:")
+                    activeFilter.startsWith("stage:") ||
+                    activeFilter.startsWith("list:") ||
+                    activeFilter.startsWith("label:")
                       ? "bg-white/[0.12] text-white shadow-sm"
                       : "text-[#9ca3af] hover:text-white hover:bg-white/[0.05]"
                   }`}
                 >
-                  <FolderKanban className="w-4 h-4" />
+                  <Tag className="w-4 h-4" />
                   <span className="text-[10px] font-semibold truncate max-w-[64px]">
                     {activeFilter.startsWith("stage:")
                       ? leadsColumns.find((c) => c.id === activeFilter.slice(6))?.title || "Funil"
+                      : activeFilter.startsWith("label:")
+                      ? whatsappLabels.find((l) => l.id === activeFilter.slice(6))?.name || "Etiqueta"
                       : activeFilter.startsWith("list:")
                       ? activeFilter.slice(5)
-                      : "Listas"}
+                      : "Etiquetas"}
                   </span>
                 </button>
 
                 {showRailListsPopover && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="absolute left-20 top-0 w-56 bg-white border border-[#e2e8f0] rounded-2xl shadow-2xl p-2 z-50 space-y-1 text-[#18181b]"
+                    className="absolute left-20 top-0 w-64 bg-white border border-[#e2e8f0] rounded-2xl shadow-2xl p-2.5 z-50 space-y-1.5 text-[#18181b] max-h-[80dvh] overflow-y-auto"
                   >
                     <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748b] px-2 py-1">
-                      Fases do Funil
+                      Etiquetas do WhatsApp
                     </p>
+                    {whatsappLabels.length === 0 ? (
+                      <p className="text-[11px] text-[#94a3b8] px-2 py-1">
+                        Nenhuma etiqueta encontrada. Crie abaixo:
+                      </p>
+                    ) : (
+                      whatsappLabels.map((lbl) => {
+                        const key: ChatFilterTab = `label:${lbl.id}`;
+                        const isSel = activeFilter === key;
+                        const lblCount = chats.filter(
+                          (c) => !c.archived && c.labels?.includes(lbl.id)
+                        ).length;
+                        return (
+                          <button
+                            key={lbl.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveFilter(isSel ? "all" : key);
+                              setShowRailListsPopover(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                              isSel
+                                ? "bg-[#6c63ff] text-white"
+                                : "text-[#18181b] hover:bg-[#f1effe]"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: isSel ? "#ffffff" : lbl.color }}
+                              />
+                              <span className="truncate">{lbl.name}</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {lblCount > 0 && (
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                    isSel
+                                      ? "bg-white/20 text-white"
+                                      : "bg-[#f1f5f9] text-[#64748b]"
+                                  }`}
+                                >
+                                  {lblCount}
+                                </span>
+                              )}
+                              {isSel && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+
+                    {/* Criar nova etiqueta com nome e cor */}
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!newLabelName.trim()) return;
+                        await executeChatAction("", "createLabel", {
+                          name: newLabelName.trim(),
+                          color: newLabelColor,
+                        });
+                        setNewLabelName("");
+                      }}
+                      className="pt-2 mt-1 border-t border-[#eef0f6] space-y-2 px-1"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={newLabelName}
+                          onChange={(e) => setNewLabelName(e.target.value)}
+                          placeholder="Nova etiqueta..."
+                          className="flex-1 min-w-0 bg-[#f8f9fc] border border-[#eef0f6] focus:border-[#6c63ff] rounded-full px-3 py-1.5 text-xs text-[#18181b] outline-none"
+                        />
+                        <input
+                          type="color"
+                          value={newLabelColor}
+                          onChange={(e) => setNewLabelColor(e.target.value)}
+                          title="Cor da etiqueta"
+                          className="w-7 h-7 rounded-full border border-[#eef0f6] cursor-pointer p-0 bg-transparent shrink-0"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-1.5 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        + Criar etiqueta
+                      </button>
+                    </form>
+
+                    <div className="pt-2 border-t border-[#eef0f6]">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748b] px-2 py-1">
+                        Fases do Funil
+                      </p>
+                    </div>
                     {leadsColumns.map((col) => {
                       const key: ChatFilterTab = `stage:${col.id}`;
                       const isSel = activeFilter === key;
@@ -4602,8 +4718,8 @@ export default function WhatsAppPage() {
           )}
         </div>
 
-        {/* Atribuir lista em massa */}
-        {customLists.length > 0 && (
+        {/* Atribuir etiqueta oficial em massa */}
+        {whatsappLabels.length > 0 && (
           <div className="relative">
             <button
               type="button"
@@ -4612,22 +4728,26 @@ export default function WhatsAppPage() {
               }
               className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <FolderPlus className="w-3.5 h-3.5" />
-              <span>Lista</span>
+              <Tag className="w-3.5 h-3.5" />
+              <span>Etiqueta</span>
             </button>
             {bulkSubmenu === "list" && (
-              <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-white border border-[#eef0f6] rounded-2xl p-2 shadow-2xl z-[100] min-w-[180px] text-[#18181b] space-y-1">
+              <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-white border border-[#eef0f6] rounded-2xl p-2 shadow-2xl z-[100] min-w-[200px] text-[#18181b] space-y-1">
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#94a3b8] px-2.5 py-1">
-                  Aplicar lista
+                  Aplicar etiqueta (WhatsApp)
                 </p>
-                {customLists.map((listName) => (
+                {whatsappLabels.map((lbl) => (
                   <button
-                    key={listName}
+                    key={lbl.id}
                     type="button"
-                    onClick={() => handleBulkChatAction("assignList", { listName })}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold cursor-pointer"
+                    onClick={() => handleBulkChatAction("assignLabel", { labelId: lbl.id })}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold flex items-center gap-2 cursor-pointer"
                   >
-                    {listName}
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: lbl.color }}
+                    />
+                    <span>{lbl.name}</span>
                   </button>
                 ))}
               </div>
