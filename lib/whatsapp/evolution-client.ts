@@ -143,6 +143,19 @@ function resolveLabelColor(rawColor: any, fallbackIdx = 0): string {
   return WHATSAPP_LABEL_PALETTE[fallbackIdx % WHATSAPP_LABEL_PALETTE.length]
 }
 
+function extractLabelIds(raw: any): string[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item)
+      if (item && typeof item === 'object') {
+        return String(item.labelId || item.id || item.value || '')
+      }
+      return ''
+    })
+    .filter(Boolean)
+}
+
 function normalizeMetaStore(parsed: any): ChatMetaStore {
   return {
     favorites: Array.isArray(parsed?.favorites) ? parsed.favorites : [],
@@ -759,17 +772,43 @@ export async function fetchChatsFromEvolution(force = false) {
     }
   }
 
-  // Sincronizar etiquetas oficiais do WhatsApp Business
-  if (Array.isArray(labelsRes?.data)) {
+  // Sincronizar etiquetas oficiais do WhatsApp Business (e associações se vierem no payload)
+  const labelAssocsByChat: Record<string, string[]> = {}
+  const rawLabelsPayload = Array.isArray(labelsRes?.data)
+    ? labelsRes.data
+    : Array.isArray(labelsRes?.data?.labels)
+    ? labelsRes.data.labels
+    : []
+  if (rawLabelsPayload.length > 0) {
     const meta = loadMetaStore()
-    const evoLabels: WhatsAppLabel[] = labelsRes.data
+    const evoLabels: WhatsAppLabel[] = rawLabelsPayload
       .filter((l: any) => l?.id && l?.name)
-      .map((l: any, idx: number) => ({
-        id: String(l.id),
-        name: String(l.name),
-        color: resolveLabelColor(l.color ?? l.predefinedId, idx),
-        predefinedId: l.predefinedId ? String(l.predefinedId) : undefined,
-      }))
+      .map((l: any, idx: number) => {
+        const lid = String(l.id)
+        const chatRefs = Array.isArray(l.chats)
+          ? l.chats
+          : Array.isArray(l.chatIds)
+          ? l.chatIds
+          : Array.isArray(l.associations)
+          ? l.associations
+          : []
+        for (const ref of chatRefs) {
+          const rJid =
+            typeof ref === 'string'
+              ? ref
+              : ref?.chatId || ref?.remoteJid || ref?.jid || ref?.id || ''
+          if (rJid) {
+            if (!labelAssocsByChat[rJid]) labelAssocsByChat[rJid] = []
+            if (!labelAssocsByChat[rJid].includes(lid)) labelAssocsByChat[rJid].push(lid)
+          }
+        }
+        return {
+          id: lid,
+          name: String(l.name),
+          color: resolveLabelColor(l.color ?? l.predefinedId, idx),
+          predefinedId: l.predefinedId ? String(l.predefinedId) : undefined,
+        }
+      })
     if (evoLabels.length > 0) {
       const existingCustom = (meta.labels || []).filter(
         (local) => !evoLabels.some((ev) => ev.id === local.id || ev.name.toLowerCase() === local.name.toLowerCase())
@@ -971,7 +1010,13 @@ export async function fetchChatsFromEvolution(force = false) {
           isGroup: isGrp,
           archived: Boolean(c.archived),
           pinned: Boolean(c.pinned),
-          labels: Array.isArray(c.labels) ? c.labels.map(String) : [],
+          labels: Array.from(
+            new Set<string>([
+              ...extractLabelIds(c.labels),
+              ...(labelAssocsByChat[id] || []),
+              ...(labelAssocsByChat[rawId] || []),
+            ])
+          ),
           muteEndTime: 0,
           _ts: ts,
         })

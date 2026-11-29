@@ -306,6 +306,7 @@ interface ChatListItemProps {
   isActive: boolean;
   isMenuOpen: boolean;
   presence?: string;
+  allLabels?: WhatsAppLabel[];
   selectionMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (chatId: string) => void;
@@ -319,6 +320,7 @@ const ChatListItem = React.memo(function ChatListItem({
   isActive,
   isMenuOpen,
   presence,
+  allLabels = [],
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
@@ -408,6 +410,28 @@ const ChatListItem = React.memo(function ChatListItem({
             <h4 className="text-[13.5px] font-bold text-[#18181b] truncate">
               {chat.name}
             </h4>
+            {(chat.labels || []).slice(0, 2).map((lblId) => {
+              const lbl = allLabels.find((l) => l.id === lblId);
+              if (!lbl) return null;
+              return (
+                <span
+                  key={lbl.id}
+                  title={lbl.name}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 max-w-[78px] truncate border"
+                  style={{
+                    backgroundColor: `${lbl.color}18`,
+                    color: lbl.color,
+                    borderColor: `${lbl.color}40`,
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: lbl.color }}
+                  />
+                  <span className="truncate">{lbl.name}</span>
+                </span>
+              );
+            })}
             {chat.isFavorite && (
               <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
             )}
@@ -3958,6 +3982,7 @@ export default function WhatsAppPage() {
                     isActive={activeChatId === chat.id}
                     isMenuOpen={openMenuChatId === chat.id && menuSource === "list"}
                     presence={presenceByChat[chat.id]}
+                    allLabels={whatsappLabels}
                     selectionMode={selectionMode || selectedChatIds.length > 0}
                     isSelected={selectedChatIds.includes(chat.id)}
                     onToggleSelect={toggleChatSelection}
