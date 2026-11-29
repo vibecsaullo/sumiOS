@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import {
   ConnectedAccount,
@@ -8,20 +9,23 @@ import {
   EmailActionType,
 } from "./types";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
-const EMAIL_CACHE_DIR = path.join(process.cwd(), ".email_cache");
+const BASE_RUNTIME_DIR = process.env.VERCEL ? os.tmpdir() : process.cwd();
+const DATA_DIR = path.join(BASE_RUNTIME_DIR, ".data");
+const EMAIL_CACHE_DIR = path.join(BASE_RUNTIME_DIR, ".email_cache");
 const CONNECTIONS_FILE = path.join(DATA_DIR, "email-connections.json");
 const MOCK_MESSAGES_FILE = path.join(DATA_DIR, "mock-messages.json");
 
 export const DEFAULT_USER_ID = "user_saas_default";
 
 function ensureDataDir() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(EMAIL_CACHE_DIR)) {
-    fs.mkdirSync(EMAIL_CACHE_DIR, { recursive: true });
-  }
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(EMAIL_CACHE_DIR)) {
+      fs.mkdirSync(EMAIL_CACHE_DIR, { recursive: true });
+    }
+  } catch {}
 }
 
 function sanitizeEmailKey(email: string): string {

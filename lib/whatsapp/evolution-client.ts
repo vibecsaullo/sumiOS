@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks'
 import { EventEmitter } from 'events'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import QRCode from 'qrcode'
 import {
@@ -26,7 +27,7 @@ const PUBLIC_APP_URL = (
   'https://sumios-production.up.railway.app'
 ).replace(/\/+$/, '')
 
-const BASE_WPP_DIR = path.join(process.cwd(), '.wpp_auth')
+const BASE_WPP_DIR = path.join(process.env.VERCEL ? os.tmpdir() : process.cwd(), '.wpp_auth')
 
 function getMetaFilePath(): string {
   return path.join(BASE_WPP_DIR, `meta_${getCurrentInstanceName()}.json`)
