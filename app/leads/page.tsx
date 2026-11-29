@@ -17,6 +17,8 @@ import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudi
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
+import { BulkActionBar } from "@/components/ui/bulk-action-bar";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Lead, Column } from "@/components/leads/types";
 import { LeadModal } from "@/components/leads/lead-modal";
 import { ColumnModal } from "@/components/leads/column-modal";
@@ -86,6 +88,38 @@ export default function LeadsPage() {
   // Drag & drop state
   const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const confirm = useConfirm();
+
+  const toggleLeadSelection = (id: string) => {
+    setSelectedLeadIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkMoveLeads = (columnId: string) => {
+    const todayStr = new Date().toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "short",
+    });
+    setLeads((prev) =>
+      prev.map((l) =>
+        selectedLeadIds.includes(l.id) ? { ...l, columnId, updatedAt: todayStr } : l
+      )
+    );
+    setSelectedLeadIds([]);
+  };
+
+  const handleBulkDeleteLeads = async () => {
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: `Deseja excluir ${selectedLeadIds.length} oportunidade(s) selecionada(s)?`,
+      confirmLabel: "Sim, excluir",
+    });
+    if (!ok) return;
+    setLeads((prev) => prev.filter((l) => !selectedLeadIds.includes(l.id)));
+    setSelectedLeadIds([]);
+  };
 
   // Load from localStorage on mount
   useEffect(() => {
@@ -706,7 +740,9 @@ export default function LeadsPage() {
                     </button>
                   </div>
                 ) : (
-                  colLeads.map((lead) => (
+                  colLeads.map((lead) => {
+                    const isSelected = selectedLeadIds.includes(lead.id);
+                    return (
                     <div
                       key={lead.id}
                       draggable
@@ -716,15 +752,38 @@ export default function LeadsPage() {
                         setTargetColumnId(column.id);
                         setIsLeadModalOpen(true);
                       }}
-                      className={`bg-white border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[18px] p-4 cursor-grab active:cursor-grabbing transition-all duration-200 group shadow-2xs hover:shadow-md relative ${
+                      className={`bg-white border rounded-[18px] p-4 cursor-grab active:cursor-grabbing transition-all duration-200 group shadow-2xs hover:shadow-md relative ${
                         draggingLeadId === lead.id ? "opacity-40 scale-95" : ""
+                      } ${
+                        isSelected
+                          ? "border-[#6c63ff] bg-[#f1effe]/50 ring-1 ring-[#6c63ff]/30"
+                          : "border-[#eef0f6] hover:border-[#6c63ff]/40"
                       }`}
                     >
                       {/* Topo do Card: Título e Valor */}
                       <div className="flex justify-between items-start gap-2">
-                        <h4 className="text-[14.5px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors leading-snug">
-                          {lead.title}
-                        </h4>
+                        <div className="flex items-start gap-2 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleLeadSelection(lead.id);
+                            }}
+                            title={isSelected ? "Desmarcar" : "Selecionar"}
+                            className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                              isSelected
+                                ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                                : selectedLeadIds.length > 0
+                                ? "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                                : "hidden group-hover:flex border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                            }`}
+                          >
+                            <Check className="w-2.5 h-2.5" strokeWidth={2.5} />
+                          </button>
+                          <h4 className="text-[14.5px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors leading-snug">
+                            {lead.title}
+                          </h4>
+                        </div>
                         <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] shrink-0">
                           {formatBRL(lead.value)}
                         </span>
@@ -782,8 +841,9 @@ export default function LeadsPage() {
                           )}
                         </div>
                       )}
-                    </div>
-                  ))
+                      </div>
+                    );
+                  })
                 )}
               </div>
 
@@ -863,6 +923,36 @@ export default function LeadsPage() {
           </Link>
         </div>
       )}
+
+      <BulkActionBar
+        selectedCount={selectedLeadIds.length}
+        totalCount={leads.length}
+        onSelectAll={() => setSelectedLeadIds(leads.map((l) => l.id))}
+        onClear={() => setSelectedLeadIds([])}
+      >
+        {sortedColumns.map((col) => (
+          <button
+            key={col.id}
+            type="button"
+            onClick={() => handleBulkMoveLeads(col.id)}
+            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: col.dotColor }}
+            />
+            <span>{col.title}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={handleBulkDeleteLeads}
+          className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Excluir</span>
+        </button>
+      </BulkActionBar>
     </div>
   );
 }

@@ -16,8 +16,11 @@ import {
   CheckCircle2,
   AlertTriangle,
   ArrowRight,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BulkActionBar } from "@/components/ui/bulk-action-bar";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { SelectPill } from "@/components/ui/select-pill";
@@ -65,7 +68,53 @@ export default function EstudioPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<StudioProject | null>(null);
   const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
   const [dragOverColumnId, setDragOverColumnId] = useState<StudioColumnId | null>(null);
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [clientToast, setClientToast] = useState<string | null>(null);
+  const confirm = useConfirm();
+
+  const toggleProjectSelection = (id: string) => {
+    setSelectedProjectIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkMoveProjects = (columnId: StudioColumnId) => {
+    const now = new Date().toISOString();
+    setProjects((prev) =>
+      prev.map((p) =>
+        selectedProjectIds.includes(p.id) ? { ...p, columnId, updatedAt: now } : p
+      )
+    );
+    setSelectedProjectIds([]);
+  };
+
+  const handleBulkPaymentProjects = (paymentStatus: "pago" | "pendente") => {
+    const now = new Date().toISOString();
+    setProjects((prev) =>
+      prev.map((p) =>
+        selectedProjectIds.includes(p.id)
+          ? {
+              ...p,
+              paymentStatus,
+              paidAmount: paymentStatus === "pago" ? p.amount : 0,
+              updatedAt: now,
+            }
+          : p
+      )
+    );
+    setSelectedProjectIds([]);
+  };
+
+  const handleBulkDeleteProjects = async () => {
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: `Deseja excluir ${selectedProjectIds.length} projeto(s) selecionado(s)?`,
+      confirmLabel: "Sim, excluir",
+    });
+    if (!ok) return;
+    setProjects((prev) => prev.filter((p) => !selectedProjectIds.includes(p.id)));
+    setSelectedProjectIds([]);
+  };
 
   const ensureClientExistsForProject = (project: {
     clientName: string;
@@ -678,6 +727,7 @@ export default function EstudioPage() {
                         card.columnId !== "finalizado" &&
                         Boolean(card.dueDate && card.dueDate < todayStr);
                       const payMeta = PAYMENT_STATUS_META[card.paymentStatus];
+                      const isSelected = selectedProjectIds.includes(card.id);
 
                       return (
                         <div
@@ -689,16 +739,39 @@ export default function EstudioPage() {
                             setDragOverColumnId(null);
                           }}
                           onClick={() => openEditModal(card)}
-                          className="bg-white border border-[#eef0f6] hover:border-[#6c63ff]/40 rounded-[18px] p-4 cursor-pointer transition-all duration-200 group shadow-2xs hover:shadow-md space-y-3"
+                          className={`bg-white border rounded-[18px] p-4 cursor-pointer transition-all duration-200 group shadow-2xs hover:shadow-md space-y-3 relative ${
+                            isSelected
+                              ? "border-[#6c63ff] bg-[#f1effe]/50 ring-1 ring-[#6c63ff]/30"
+                              : "border-[#eef0f6] hover:border-[#6c63ff]/40"
+                          }`}
                         >
                           <div className="flex justify-between items-start gap-2">
-                            <div className="min-w-0">
+                            <div className="flex items-start gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleProjectSelection(card.id);
+                                }}
+                                title={isSelected ? "Desmarcar" : "Selecionar"}
+                                className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                                  isSelected
+                                    ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                                    : selectedProjectIds.length > 0
+                                    ? "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                                    : "hidden group-hover:flex border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                                }`}
+                              >
+                                <Check className="w-2.5 h-2.5" strokeWidth={2.5} />
+                              </button>
+                              <div className="min-w-0">
                               <h4 className="text-[14px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors truncate">
                                 {card.title}
                               </h4>
                               <p className="text-xs text-[#64748b] font-semibold mt-0.5">
                                 {card.clientName} · {PROJECT_TYPE_LABELS[card.projectType]}
                               </p>
+                            </div>
                             </div>
                             <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] shrink-0">
                               {formatBRL(card.amount)}
@@ -810,7 +883,28 @@ export default function EstudioPage() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#eef0f6] text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] bg-[#f8f9fc]/60">
-                    <th className="px-6 py-4">Projeto</th>
+                    <th className="pl-5 pr-2 py-4 w-10">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedProjectIds(
+                            selectedProjectIds.length === filteredProjects.length
+                              ? []
+                              : filteredProjects.map((p) => p.id)
+                          )
+                        }
+                        title="Selecionar todos"
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                          filteredProjects.length > 0 &&
+                          selectedProjectIds.length === filteredProjects.length
+                            ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                            : "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                        }`}
+                      >
+                        <Check className="w-3 h-3" strokeWidth={2.5} />
+                      </button>
+                    </th>
+                    <th className="px-4 py-4">Projeto</th>
                     <th className="px-4 py-4">Cliente</th>
                     <th className="px-4 py-4">Etapa</th>
                     <th className="px-4 py-4">Entrega</th>
@@ -827,9 +921,29 @@ export default function EstudioPage() {
                     const isOverdue =
                       p.columnId !== "finalizado" && Boolean(p.dueDate && p.dueDate < todayStr);
 
+                    const isSelected = selectedProjectIds.includes(p.id);
+
                     return (
-                      <tr key={p.id} className="hover:bg-[#f8f9fc]/70 transition-colors">
-                        <td className="px-6 py-4">
+                      <tr
+                        key={p.id}
+                        className={`hover:bg-[#f8f9fc]/70 transition-colors ${
+                          isSelected ? "bg-[#f1effe]/60" : ""
+                        }`}
+                      >
+                        <td className="pl-5 pr-2 py-4 w-10">
+                          <button
+                            type="button"
+                            onClick={() => toggleProjectSelection(p.id)}
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                                : "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                            }`}
+                          >
+                            <Check className="w-3 h-3" strokeWidth={2.5} />
+                          </button>
+                        </td>
+                        <td className="px-4 py-4">
                           <button
                             type="button"
                             onClick={() => openEditModal(p)}
@@ -1090,6 +1204,39 @@ export default function EstudioPage() {
           </Link>
         </div>
       )}
+
+      <BulkActionBar
+        selectedCount={selectedProjectIds.length}
+        totalCount={filteredProjects.length}
+        onSelectAll={() => setSelectedProjectIds(filteredProjects.map((p) => p.id))}
+        onClear={() => setSelectedProjectIds([])}
+      >
+        {STUDIO_COLUMNS.map((col) => (
+          <button
+            key={col.id}
+            type="button"
+            onClick={() => handleBulkMoveProjects(col.id)}
+            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            {col.title}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => handleBulkPaymentProjects("pago")}
+          className="px-3 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+        >
+          Pago
+        </button>
+        <button
+          type="button"
+          onClick={handleBulkDeleteProjects}
+          className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Excluir</span>
+        </button>
+      </BulkActionBar>
     </div>
   );
 }

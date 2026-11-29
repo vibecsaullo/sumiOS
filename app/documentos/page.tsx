@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import {
   saveDocumentBlob,
   getDocumentBlob,
@@ -92,6 +93,71 @@ export default function DocumentosPage() {
   const [categories, setCategories] = useState<SOPCategory[]>(INITIAL_CATEGORIES);
   const [isAddingList, setIsAddingList] = useState(false);
   const [newListName, setNewListName] = useState("");
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [selectedSopIds, setSelectedSopIds] = useState<string[]>([]);
+
+  const toggleDocSelection = (id: string) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSopSelection = (id: string) => {
+    setSelectedSopIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkMoveDocs = (cat: StoredDocument["category"]) => {
+    saveDocuments(
+      documents.map((d) =>
+        selectedDocIds.includes(d.id) ? { ...d, category: cat } : d
+      )
+    );
+    showDocToast(`${selectedDocIds.length} arquivo(s) movido(s).`);
+    setSelectedDocIds([]);
+  };
+
+  const handleBulkDeleteDocs = async () => {
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: `Deseja excluir ${selectedDocIds.length} arquivo(s) selecionado(s)?`,
+      confirmLabel: "Sim, excluir",
+    });
+    if (!ok) return;
+    for (const id of selectedDocIds) {
+      await deleteDocumentBlob(id).catch(() => {});
+    }
+    saveDocuments(documents.filter((d) => !selectedDocIds.includes(d.id)));
+    showDocToast(`${selectedDocIds.length} arquivo(s) excluído(s).`);
+    setSelectedDocIds([]);
+  };
+
+  const handleBulkMoveSops = (categoryId: string) => {
+    saveSops(
+      sops.map((s) =>
+        selectedSopIds.includes(s.id) ? { ...s, categoryId } : s
+      )
+    );
+    showDocToast(`${selectedSopIds.length} SOP(s) movido(s).`);
+    setSelectedSopIds([]);
+  };
+
+  const handleBulkDeleteSops = async () => {
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: `Deseja excluir ${selectedSopIds.length} procedimento(s) selecionado(s)?`,
+      confirmLabel: "Sim, excluir",
+    });
+    if (!ok) return;
+    const remaining = sops.filter((s) => !selectedSopIds.includes(s.id));
+    saveSops(remaining);
+    if (selectedSopIds.includes(selectedSopId) && remaining.length > 0) {
+      setSelectedSopId(remaining[0].id);
+    }
+    showDocToast(`${selectedSopIds.length} SOP(s) excluído(s).`);
+    setSelectedSopIds([]);
+  };
 
   const [fileFilter, setFileFilter] = useState<DocumentCategory>("all");
   const [fileSearch, setFileSearch] = useState("");
@@ -805,12 +871,34 @@ export default function DocumentosPage() {
                 const badge = getFormatBadge(doc.fileType);
                 const IconComponent = badge.icon;
                 const fileUrl = docUrls[doc.id] || doc.url;
+                const isDocSel = selectedDocIds.includes(doc.id);
 
                 return (
                   <div
                     key={doc.id}
-                    className="bg-white rounded-[22px] border border-[#eef0f6] overflow-hidden flex flex-col justify-between hover:border-[#6c63ff]/40 shadow-2xs hover:shadow-md transition-all group"
+                    className={`bg-white rounded-[22px] border overflow-hidden flex flex-col justify-between shadow-2xs hover:shadow-md transition-all group relative ${
+                      isDocSel
+                        ? "border-[#6c63ff] ring-2 ring-[#6c63ff]/25"
+                        : "border-[#eef0f6] hover:border-[#6c63ff]/40"
+                    }`}
                   >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleDocSelection(doc.id);
+                      }}
+                      title={isDocSel ? "Desmarcar" : "Selecionar"}
+                      className={`absolute top-3 right-3 z-20 w-6 h-6 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
+                        isDocSel
+                          ? "bg-[#6c63ff] border-[#6c63ff] text-white shadow-sm"
+                          : selectedDocIds.length > 0
+                          ? "bg-white/95 border-[#cbd5e1] text-transparent hover:border-[#6c63ff]"
+                          : "hidden group-hover:flex bg-white/95 border-[#cbd5e1] text-transparent hover:border-[#6c63ff]"
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                    </button>
                     {/* Inline Preview Banner (estilo WhatsApp) */}
                     <div
                       onClick={() => setPreviewDoc(doc)}
@@ -1061,19 +1149,39 @@ export default function DocumentosPage() {
                         ) : (
                           categorySops.map((sop) => {
                             const isSelected = activeSop?.id === sop.id;
+                            const isSopChecked = selectedSopIds.includes(sop.id);
                             const doneCount = sop.steps.filter((s) => s.completed).length;
 
                             return (
-                              <button
+                              <div
                                 key={sop.id}
-                                type="button"
                                 onClick={() => setSelectedSopId(sop.id)}
-                                className={`w-full text-left p-3 rounded-[20px] transition-all cursor-pointer flex flex-col gap-1.5 ${
-                                  isSelected
+                                className={`group/sop w-full text-left p-3 rounded-[20px] transition-all cursor-pointer flex items-start gap-2.5 ${
+                                  isSopChecked
+                                    ? "bg-[#ece8fd] border border-[#6c63ff]/40 shadow-2xs"
+                                    : isSelected
                                     ? "bg-[#f1effe] border border-[#6c63ff]/30 shadow-2xs"
                                     : "hover:bg-[#f8f9fc] border border-transparent"
                                 }`}
                               >
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleSopSelection(sop.id);
+                                  }}
+                                  title={isSopChecked ? "Desmarcar" : "Selecionar"}
+                                  className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                                    isSopChecked
+                                      ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                                      : selectedSopIds.length > 0
+                                      ? "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                                      : "hidden group-hover/sop:flex border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                                  }`}
+                                >
+                                  <Check className="w-2.5 h-2.5" strokeWidth={2.5} />
+                                </button>
+                                <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                                 <div className="flex items-start justify-between gap-2">
                                   <span
                                     className={`text-xs sm:text-[13px] font-bold leading-snug ${
@@ -1094,7 +1202,8 @@ export default function DocumentosPage() {
                                     {doneCount}/{sop.steps.length} passos
                                   </span>
                                 </div>
-                              </button>
+                                </div>
+                              </div>
                             );
                           })
                         )}
@@ -1468,6 +1577,69 @@ export default function DocumentosPage() {
         sopToEdit={sopToEdit}
         categories={categories}
       />
+
+      {activeTab === "files" && (
+        <BulkActionBar
+          selectedCount={selectedDocIds.length}
+          totalCount={filteredDocuments.length}
+          onSelectAll={() => setSelectedDocIds(filteredDocuments.map((d) => d.id))}
+          onClear={() => setSelectedDocIds([])}
+        >
+          {(
+            [
+              { id: "contracts_signed", label: "Contratos" },
+              { id: "drafts", label: "Rascunhos" },
+              { id: "receipts", label: "Comprovantes" },
+              { id: "assets", label: "Assets" },
+            ] as { id: StoredDocument["category"]; label: string }[]
+          ).map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => handleBulkMoveDocs(cat.id)}
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {cat.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={handleBulkDeleteDocs}
+            className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Excluir</span>
+          </button>
+        </BulkActionBar>
+      )}
+
+      {activeTab === "sops" && (
+        <BulkActionBar
+          selectedCount={selectedSopIds.length}
+          totalCount={sops.length}
+          onSelectAll={() => setSelectedSopIds(sops.map((s) => s.id))}
+          onClear={() => setSelectedSopIds([])}
+        >
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => handleBulkMoveSops(cat.id)}
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {cat.title}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={handleBulkDeleteSops}
+            className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Excluir</span>
+          </button>
+        </BulkActionBar>
+      )}
     </div>
   );
 }

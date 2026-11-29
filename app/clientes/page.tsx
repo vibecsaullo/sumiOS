@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { Plus, Edit3, Trash2, Eye, Download } from "lucide-react";
+import { Plus, Edit3, Trash2, Eye, Download, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BulkActionBar } from "@/components/ui/bulk-action-bar";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { DarkCard } from "@/components/ui/dark-card";
@@ -39,7 +41,40 @@ export default function ClientesPage() {
   const [editingClient, setEditingClient] = useState<ClientItem | null>(null);
   const [detailsClient, setDetailsClient] = useState<ClientItem | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<ClientItem | null>(null);
+  const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const confirm = useConfirm();
+
+  const toggleClientSelection = (id: string) => {
+    setSelectedClientIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkClientStatus = (status: ClientStatus) => {
+    const now = new Date().toISOString();
+    setClients((prev) =>
+      prev.map((c) =>
+        selectedClientIds.includes(c.id) ? { ...c, status, updatedAt: now } : c
+      )
+    );
+    showToast(
+      `Status atualizado em ${selectedClientIds.length} cliente(s).`
+    );
+    setSelectedClientIds([]);
+  };
+
+  const handleBulkDeleteClients = async () => {
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: `Deseja excluir ${selectedClientIds.length} cliente(s) selecionado(s)?`,
+      confirmLabel: "Sim, excluir",
+    });
+    if (!ok) return;
+    setClients((prev) => prev.filter((c) => !selectedClientIds.includes(c.id)));
+    showToast(`${selectedClientIds.length} cliente(s) removido(s).`);
+    setSelectedClientIds([]);
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -369,7 +404,28 @@ export default function ClientesPage() {
             <table className="w-full text-left text-xs sm:text-[13.5px]">
               <thead className="bg-[#f8f9fc] text-[#64748b] font-bold uppercase text-[11px] tracking-wider border-b border-[#eef0f6]">
                 <tr>
-                  <th className="px-6 py-4">Cliente / Empresa</th>
+                  <th className="pl-5 pr-2 py-4 w-10">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedClientIds(
+                          selectedClientIds.length === filteredClients.length
+                            ? []
+                            : filteredClients.map((c) => c.id)
+                        )
+                      }
+                      title="Selecionar todos"
+                      className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                        filteredClients.length > 0 &&
+                        selectedClientIds.length === filteredClients.length
+                          ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                          : "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                      }`}
+                    >
+                      <Check className="w-3 h-3" strokeWidth={2.5} />
+                    </button>
+                  </th>
+                  <th className="px-4 py-4">Cliente / Empresa</th>
                   <th className="px-6 py-4">Contato Principal</th>
                   <th className="px-6 py-4">Projetos Ativos</th>
                   <th className="px-6 py-4">Faturamento</th>
@@ -382,13 +438,33 @@ export default function ClientesPage() {
                   const stats = getClientStats(c);
                   const statusMeta = CLIENT_STATUS_META[c.status];
 
+                  const isSelected = selectedClientIds.includes(c.id);
+
                   return (
                     <tr
                       key={c.id}
                       onClick={() => setDetailsClient(c)}
-                      className="hover:bg-[#f8f9fc] transition-colors cursor-pointer"
+                      className={`hover:bg-[#f8f9fc] transition-colors cursor-pointer ${
+                        isSelected ? "bg-[#f1effe]/60" : ""
+                      }`}
                     >
-                      <td className="px-6 py-4">
+                      <td
+                        className="pl-5 pr-2 py-4 w-10"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleClientSelection(c.id)}
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                            isSelected
+                              ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                              : "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                          }`}
+                        >
+                          <Check className="w-3 h-3" strokeWidth={2.5} />
+                        </button>
+                      </td>
+                      <td className="px-4 py-4">
                         <div className="font-bold text-[#18181b]">{c.name}</div>
                         <div className="text-[11px] text-[#94a3b8] font-medium">
                           {c.segment}
@@ -524,6 +600,32 @@ export default function ClientesPage() {
           {toastMsg}
         </div>
       )}
+
+      <BulkActionBar
+        selectedCount={selectedClientIds.length}
+        totalCount={filteredClients.length}
+        onSelectAll={() => setSelectedClientIds(filteredClients.map((c) => c.id))}
+        onClear={() => setSelectedClientIds([])}
+      >
+        {(["ativo", "negociacao", "pausado", "inativo"] as ClientStatus[]).map((st) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => handleBulkClientStatus(st)}
+            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            {CLIENT_STATUS_META[st].label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={handleBulkDeleteClients}
+          className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Excluir</span>
+        </button>
+      </BulkActionBar>
     </div>
   );
 }

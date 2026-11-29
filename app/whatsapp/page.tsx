@@ -54,7 +54,10 @@ import {
   History,
   ArrowLeft,
   Infinity as InfinityIcon,
+  CheckSquare,
 } from "lucide-react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import {
   WhatsAppChat,
   WhatsAppMessage,
@@ -300,6 +303,9 @@ interface ChatListItemProps {
   isActive: boolean;
   isMenuOpen: boolean;
   presence?: string;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (chatId: string) => void;
   onSelect: (chatId: string) => void;
   onOpenMenu: (chatId: string, e?: React.MouseEvent) => void;
   renderMenu: (chat: WhatsAppChat, posClass: string) => React.ReactNode;
@@ -310,6 +316,9 @@ const ChatListItem = React.memo(function ChatListItem({
   isActive,
   isMenuOpen,
   presence,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelect,
   onSelect,
   onOpenMenu,
   renderMenu,
@@ -322,17 +331,44 @@ const ChatListItem = React.memo(function ChatListItem({
 
   return (
     <div
-      onClick={() => onSelect(chat.id)}
+      onClick={() => {
+        if (selectionMode && onToggleSelect) {
+          onToggleSelect(chat.id);
+        } else {
+          onSelect(chat.id);
+        }
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         onOpenMenu(chat.id);
       }}
       className={`group relative w-full flex items-center gap-3 p-2.5 rounded-[18px] transition-all cursor-pointer select-none ${
-        isActive
+        isSelected
+          ? "bg-[#ece8fd] ring-1 ring-[#6c63ff]/40 shadow-sm"
+          : isActive
           ? "bg-[#f1effe] shadow-sm"
           : "bg-white hover:bg-[#f8f9fc]"
       }`}
     >
+      {onToggleSelect && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect(chat.id);
+          }}
+          title={isSelected ? "Desmarcar" : "Selecionar"}
+          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+            isSelected
+              ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+              : selectionMode
+              ? "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+              : "hidden group-hover:flex border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+          }`}
+        >
+          <Check className="w-3 h-3" strokeWidth={2.5} />
+        </button>
+      )}
       {/* Avatar rounded-[14px] */}
       <div className="relative shrink-0">
         {chat.avatar ? (
@@ -1465,6 +1501,10 @@ export default function WhatsAppPage() {
   const [customLists, setCustomLists] = useState<string[]>(["Leads Quentes", "Clientes"]);
   const [activeFilter, setActiveFilter] = useState<ChatFilterTab>("all");
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [selectedChatIds, setSelectedChatIds] = useState<string[]>([]);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [bulkSubmenu, setBulkSubmenu] = useState<"funnel" | "list" | null>(null);
+  const confirm = useConfirm();
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1887,6 +1927,89 @@ export default function WhatsAppPage() {
       }
     },
     [activeChatId, buildChatObject, fetchChats]
+  );
+
+  const toggleChatSelection = useCallback((chatId: string) => {
+    setSelectedChatIds((prev) =>
+      prev.includes(chatId) ? prev.filter((id) => id !== chatId) : [...prev, chatId]
+    );
+  }, []);
+
+  const handleBulkChatAction = useCallback(
+    async (action: string, payload?: any) => {
+      if (selectedChatIds.length === 0) return;
+      if (action === "delete" || action === "block") {
+        const ok = await confirm({
+          title: "Tem certeza?",
+          description:
+            action === "delete"
+              ? `Deseja apagar ${selectedChatIds.length} conversa(s) selecionada(s)? Isso também será espelhado no celular.`
+              : `Deseja bloquear ${selectedChatIds.length} contato(s) selecionado(s)?`,
+          confirmLabel: action === "delete" ? "Sim, apagar" : "Sim, bloquear",
+        });
+        if (!ok) return;
+      }
+
+      await Promise.allSettled(
+        selectedChatIds.map((id) => executeChatAction(id, action, payload))
+      );
+      setSelectedChatIds([]);
+      setSelectionMode(false);
+      setBulkSubmenu(null);
+    },
+    [confirm, executeChatAction, selectedChatIds]
+  );
+
+  const handleBulkMoveStage = useCallback(
+    (columnId: string) => {
+      if (selectedChatIds.length === 0) return;
+      const todayStr = new Date().toLocaleDateString("pt-BR", {
+        day: "2-digit",
+        month: "short",
+      });
+      let nextLeads = [...leadsData];
+      for (const chatId of selectedChatIds) {
+        const currentChat = chats.find((c) => c.id === chatId);
+        if (!currentChat) continue;
+        const existing = findLeadForChat(currentChat, nextLeads);
+        const contactName = currentChat.name || chatId.split("@")[0];
+        const contactPhone = currentChat.number || chatId.split("@")[0];
+
+        if (existing) {
+          nextLeads = nextLeads.map((l) =>
+            l.id === existing.id
+              ? {
+                  ...l,
+                  columnId,
+                  whatsappChatId: chatId,
+                  phone: l.phone || contactPhone,
+                  updatedAt: todayStr,
+                }
+              : l
+          );
+        } else {
+          nextLeads = [
+            {
+              id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              title: `Atendimento · ${contactName}`,
+              clientName: contactName,
+              value: 0,
+              columnId,
+              source: "WhatsApp",
+              updatedAt: todayStr,
+              whatsappChatId: chatId,
+              phone: contactPhone,
+            },
+            ...nextLeads,
+          ];
+        }
+      }
+      persistLeads(nextLeads);
+      setSelectedChatIds([]);
+      setSelectionMode(false);
+      setBulkSubmenu(null);
+    },
+    [chats, leadsData, persistLeads, selectedChatIds]
   );
 
   // Progressive window of visible messages (initially last 50 messages)
@@ -3537,6 +3660,25 @@ export default function WhatsAppPage() {
             <div className="px-3.5 pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
               <button
                 type="button"
+                onClick={() => {
+                  setSelectionMode((prev) => !prev);
+                  if (selectionMode) {
+                    setSelectedChatIds([]);
+                    setBulkSubmenu(null);
+                  }
+                }}
+                title="Selecionar várias conversas"
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
+                  selectionMode || selectedChatIds.length > 0
+                    ? "bg-[#1e1f26] text-white shadow-sm"
+                    : "bg-[#f4f5f9] text-[#64748b] hover:bg-[#eaeaf2]"
+                }`}
+              >
+                <CheckSquare className="w-3 h-3" />
+                <span>{selectionMode ? "Cancelar" : "Selecionar"}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveFilter("all")}
                 className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   activeFilter === "all"
@@ -3700,6 +3842,9 @@ export default function WhatsAppPage() {
                     isActive={activeChatId === chat.id}
                     isMenuOpen={openMenuChatId === chat.id && menuSource === "list"}
                     presence={presenceByChat[chat.id]}
+                    selectionMode={selectionMode || selectedChatIds.length > 0}
+                    isSelected={selectedChatIds.includes(chat.id)}
+                    onToggleSelect={toggleChatSelection}
                     onSelect={handleSelectChat}
                     onOpenMenu={handleOpenListMenu}
                     renderMenu={renderChatActionsMenu}
@@ -4375,6 +4520,130 @@ export default function WhatsAppPage() {
         onConfirm={confirmState.onConfirm}
         onCancel={() => setConfirmState((s) => ({ ...s, isOpen: false }))}
       />
+
+      {/* Barra de Ações em Massa do WhatsApp */}
+      <BulkActionBar
+        selectedCount={selectedChatIds.length}
+        totalCount={filteredChats.length}
+        onSelectAll={() => setSelectedChatIds(filteredChats.map((c) => c.id))}
+        onClear={() => {
+          setSelectedChatIds([]);
+          setSelectionMode(false);
+          setBulkSubmenu(null);
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => handleBulkChatAction("markRead")}
+          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <CheckCheck className="w-3.5 h-3.5 text-[#a5b4fc]" />
+          <span>Ler</span>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            handleBulkChatAction(activeFilter === "archived" ? "unarchive" : "archive")
+          }
+          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <Archive className="w-3.5 h-3.5" />
+          <span>{activeFilter === "archived" ? "Desarquivar" : "Arquivar"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleBulkChatAction("mute")}
+          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <BellOff className="w-3.5 h-3.5" />
+          <span>Silenciar</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleBulkChatAction("block")}
+          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-amber-500/30 text-amber-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <Ban className="w-3.5 h-3.5" />
+          <span>Bloquear</span>
+        </button>
+
+        {/* Mudar fase do funil em massa */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              setBulkSubmenu((prev) => (prev === "funnel" ? null : "funnel"))
+            }
+            className="px-3 py-1.5 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <FolderKanban className="w-3.5 h-3.5" />
+            <span>Funil</span>
+          </button>
+          {bulkSubmenu === "funnel" && (
+            <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-white border border-[#eef0f6] rounded-2xl p-2 shadow-2xl z-[100] min-w-[200px] text-[#18181b] space-y-1">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#94a3b8] px-2.5 py-1">
+                Mover para fase do funil
+              </p>
+              {leadsColumns.map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  onClick={() => handleBulkMoveStage(col.id)}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: col.dotColor }}
+                  />
+                  <span>{col.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Atribuir lista em massa */}
+        {customLists.length > 0 && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() =>
+                setBulkSubmenu((prev) => (prev === "list" ? null : "list"))
+              }
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span>Lista</span>
+            </button>
+            {bulkSubmenu === "list" && (
+              <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-white border border-[#eef0f6] rounded-2xl p-2 shadow-2xl z-[100] min-w-[180px] text-[#18181b] space-y-1">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#94a3b8] px-2.5 py-1">
+                  Aplicar lista
+                </p>
+                {customLists.map((listName) => (
+                  <button
+                    key={listName}
+                    type="button"
+                    onClick={() => handleBulkChatAction("assignList", { listName })}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold cursor-pointer"
+                  >
+                    {listName}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => handleBulkChatAction("delete")}
+          className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Excluir</span>
+        </button>
+      </BulkActionBar>
     </div>
   );
 }

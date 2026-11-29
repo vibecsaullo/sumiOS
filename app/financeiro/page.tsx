@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PastelCard } from "@/components/ui/pastel-card";
+import { BulkActionBar } from "@/components/ui/bulk-action-bar";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Invoice,
   MonthlyRevenue,
@@ -83,7 +85,44 @@ export default function FinanceiroPage() {
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<Invoice | null>(null);
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const confirm = useConfirm();
+
+  const toggleInvoiceSelection = (id: string) => {
+    setSelectedInvoiceIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkInvoiceStatus = (newStatus: "received" | "pending") => {
+    const nowIso = new Date().toISOString();
+    setInvoices((prev) =>
+      prev.map((inv) =>
+        selectedInvoiceIds.includes(inv.id)
+          ? {
+              ...inv,
+              status: newStatus,
+              receivedAt: newStatus === "received" ? inv.receivedAt || nowIso : undefined,
+            }
+          : inv
+      )
+    );
+    showToast(`${selectedInvoiceIds.length} lançamento(s) atualizado(s).`);
+    setSelectedInvoiceIds([]);
+  };
+
+  const handleBulkDeleteInvoices = async () => {
+    const ok = await confirm({
+      title: "Tem certeza?",
+      description: `Deseja excluir ${selectedInvoiceIds.length} lançamento(s) selecionado(s)?`,
+      confirmLabel: "Sim, excluir",
+    });
+    if (!ok) return;
+    setInvoices((prev) => prev.filter((inv) => !selectedInvoiceIds.includes(inv.id)));
+    showToast(`${selectedInvoiceIds.length} lançamento(s) removido(s).`);
+    setSelectedInvoiceIds([]);
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -866,12 +905,28 @@ export default function FinanceiroPage() {
               const isOverdue = effStatus === "overdue";
               const isExpense = inv.kind === "expense";
 
+              const isSelected = selectedInvoiceIds.includes(inv.id);
+
               return (
                 <div
                   key={inv.id}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-[#f8f9fc] px-2 rounded-[16px] transition-colors"
+                  className={`py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-[#f8f9fc] px-2 rounded-[16px] transition-colors ${
+                    isSelected ? "bg-[#f1effe]/60" : ""
+                  }`}
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleInvoiceSelection(inv.id)}
+                      title={isSelected ? "Desmarcar" : "Selecionar"}
+                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-1 transition-colors cursor-pointer ${
+                        isSelected
+                          ? "bg-[#6c63ff] border-[#6c63ff] text-white"
+                          : "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+                      }`}
+                    >
+                      <Check className="w-3 h-3" strokeWidth={2.5} />
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleToggleStatus(inv.id)}
@@ -1057,6 +1112,37 @@ export default function FinanceiroPage() {
           {toastMsg}
         </div>
       )}
+
+      <BulkActionBar
+        selectedCount={selectedInvoiceIds.length}
+        totalCount={filteredInvoices.length}
+        onSelectAll={() => setSelectedInvoiceIds(filteredInvoices.map((i) => i.id))}
+        onClear={() => setSelectedInvoiceIds([])}
+      >
+        <button
+          type="button"
+          onClick={() => handleBulkInvoiceStatus("received")}
+          className="px-3 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>Marcar recebido</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleBulkInvoiceStatus("pending")}
+          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+        >
+          Marcar pendente
+        </button>
+        <button
+          type="button"
+          onClick={handleBulkDeleteInvoices}
+          className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Excluir</span>
+        </button>
+      </BulkActionBar>
     </div>
   );
 }
