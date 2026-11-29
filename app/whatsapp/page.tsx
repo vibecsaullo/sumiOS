@@ -406,32 +406,10 @@ const ChatListItem = React.memo(function ChatListItem({
       {/* Info & Last Message */}
       <div className="flex-1 min-w-0 text-left">
         <div className="flex items-center justify-between gap-1 mb-0.5">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <h4 className="text-[13.5px] font-bold text-[#18181b] truncate">
               {chat.name}
             </h4>
-            {(chat.labels || []).slice(0, 2).map((lblId) => {
-              const lbl = allLabels.find((l) => l.id === lblId);
-              if (!lbl) return null;
-              return (
-                <span
-                  key={lbl.id}
-                  title={lbl.name}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold shrink-0 max-w-[78px] truncate border"
-                  style={{
-                    backgroundColor: `${lbl.color}18`,
-                    color: lbl.color,
-                    borderColor: `${lbl.color}40`,
-                  }}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: lbl.color }}
-                  />
-                  <span className="truncate">{lbl.name}</span>
-                </span>
-              );
-            })}
             {chat.isFavorite && (
               <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
             )}
@@ -493,6 +471,32 @@ const ChatListItem = React.memo(function ChatListItem({
             </button>
           </div>
         </div>
+
+        {(chat.labels || []).length > 0 && (
+          <div className="flex items-center flex-wrap gap-1 mt-1">
+            {(chat.labels || []).map((lid) => {
+              const lbl = allLabels.find((l) => l.id === lid);
+              if (!lbl) return null;
+              return (
+                <span
+                  key={lid}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold border max-w-[110px] truncate"
+                  style={{
+                    backgroundColor: `${lbl.color}18`,
+                    color: lbl.color,
+                    borderColor: `${lbl.color}40`,
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: lbl.color }}
+                  />
+                  <span className="truncate">{lbl.name}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {isMenuOpen && renderMenu(chat, "right-3 top-12")}
@@ -1959,7 +1963,7 @@ export default function WhatsAppPage() {
       } catch (err) {
         console.error("Erro ao executar ação:", err);
       } finally {
-        if (action !== "assignList") {
+        if (action !== "assignList" && action !== "assignLabel" && action !== "createLabel") {
           setOpenMenuChatId(null);
           setMenuSource(null);
           setActiveSubmenu(null);
@@ -2971,7 +2975,7 @@ export default function WhatsAppPage() {
           )}
         </div>
 
-        {/* 5. Adicionar à Lista (Submenu) */}
+        {/* 5. Etiquetas do WhatsApp (Submenu) */}
         <div className="relative">
           <button
             type="button"
@@ -2979,48 +2983,59 @@ export default function WhatsAppPage() {
             className="w-full flex items-center justify-between px-3.5 py-2 hover:bg-[#f8f9fc] text-left transition-colors cursor-pointer font-medium"
           >
             <div className="flex items-center gap-2.5">
-              <FolderPlus className="w-3.5 h-3.5 text-[#6c63ff]" />
-              <span>Adicionar à Lista</span>
+              <Tag className="w-3.5 h-3.5 text-[#6c63ff]" />
+              <span>Etiquetas</span>
             </div>
             <ChevronRight className="w-3.5 h-3.5 text-[#94a3b8]" />
           </button>
 
           {activeSubmenu === "lists" && (
-            <div className="mx-2 my-1 p-2 rounded-xl bg-[#f8f9fc] border border-[#eef0f6] space-y-1.5">
-              {customLists.map((listName) => {
-                const inList = chat.lists?.includes(listName);
+            <div className="mx-2 my-1 p-2 rounded-xl bg-[#f8f9fc] border border-[#eef0f6] space-y-1 max-h-56 overflow-y-auto">
+              {whatsappLabels.map((lbl) => {
+                const hasLabel = chat.labels?.includes(lbl.id);
                 return (
                   <button
-                    key={listName}
+                    key={lbl.id}
                     type="button"
                     onClick={() =>
-                      executeChatAction(chat.id, "assignList", { listName })
+                      executeChatAction(chat.id, "assignLabel", { labelId: lbl.id })
                     }
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#f1effe] text-left text-[11px] font-medium"
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left text-[11px] font-semibold transition-colors cursor-pointer ${
+                      hasLabel
+                        ? "bg-[#f1effe] text-[#6c63ff]"
+                        : "hover:bg-[#f1effe] text-[#18181b]"
+                    }`}
                   >
-                    <span className="truncate">{listName}</span>
-                    {inList && <Check className="w-3.5 h-3.5 text-[#6c63ff] shrink-0" />}
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: lbl.color }}
+                      />
+                      <span className="truncate">{lbl.name}</span>
+                    </span>
+                    {hasLabel && <Check className="w-3.5 h-3.5 text-[#6c63ff] shrink-0" />}
                   </button>
                 );
               })}
-              <div className="flex items-center gap-1 pt-1 border-t border-[#e2e8f0]">
+              <div className="flex items-center gap-1 pt-1.5 border-t border-[#e2e8f0]">
                 <input
                   type="text"
-                  placeholder="Nova lista..."
+                  placeholder="Nova etiqueta..."
                   value={newListName}
                   onChange={(e) => setNewListName(e.target.value)}
-                  className="flex-1 bg-white border border-[#e2e8f0] rounded-full px-2.5 py-1 text-[11px] text-[#18181b] outline-none"
+                  className="flex-1 min-w-0 bg-white border border-[#e2e8f0] rounded-full px-2.5 py-1 text-[11px] text-[#18181b] outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => {
                     if (!newListName.trim()) return;
-                    executeChatAction(chat.id, "assignList", {
-                      listName: newListName.trim(),
+                    executeChatAction(chat.id, "createLabel", {
+                      name: newListName.trim(),
+                      color: newLabelColor,
                     });
                     setNewListName("");
                   }}
-                  className="px-2.5 py-1 rounded-full bg-[#6c63ff] text-white font-bold text-[10px]"
+                  className="px-2.5 py-1 rounded-full bg-[#6c63ff] text-white font-bold text-[10px] shrink-0 cursor-pointer"
                 >
                   +
                 </button>
@@ -4757,24 +4772,49 @@ export default function WhatsAppPage() {
               <span>Etiqueta</span>
             </button>
             {bulkSubmenu === "list" && (
-              <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-white border border-[#eef0f6] rounded-2xl p-2 shadow-2xl z-[100] min-w-[200px] text-[#18181b] space-y-1">
+              <div className="fixed bottom-32 left-1/2 -translate-x-1/2 bg-white border border-[#eef0f6] rounded-2xl p-2 shadow-2xl z-[100] min-w-[220px] max-h-[60dvh] overflow-y-auto text-[#18181b] space-y-1">
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#94a3b8] px-2.5 py-1">
                   Aplicar etiqueta (WhatsApp)
                 </p>
-                {whatsappLabels.map((lbl) => (
-                  <button
-                    key={lbl.id}
-                    type="button"
-                    onClick={() => handleBulkChatAction("assignLabel", { labelId: lbl.id })}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f1effe] text-xs font-semibold flex items-center gap-2 cursor-pointer"
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: lbl.color }}
-                    />
-                    <span>{lbl.name}</span>
-                  </button>
-                ))}
+                {whatsappLabels.map((lbl) => {
+                  const selectedChatsObjs = chats.filter((c) =>
+                    selectedChatIds.includes(c.id)
+                  );
+                  const countWithLabel = selectedChatsObjs.filter((c) =>
+                    c.labels?.includes(lbl.id)
+                  ).length;
+                  const allHave =
+                    selectedChatsObjs.length > 0 &&
+                    countWithLabel === selectedChatsObjs.length;
+                  const someHave = countWithLabel > 0 && !allHave;
+
+                  return (
+                    <button
+                      key={lbl.id}
+                      type="button"
+                      onClick={() => handleBulkChatAction("assignLabel", { labelId: lbl.id })}
+                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        allHave
+                          ? "bg-[#f1effe] text-[#6c63ff]"
+                          : "hover:bg-[#f1effe]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: lbl.color }}
+                        />
+                        <span className="truncate">{lbl.name}</span>
+                      </span>
+                      {allHave && <Check className="w-3.5 h-3.5 text-[#6c63ff] shrink-0" />}
+                      {someHave && (
+                        <span className="text-[10px] font-bold text-[#6c63ff] px-1.5 py-0.5 rounded-full bg-[#f1effe]">
+                          {countWithLabel}/{selectedChatsObjs.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
