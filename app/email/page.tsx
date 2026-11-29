@@ -631,16 +631,21 @@ export default function EmailPage() {
                           <span>Gmail / Google Workspace</span>
                         </a>
 
-                        <a
-                          href="/api/auth/email/connect?provider=microsoft&addAccount=true"
-                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-full hover:bg-white text-[#18181b] text-xs font-semibold transition-colors cursor-pointer"
+                        <div
+                          aria-disabled="true"
+                          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-full bg-[#f4f5f9] text-[#94a3b8] text-xs font-semibold cursor-not-allowed select-none opacity-75"
                         >
-                          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                            <path fill="#0078D4" d="M1 5.5l13-3v19l-13-3z" />
-                            <path fill="#28A8EA" d="M14 2.5l9 2.5v14l-9 2.5z" />
-                          </svg>
-                          <span>Outlook / Microsoft 365</span>
-                        </a>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <svg className="w-4 h-4 shrink-0 grayscale opacity-60" viewBox="0 0 24 24">
+                              <path fill="#0078D4" d="M1 5.5l13-3v19l-13-3z" />
+                              <path fill="#28A8EA" d="M14 2.5l9 2.5v14l-9 2.5z" />
+                            </svg>
+                            <span className="truncate">Outlook / Microsoft 365</span>
+                          </div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#e2e8f0] text-[#64748b] shrink-0">
+                            Em breve
+                          </span>
+                        </div>
                       </div>
                     )}
 
@@ -719,11 +724,11 @@ export default function EmailPage() {
                 <span>Conectar com Gmail</span>
               </a>
 
-              <a
-                href="/api/auth/email/connect?provider=microsoft"
-                className="w-full flex items-center justify-center gap-3 px-6 py-3.5 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f4f5f9] text-[#18181b] font-bold text-sm transition-all duration-200 shadow-2xs cursor-pointer select-none"
+              <div
+                aria-disabled="true"
+                className="w-full flex items-center justify-center gap-3 px-6 py-3.5 rounded-full bg-[#f4f5f9] border border-[#e2e8f0] text-[#94a3b8] font-bold text-sm cursor-not-allowed select-none opacity-80"
               >
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 shrink-0 grayscale opacity-60" viewBox="0 0 24 24">
                   <path fill="#0078D4" d="M1 5.5l13-3v19l-13-3z" />
                   <path fill="#28A8EA" d="M14 2.5l9 2.5v14l-9 2.5z" />
                   <path
@@ -732,7 +737,10 @@ export default function EmailPage() {
                   />
                 </svg>
                 <span>Conectar com Outlook</span>
-              </a>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#e2e8f0] text-[#64748b]">
+                  Em breve
+                </span>
+              </div>
             </div>
 
             <div className="pt-8 mt-6 border-t border-[#eef0f6] flex items-center justify-center gap-2 text-xs text-[#64748b]">
