@@ -51,99 +51,33 @@ const INITIAL_DOCUMENTS: StoredDocument[] = [];
 
 const INITIAL_SOPS: SOPItem[] = [
   {
-    id: "sop-1",
+    id: "sop-exemplo-1",
     categoryId: "vendas",
-    title: "Qualificação Rápida de Lead no WhatsApp",
-    estimatedTime: "15 min",
-    updatedAt: "18 Out 2026",
-    areaTag: "Comercial",
-    tagColor: "mint",
-    description:
-      "Roteiro direto para filtrar clientes de alto valor, mapear orçamento real e alinhar expectativa antes de agendar qualquer reunião por vídeo.",
-    alertNote:
-      "Regra de Ouro: Nunca envie um valor fechado antes de entender o escopo mínimo e se o cliente possui poder de decisão imediato.",
-    steps: [
-      { id: "s1-1", text: "Responder a mensagem em no máximo 15 minutos com tom consultivo e amigável.", completed: true },
-      { id: "s1-2", text: "Perguntar o prazo ideal de lançamento e o objetivo de negócio principal do projeto.", completed: true },
-      { id: "s1-3", text: "Validar se o orçamento do lead está dentro do ticket mínimo do estúdio (R$ 5.000+).", completed: false },
-      { id: "s1-4", text: "Enviar link do Cal.com / Meet para alinhamento de 25 minutos.", completed: false },
-      { id: "s1-5", text: "Mover o card no Kanban de 'Novo' para 'Qualificado' e anotar detalhes.", completed: false },
-    ],
-  },
-  {
-    id: "sop-2",
-    categoryId: "vendas",
-    title: "Envio de Proposta de Valor e Precificação Base",
-    estimatedTime: "30 min",
-    updatedAt: "16 Out 2026",
-    areaTag: "Comercial",
+    title: "Como funcionam os SOPs no SumiOS (Exemplo)",
+    estimatedTime: "5 min",
+    updatedAt: "Exemplo",
+    areaTag: "Guia Rápido",
     tagColor: "lavender",
     description:
-      "Estrutura padrão de proposta interativa em PDF com 3 opções escalonadas (Essencial, Recomendado, Completo).",
+      "Aqui você guarda os procedimentos padrão (SOPs) do seu estúdio: roteiros de atendimento, checklists de entrega, onboarding de clientes e rotinas financeiras. Assim todo trabalho segue o mesmo padrão de qualidade sem depender da memória.",
     alertNote:
-      "Destaque sempre a Opção 2 como 'Mais Escolhida' com ancoragem visual e prazo de validade de 5 dias úteis.",
+      "Este é apenas um SOP de exemplo para você testar. Você pode marcar os passos abaixo, duplicar, editar ou excluir quando criar os seus.",
     steps: [
-      { id: "s2-1", text: "Preencher template com o diagnóstico pontual da call de qualificação.", completed: false },
-      { id: "s2-2", text: "Definir as 3 opções de entregáveis com cronograma estimado em semanas.", completed: false },
-      { id: "s2-3", text: "Revisar condições de pagamento (ex: 50% na largada + 50% na homologação).", completed: false },
-      { id: "s2-4", text: "Gerar link do documento com rastreio de visualização.", completed: false },
-    ],
-  },
-  {
-    id: "sop-3",
-    categoryId: "onboarding",
-    title: "Kickoff de Projeto & Envio do Formulário de Briefing",
-    estimatedTime: "40 min",
-    updatedAt: "15 Out 2026",
-    areaTag: "Onboarding",
-    tagColor: "ice",
-    description:
-      "Passo a passo imediatamente executado após a confirmação do primeiro pagamento para iniciar os trabalhos sem ruído.",
-    alertNote:
-      "A primeira impressão define o tom do projeto. Transmita organização e rigor profissional absoluto.",
-    steps: [
-      { id: "s3-1", text: "Confirmar entrada do sinal na conta e emitir recibo fiscal no financeiro.", completed: true },
-      { id: "s3-2", text: "Criar pasta compartilhada do Google Drive / Notion com as permissões do cliente.", completed: false },
-      { id: "s3-3", text: "Enviar o link do formulário de briefing profundo solicitando acessos e referências.", completed: false },
-      { id: "s3-4", text: "Agendar a call de alinhamento inicial (Kickoff) de 45 minutos no calendário.", completed: false },
-    ],
-  },
-  {
-    id: "sop-4",
-    categoryId: "entrega",
-    title: "Checklist de Pré-Lançamento & QA de Design e Código",
-    estimatedTime: "60 min",
-    updatedAt: "14 Out 2026",
-    areaTag: "Entrega",
-    tagColor: "amber",
-    description:
-      "Auditoria minuciosa de responsividade, tipografia, contraste, links quebrados e performance antes da aprovação final.",
-    alertNote:
-      "Nenhuma entrega vai para o cliente antes de ser testada em viewport mobile real (iOS Safari e Android Chrome).",
-    steps: [
-      { id: "s4-1", text: "Checar responsividade em 375px, 768px, 1280px e 1920px.", completed: false },
-      { id: "s4-2", text: "Validar se todos os botões e formulários possuem estados de hover, loading e sucesso.", completed: false },
-      { id: "s4-3", text: "Rodar Lighthouse no Chrome e garantir pontuação 90+ em Performance e SEO.", completed: false },
-      { id: "s4-4", text: "Gravar vídeo Loom de 3 minutos demonstrando a navegação final para o cliente.", completed: false },
-    ],
-  },
-  {
-    id: "sop-5",
-    categoryId: "financeiro",
-    title: "Emissão de Nota Fiscal e Disparo de Parcela de Entrada",
-    estimatedTime: "15 min",
-    updatedAt: "10 Out 2026",
-    areaTag: "Financeiro",
-    tagColor: "mint",
-    description:
-      "Fluxo de geração de NFS-e, emissão da chave PIX Copia e Cola e conciliação bancária no painel financeiro.",
-    alertNote:
-      "Guarde sempre o comprovante e vincule ao contrato do cliente na aba de Documentos.",
-    steps: [
-      { id: "s5-1", text: "Emitir NFS-e com o CNPJ/CPF informado no formulário de cadastro.", completed: true },
-      { id: "s5-2", text: "Gerar cobrança com QR Code PIX e chave cópia e cola.", completed: true },
-      { id: "s5-3", text: "Enviar e-mail padronizado com o PDF da nota e instruções de pagamento.", completed: false },
-      { id: "s5-4", text: "Atualizar status da fatura para 'Pendente' no módulo Financeiro.", completed: false },
+      {
+        id: "ex-step-1",
+        text: "Marque este passo para testar o Checklist de Execução e a barra de progresso.",
+        completed: false,
+      },
+      {
+        id: "ex-step-2",
+        text: "Use os botões 'Exportar PDF', 'Duplicar' ou 'Editar' ali no canto superior direito.",
+        completed: false,
+      },
+      {
+        id: "ex-step-3",
+        text: "Clique em 'Novo SOP' na coluna à esquerda para criar o primeiro procedimento real do seu estúdio.",
+        completed: false,
+      },
     ],
   },
 ];
@@ -166,7 +100,7 @@ export default function DocumentosPage() {
   const [docToast, setDocToast] = useState<string | null>(null);
   const dropzoneInputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedSopId, setSelectedSopId] = useState<string>("sop-1");
+  const [selectedSopId, setSelectedSopId] = useState<string>("sop-exemplo-1");
   const [sopSearch, setSopSearch] = useState("");
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [isSopModalOpen, setIsSopModalOpen] = useState(false);
@@ -187,7 +121,13 @@ export default function DocumentosPage() {
       }
       const savedSops = localStorage.getItem("@sumios:sops");
       if (savedSops) {
-        setSops(JSON.parse(savedSops));
+        const parsedSops: SOPItem[] = JSON.parse(savedSops);
+        if (Array.isArray(parsedSops)) {
+          setSops(parsedSops);
+          if (parsedSops.length > 0) {
+            setSelectedSopId(parsedSops[0].id);
+          }
+        }
       }
     } catch {}
   }, []);
@@ -496,6 +436,57 @@ export default function DocumentosPage() {
     const updatedSop = { ...activeSop, steps: updatedSteps };
     const newSops = sops.map((s) => (s.id === activeSop.id ? updatedSop : s));
     saveSops(newSops);
+  };
+
+  const handleExportSopPdf = (sop: SOPItem) => {
+    const win = window.open("", "_blank", "width=820,height=900");
+    if (!win) {
+      window.print();
+      return;
+    }
+    const esc = (str: string) =>
+      String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    const stepsHtml = sop.steps
+      .map(
+        (s, idx) => `
+        <li style="margin-bottom:10px;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;display:flex;gap:10px;align-items:flex-start;">
+          <span style="font-weight:700;color:#6c63ff;min-width:68px;">PASSO ${String(idx + 1).padStart(2, "0")}</span>
+          <span style="color:#18181b;">${esc(s.text)}</span>
+        </li>`
+      )
+      .join("");
+
+    win.document.write(`
+      <!doctype html>
+      <html lang="pt-BR">
+        <head>
+          <meta charset="utf-8" />
+          <title>${esc(sop.title)} — SumiOS SOP</title>
+        </head>
+        <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;padding:40px;max-width:740px;margin:0 auto;">
+          <div style="font-size:12px;color:#64748b;margin-bottom:8px;">
+            <strong>${esc(sop.areaTag)}</strong> · ${esc(sop.estimatedTime)} · Atualizado em ${esc(sop.updatedAt)}
+          </div>
+          <h1 style="font-size:26px;margin:0 0 14px 0;">${esc(sop.title)}</h1>
+          <p style="font-size:14px;line-height:1.6;color:#334155;margin:0 0 18px 0;">${esc(sop.description)}</p>
+          ${
+            sop.alertNote
+              ? `<div style="background:#fef3c7;border:1px solid #fde68a;border-radius:12px;padding:14px 16px;margin-bottom:22px;font-size:13px;color:#78350f;">
+                  <strong>Atenção & Ponto Crítico:</strong><br/>${esc(sop.alertNote)}
+                </div>`
+              : ""
+          }
+          <h2 style="font-size:16px;margin:0 0 12px 0;">Checklist de Execução</h2>
+          <ul style="list-style:none;padding:0;margin:0;">${stepsHtml}</ul>
+        </body>
+      </html>
+    `);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
   };
 
   const handleDuplicateSop = (sop: SOPItem) => {
@@ -899,7 +890,7 @@ export default function DocumentosPage() {
               }}
               icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
             >
-              + Novo SOP
+              Novo SOP
             </Button>
 
             {/* SOP Search Filter */}
@@ -1047,7 +1038,7 @@ export default function DocumentosPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => window.print()}
+                      onClick={() => handleExportSopPdf(activeSop)}
                       title="Exportar ou Imprimir em PDF"
                       className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-semibold text-[#18181b] transition-all cursor-pointer"
                     >
