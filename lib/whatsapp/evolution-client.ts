@@ -1237,6 +1237,24 @@ export async function performChatAction(chatId: string, action: string, payload?
       }
       saveMetaStore(meta)
       if (idx >= 0) g.evoChats[idx].unreadCount = Math.max(1, g.evoChats[idx].unreadCount || 1)
+      const lastMsg = (g.evoMessages[chatId] || []).slice(-1)[0]
+      await evoFetch(`/chat/markChatUnread/${getCurrentInstanceName()}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          chat: chatId,
+          ...(lastMsg
+            ? {
+                lastMessage: {
+                  key: {
+                    remoteJid: chatId,
+                    fromMe: lastMsg.sender === 'me',
+                    id: lastMsg.id,
+                  },
+                },
+              }
+            : {}),
+        }),
+      }).catch(() => {})
       break
     }
     case 'mute': {
@@ -1269,9 +1287,24 @@ export async function performChatAction(chatId: string, action: string, payload?
         meta.archived = meta.archived.filter((id) => id !== chatId)
       }
       saveMetaStore(meta)
+      const lastMsg = (g.evoMessages[chatId] || []).slice(-1)[0]
       await evoFetch(`/chat/archiveChat/${getCurrentInstanceName()}`, {
         method: 'POST',
-        body: JSON.stringify({ chat: chatId, archive }),
+        body: JSON.stringify({
+          chat: chatId,
+          archive,
+          ...(lastMsg
+            ? {
+                lastMessage: {
+                  key: {
+                    remoteJid: chatId,
+                    fromMe: lastMsg.sender === 'me',
+                    id: lastMsg.id,
+                  },
+                },
+              }
+            : {}),
+        }),
       }).catch(() => {})
       break
     }
@@ -1319,9 +1352,14 @@ export async function performChatAction(chatId: string, action: string, payload?
       saveMetaStore(meta)
       g.evoMessages[chatId] = []
       if (idx >= 0) g.evoChats[idx].lastMessage = ''
+      await evoFetch(`/chat/clearChat/${getCurrentInstanceName()}`, {
+        method: 'POST',
+        body: JSON.stringify({ chat: chatId, remoteJid: chatId }),
+      }).catch(() => {})
       break
     }
     case 'delete': {
+      const lastMsg = (g.evoMessages[chatId] || []).slice(-1)[0]
       for (const jid of getAllLinkedJids(chatId)) {
         if (!meta.deleted.includes(jid)) meta.deleted.push(jid)
         meta.clearedAt[jid] = Math.floor(Date.now() / 1000)
@@ -1329,10 +1367,30 @@ export async function performChatAction(chatId: string, action: string, payload?
       saveMetaStore(meta)
       g.evoChats = g.evoChats.filter((c) => c.id !== chatId)
       delete g.evoMessages[chatId]
-      await evoFetch(`/chat/archiveChat/${getCurrentInstanceName()}`, {
-        method: 'POST',
-        body: JSON.stringify({ chat: chatId, archive: true }),
-      }).catch(() => {})
+      const delRes = await evoFetch(`/chat/deleteChat/${getCurrentInstanceName()}`, {
+        method: 'DELETE',
+        body: JSON.stringify({
+          chat: chatId,
+          remoteJid: chatId,
+          ...(lastMsg
+            ? {
+                lastMessage: {
+                  key: {
+                    remoteJid: chatId,
+                    fromMe: lastMsg.sender === 'me',
+                    id: lastMsg.id,
+                  },
+                },
+              }
+            : {}),
+        }),
+      }).catch(() => ({ ok: false }))
+      if (!delRes.ok) {
+        await evoFetch(`/chat/archiveChat/${getCurrentInstanceName()}`, {
+          method: 'POST',
+          body: JSON.stringify({ chat: chatId, archive: true }),
+        }).catch(() => {})
+      }
       break
     }
   }
@@ -1372,6 +1430,11 @@ export async function performMessageAction(
     })
     if (g.evoMessages[chatId]) {
       g.evoMessages[chatId] = g.evoMessages[chatId].filter((m) => m.id !== messageId)
+      const chatIdx = g.evoChats.findIndex((c) => c.id === chatId)
+      if (chatIdx >= 0) {
+        const lastRemaining = g.evoMessages[chatId].slice(-1)[0]
+        g.evoChats[chatIdx].lastMessage = lastRemaining ? lastRemaining.text : 'Mensagem apagada'
+      }
     }
     g.evoEmitter.emit('chats_update')
     return { success: true }
