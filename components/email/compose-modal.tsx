@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { X, Send, Mail, Loader2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SelectPill } from "@/components/ui/select-pill";
 import { ConnectedAccountSummary } from "@/lib/email/types";
 
 interface ComposeModalProps {
@@ -179,17 +180,14 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
               <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Enviar como
               </label>
-              <select
+              <SelectPill
                 value={fromAccount}
-                onChange={(e) => setFromAccount(e.target.value)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none transition-all"
-              >
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.email}>
-                    {acc.email} ({acc.provider === "google" ? "Gmail" : "Outlook"})
-                  </option>
-                ))}
-              </select>
+                onChange={setFromAccount}
+                options={accounts.map((acc) => ({
+                  value: acc.email,
+                  label: `${acc.email} (${acc.provider === "google" ? "Gmail" : "Outlook"})`,
+                }))}
+              />
             </div>
           )}
 

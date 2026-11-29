@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { X, UploadCloud } from "lucide-react";
 import { StoredDocument } from "./types";
 import { Button } from "@/components/ui/button";
+import { SelectPill } from "@/components/ui/select-pill";
 
 interface DocumentModalProps {
   isOpen: boolean;
@@ -154,17 +155,11 @@ export const DocumentModal: React.FC<DocumentModalProps> = ({
               <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Categoria
               </label>
-              <select
+              <SelectPill
                 value={category}
-                onChange={(e) => setCategory(e.target.value as any)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none transition-all"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setCategory(val as any)}
+                options={CATEGORIES.map((c) => ({ value: c.id, label: c.label }))}
+              />
             </div>
           </div>
 

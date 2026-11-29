@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Plus, Trash2, FileText, AlertTriangle } from "lucide-react";
 import { SOPItem, SOPCategory } from "./types";
 import { Button } from "@/components/ui/button";
+import { SelectPill } from "@/components/ui/select-pill";
 
 interface SOPModalProps {
   isOpen: boolean;
@@ -148,17 +149,11 @@ export const SOPModal: React.FC<SOPModalProps> = ({
               <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Categoria de Processo
               </label>
-              <select
+              <SelectPill
                 value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none transition-all"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategoryId}
+                options={categories.map((c) => ({ value: c.id, label: c.title }))}
+              />
             </div>
 
             <div>
@@ -193,17 +188,17 @@ export const SOPModal: React.FC<SOPModalProps> = ({
               <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
                 Cor da Tag
               </label>
-              <select
+              <SelectPill
                 value={tagColor}
-                onChange={(e) => setTagColor(e.target.value as any)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-xs sm:text-sm text-[#18181b] outline-none transition-all"
-              >
-                <option value="lavender">Lavanda (Padrão)</option>
-                <option value="mint">Menta (Sucesso/Pronto)</option>
-                <option value="ice">Azul Gelo (Andamento)</option>
-                <option value="amber">Âmbar (Atenção/Revisão)</option>
-                <option value="coral">Coral (Crítico)</option>
-              </select>
+                onChange={(val) => setTagColor(val as any)}
+                options={[
+                  { value: "lavender", label: "Lavanda (Padrão)" },
+                  { value: "mint", label: "Menta (Sucesso/Pronto)" },
+                  { value: "ice", label: "Azul Gelo (Andamento)" },
+                  { value: "amber", label: "Âmbar (Atenção/Revisão)" },
+                  { value: "coral", label: "Coral (Crítico)" },
+                ]}
+              />
             </div>
           </div>
 
