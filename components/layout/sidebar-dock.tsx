@@ -12,7 +12,6 @@ import {
   FileText,
   HelpCircle,
   Settings,
-  Sun,
   Workflow,
   MessageCircle,
   MoreHorizontal,
@@ -35,7 +34,6 @@ interface DockItem {
   icon: LucideIcon;
   label: string;
   href: string;
-  isMagic?: boolean;
   hasBadge?: boolean;
 }
 
@@ -109,6 +107,7 @@ export const SidebarDock: React.FC = () => {
     },
     { icon: Phone, label: "Clientes", href: "/clientes" },
     { icon: Clock, label: "Temporizador", href: "/timer" },
+    { icon: FileText, label: "Contratos", href: "/contratos" },
   ];
 
   const bottomItems: DockItem[] = [
@@ -144,13 +143,13 @@ export const SidebarDock: React.FC = () => {
 
   return (
     <>
-      {/* ─── DESKTOP VERTICAL DOCK (hidden md:flex) ─── */}
+      {/* ─── DESKTOP VERTICAL FLOATING PILLS (hidden md:flex) ─── */}
       <aside
-        className="fixed left-4 top-4 bottom-4 w-16 rounded-[28px] hidden md:flex flex-col items-center justify-between py-5 z-30 shadow-2xl select-none bg-[#1e1f26] border border-black/10"
+        className="fixed left-4 top-20 bottom-5 w-14 hidden md:flex flex-col items-center justify-between z-20 select-none pointer-events-none"
         aria-label="Barra de ferramentas lateral"
       >
-        {/* Top / Main Navigation Icons */}
-        <div className="flex flex-col items-center gap-2.5 w-full">
+        {/* Top White Frosted Pill Rail */}
+        <div className="pointer-events-auto w-full rounded-[28px] bg-white/90 backdrop-blur-md border border-[#eef0f6] shadow-[0_10px_30px_rgba(24,24,27,0.06)] py-2.5 px-1.5 flex flex-col items-center gap-1.5">
           {mainItems.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -164,20 +163,20 @@ export const SidebarDock: React.FC = () => {
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
                   isActive
-                    ? "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
-                    : "text-[#94a3b8] hover:text-white hover:bg-white/[0.08]"
+                    ? "bg-[#18181b] text-white shadow-md"
+                    : "text-[#64748b] hover:text-[#6c63ff] hover:bg-[#f1effe]"
                 )}
               >
-                <Icon className="w-5 h-5" strokeWidth={1.8} />
+                <Icon className="w-[18px] h-[18px]" strokeWidth={1.9} />
 
                 {/* Status Badge for WhatsApp */}
                 {item.label === "WhatsApp" && (
                   <>
                     {whatsappStatus === "connected" && (
-                      <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-[#1e1f26] animate-pulse" />
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#16a34a] ring-2 ring-white animate-pulse" />
                     )}
                     {whatsappUnread > 0 && (
-                      <span className="absolute -top-1 -right-1 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border bg-[#ff6b3d] text-white border-[#1e1f26]">
+                      <span className="absolute -top-1 -right-1 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border bg-[#ff6b3d] text-white border-white shadow-xs">
                         {whatsappUnread}
                       </span>
                     )}
@@ -185,38 +184,16 @@ export const SidebarDock: React.FC = () => {
                 )}
 
                 {/* Floating Tooltip */}
-                <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#1e1f26] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
+                <span className="pointer-events-none absolute left-14 px-3 py-1 rounded-full text-xs font-semibold bg-[#18181b] text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
                   {item.label}
                 </span>
               </Link>
             );
           })}
-
-          {/* Contratos Button */}
-          <div className="pt-1">
-            <Link
-              href="/contratos"
-              title="Contratos"
-              className={cn(
-                "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
-                pathname.startsWith("/contratos")
-                  ? "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
-                  : "text-[#94a3b8] hover:text-white hover:bg-white/[0.08]"
-              )}
-            >
-              <FileText className="w-5 h-5" strokeWidth={1.8} />
-
-              <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#1e1f26] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
-                Contratos
-              </span>
-            </Link>
-          </div>
         </div>
 
-        {/* Bottom Icons */}
-        <div className="flex flex-col items-center gap-2.5 w-full">
-          <div className="w-6 h-[1px] bg-white/[0.1] my-1" />
-
+        {/* Bottom White Frosted Pill Rail */}
+        <div className="pointer-events-auto w-full rounded-[28px] bg-white/90 backdrop-blur-md border border-[#eef0f6] shadow-[0_10px_30px_rgba(24,24,27,0.06)] py-2.5 px-1.5 flex flex-col items-center gap-1.5">
           {bottomItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname.startsWith(item.href);
@@ -229,37 +206,29 @@ export const SidebarDock: React.FC = () => {
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
                   isActive
-                    ? "bg-[#6c63ff] text-white shadow-md shadow-[#6c63ff]/30"
-                    : "text-[#94a3b8] hover:text-white hover:bg-white/[0.08]"
+                    ? "bg-[#18181b] text-white shadow-md"
+                    : "text-[#64748b] hover:text-[#6c63ff] hover:bg-[#f1effe]"
                 )}
               >
-                <Icon className="w-5 h-5" strokeWidth={1.8} />
+                <Icon className="w-[18px] h-[18px]" strokeWidth={1.9} />
 
-                <span className="pointer-events-none absolute left-14 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#1e1f26] border border-white/10 text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
+                <span className="pointer-events-none absolute left-14 px-3 py-1 rounded-full text-xs font-semibold bg-[#18181b] text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
                   {item.label}
                 </span>
               </Link>
             );
           })}
 
-          <button
-            type="button"
-            title="Modo Claro SumiOS"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-white/[0.08] transition-colors"
-          >
-            <Sun className="w-4 h-4" strokeWidth={1.8} />
-          </button>
-
-          <div className="pt-1 relative" ref={profileRef}>
+          <div className="pt-0.5 relative" ref={profileRef}>
             <button
               type="button"
               onClick={() => setProfileOpen((prev) => !prev)}
               title={displayName}
               className={cn(
-                "w-9 h-9 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-xs flex items-center justify-center shadow-md ring-2 transition-all cursor-pointer overflow-hidden",
+                "w-9 h-9 rounded-full bg-[#ece8fd] text-[#4c1d95] font-bold text-xs flex items-center justify-center shadow-xs ring-2 transition-all cursor-pointer overflow-hidden",
                 profileOpen
                   ? "ring-[#6c63ff] scale-105"
-                  : "ring-white/10 hover:ring-white/30"
+                  : "ring-white hover:ring-[#6c63ff]/40"
               )}
             >
               {profile?.avatar_url ? (
@@ -342,7 +311,7 @@ export const SidebarDock: React.FC = () => {
 
       {/* ─── MOBILE FLOATING BOTTOM NAVIGATION BAR (flex md:hidden) ─── */}
       <nav
-        className="fixed bottom-3 left-3 right-3 h-14 backdrop-blur-xl border border-white/10 rounded-full px-3 flex md:hidden items-center justify-around z-30 shadow-2xl select-none bg-[#1e1f26]/95"
+        className="fixed bottom-3 left-3 right-3 h-14 backdrop-blur-xl border border-[#eef0f6] rounded-full px-3 flex md:hidden items-center justify-around z-20 shadow-[0_10px_30px_rgba(24,24,27,0.1)] select-none bg-white/95"
         aria-label="Navegação inferior mobile"
       >
         {mobileNavItems.map((item) => {
@@ -358,8 +327,8 @@ export const SidebarDock: React.FC = () => {
               className={cn(
                 "relative w-10 h-10 rounded-full flex items-center justify-center transition-colors",
                 isActive
-                  ? "bg-[#6c63ff] text-white shadow-sm"
-                  : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
+                  ? "bg-[#18181b] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b] active:bg-[#f4f5f9]"
               )}
             >
               <Icon className="w-5 h-5" strokeWidth={1.8} />
@@ -367,10 +336,10 @@ export const SidebarDock: React.FC = () => {
               {item.label === "WhatsApp" && (
                 <>
                   {whatsappStatus === "connected" && (
-                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-[#1e1f26]" />
+                    <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#16a34a] ring-2 ring-white" />
                   )}
                   {whatsappUnread > 0 && (
-                    <span className="absolute -top-1 -right-1 bg-[#ff6b3d] text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border border-[#1e1f26]">
+                    <span className="absolute -top-1 -right-1 bg-[#ff6b3d] text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border border-white">
                       {whatsappUnread}
                     </span>
                   )}
@@ -387,8 +356,8 @@ export const SidebarDock: React.FC = () => {
           className={cn(
             "w-10 h-10 rounded-full flex items-center justify-center transition-colors",
             pathname.startsWith("/contratos")
-              ? "bg-[#6c63ff] text-white shadow-sm"
-              : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
+              ? "bg-[#18181b] text-white shadow-sm"
+              : "text-[#64748b] hover:text-[#18181b] active:bg-[#f4f5f9]"
           )}
         >
           <FileText className="w-5 h-5" strokeWidth={1.8} />
@@ -404,8 +373,8 @@ export const SidebarDock: React.FC = () => {
             className={cn(
               "w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer",
               moreOpen || isMoreActive
-                ? "bg-[#6c63ff] text-white shadow-sm"
-                : "text-[#94a3b8] hover:text-white active:bg-white/[0.08]"
+                ? "bg-[#18181b] text-white shadow-sm"
+                : "text-[#64748b] hover:text-[#18181b] active:bg-[#f4f5f9]"
             )}
           >
             {moreOpen ? (
@@ -416,9 +385,9 @@ export const SidebarDock: React.FC = () => {
           </button>
 
           {moreOpen && (
-            <div className="absolute bottom-16 right-0 w-[260px] bg-[#1e1f26] border border-white/10 rounded-[24px] p-3 shadow-2xl z-50 animate-scale-in">
-              <div className="px-2 pb-2 mb-2 border-b border-white/10 flex items-center justify-between">
-                <span className="text-xs font-bold text-white/90 tracking-wide">
+            <div className="absolute bottom-16 right-0 w-[260px] bg-white border border-[#eef0f6] rounded-[24px] p-3 shadow-2xl z-50 animate-scale-in">
+              <div className="px-2 pb-2 mb-2 border-b border-[#eef0f6] flex items-center justify-between">
+                <span className="text-xs font-bold text-[#18181b] tracking-wide">
                   Mais funções
                 </span>
               </div>
@@ -435,7 +404,7 @@ export const SidebarDock: React.FC = () => {
                         "flex flex-col items-center justify-center gap-1.5 py-2.5 px-1.5 rounded-2xl text-[11px] font-medium transition-all",
                         isActive
                           ? "bg-[#6c63ff] text-white shadow-sm"
-                          : "text-[#cbd5e1] hover:text-white hover:bg-white/[0.08]"
+                          : "text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9]"
                       )}
                     >
                       <Icon className="w-4 h-4 shrink-0" strokeWidth={1.8} />
@@ -446,13 +415,13 @@ export const SidebarDock: React.FC = () => {
               </div>
 
               {/* Conta / Configurações / Sair no mobile */}
-              <div className="mt-2.5 pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 px-1">
+              <div className="mt-2.5 pt-2.5 border-t border-[#eef0f6] flex items-center justify-between gap-2 px-1">
                 <Link
                   href="/perfil"
                   onClick={() => setMoreOpen(false)}
-                  className="flex items-center gap-2 min-w-0 text-white/90 hover:text-white"
+                  className="flex items-center gap-2 min-w-0 text-[#18181b] hover:text-[#6c63ff]"
                 >
-                  <span className="w-7 h-7 rounded-full bg-[#d8f3e5] text-[#14532d] font-bold text-[10px] flex items-center justify-center shrink-0 overflow-hidden">
+                  <span className="w-7 h-7 rounded-full bg-[#ece8fd] text-[#4c1d95] font-bold text-[10px] flex items-center justify-center shrink-0 overflow-hidden">
                     {profile?.avatar_url ? (
                       <img
                         src={profile.avatar_url}
@@ -470,7 +439,7 @@ export const SidebarDock: React.FC = () => {
                     href="/configuracoes"
                     onClick={() => setMoreOpen(false)}
                     title="Configurações"
-                    className="w-7 h-7 rounded-full text-[#cbd5e1] hover:text-white hover:bg-white/10 flex items-center justify-center"
+                    className="w-7 h-7 rounded-full text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9] flex items-center justify-center"
                   >
                     <Settings className="w-3.5 h-3.5" />
                   </Link>
@@ -481,7 +450,7 @@ export const SidebarDock: React.FC = () => {
                       signOut();
                     }}
                     title="Sair da Sessão"
-                    className="w-7 h-7 rounded-full text-red-400 hover:text-red-300 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                    className="w-7 h-7 rounded-full text-red-500 hover:bg-red-50 flex items-center justify-center cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                   </button>

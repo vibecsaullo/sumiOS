@@ -169,6 +169,12 @@ export default function FinanceiroPage() {
         "@sumios:finance-goal-v2",
         monthlyGoal !== null ? monthlyGoal.toString() : ""
       );
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "finance" } }));
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "finance", ts: Date.now() });
+        ch.close();
+      }
     } catch {}
   }, [monthlyGoal, hasLoaded]);
 
@@ -176,6 +182,12 @@ export default function FinanceiroPage() {
     if (!hasLoaded) return;
     try {
       localStorage.setItem("@sumios:finance-invoices-v2", JSON.stringify(invoices));
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "finance" } }));
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "finance", ts: Date.now() });
+        ch.close();
+      }
     } catch {}
   }, [invoices, hasLoaded]);
 

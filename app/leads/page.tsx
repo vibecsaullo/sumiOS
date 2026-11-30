@@ -161,6 +161,12 @@ export default function LeadsPage() {
   useEffect(() => {
     try {
       localStorage.setItem("@sumios:leads-columns-v2", JSON.stringify(columns));
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "leads", ts: Date.now() });
+        ch.close();
+      }
     } catch (e) {
       console.error(e);
     }
@@ -169,6 +175,12 @@ export default function LeadsPage() {
   useEffect(() => {
     try {
       localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(leads));
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "leads", ts: Date.now() });
+        ch.close();
+      }
     } catch (e) {
       console.error(e);
     }

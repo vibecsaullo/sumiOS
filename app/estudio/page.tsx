@@ -193,6 +193,12 @@ export default function EstudioPage() {
     if (!hasLoaded) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "projects" } }));
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "projects", ts: Date.now() });
+        ch.close();
+      }
     } catch {}
   }, [projects, hasLoaded]);
 

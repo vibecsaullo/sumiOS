@@ -167,6 +167,12 @@ export function saveMonthlyGoal(goal: number | null): void {
   try {
     localStorage.setItem(FINANCE_GOAL_KEY, goal !== null ? String(goal) : "");
     window.dispatchEvent(new Event("storage"));
+    window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "finance" } }));
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel("sumios-data-sync");
+      ch.postMessage({ scope: "finance", ts: Date.now() });
+      ch.close();
+    }
   } catch {}
 }
 
