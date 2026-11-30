@@ -45,7 +45,7 @@ import {
   type DateRange,
 } from "@/components/dashboard/finance-period-calendar";
 
-type LeadsPeriod = "7d" | "15d" | "30d" | "custom";
+type LeadsPeriod = "all" | "7d" | "15d" | "30d" | "custom";
 
 const DEFAULT_LEAD_COLUMNS: Column[] = [
   { id: "chegou", title: "Chegou", subtitle: "Alguém te procurou", dotColor: "#6c63ff", order: 0 },
@@ -124,8 +124,22 @@ function parseLeadDate(lead: Lead & { createdAt?: string }): Date {
     if (!isNaN(parsed.getTime())) return parsed;
   }
 
-  // PT-BR short e.g. "29 de nov."
-  const ptMatch = lower.match(/(\d{1,2})\s+de\s+([a-z]{3})/);
+  // DD/MM/YYYY or DD/MM
+  const brSlashMatch = lower.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
+  if (brSlashMatch) {
+    const day = Number(brSlashMatch[1]);
+    const mon = Number(brSlashMatch[2]) - 1;
+    const yr = brSlashMatch[3]
+      ? brSlashMatch[3].length === 2
+        ? 2000 + Number(brSlashMatch[3])
+        : Number(brSlashMatch[3])
+      : now.getFullYear();
+    const parsed = new Date(yr, mon, day);
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+
+  // PT-BR short e.g. "29 de nov." or "29 nov"
+  const ptMatch = lower.match(/(\d{1,2})\s*(?:de\s+)?([a-zç]{3})/);
   if (ptMatch) {
     const day = Number(ptMatch[1]);
     const mon = PT_MONTHS[ptMatch[2]];
@@ -171,7 +185,7 @@ export default function HomePage() {
 
   const [ambient, setAmbient] = useState("principal");
   const [projectSearch, setProjectSearch] = useState("");
-  const [leadsPeriod, setLeadsPeriod] = useState<LeadsPeriod>("30d");
+  const [leadsPeriod, setLeadsPeriod] = useState<LeadsPeriod>("all");
   const [customStartDate, setCustomStartDate] = useState<string>(() => addDaysYMD(-14));
   const [customEndDate, setCustomEndDate] = useState<string>(() => getLocalTodayStr());
   const [financeCalYear, setFinanceCalYear] = useState<number>(() => new Date().getFullYear());
@@ -263,8 +277,10 @@ export default function HomePage() {
     [projects]
   );
 
-  // Filtered Leads by period (7d, 15d, 30d, custom calendar range) - zero financial data
+  // Filtered Leads by period (all, 7d, 15d, 30d, custom calendar range) - zero financial data
   const filteredLeads = useMemo(() => {
+    if (leadsPeriod === "all") return leads;
+
     const now = new Date();
     const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
 
@@ -643,6 +659,7 @@ export default function HomePage() {
                 <div className="inline-flex items-center bg-[#f4f5f9] rounded-full p-1">
                   {(
                     [
+                      { id: "all", label: "Todos" },
                       { id: "7d", label: "7 dias" },
                       { id: "15d", label: "15 dias" },
                       { id: "30d", label: "30 dias" },

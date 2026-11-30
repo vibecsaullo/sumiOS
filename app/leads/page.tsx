@@ -68,6 +68,7 @@ const DEFAULT_LEADS: Lead[] = [];
 export default function LeadsPage() {
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);
   const [leads, setLeads] = useState<Lead[]>(DEFAULT_LEADS);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("todos");
 
@@ -154,11 +155,14 @@ export default function LeadsPage() {
       }
     } catch (e) {
       console.error("Erro ao carregar dados locais do pipeline:", e);
+    } finally {
+      setHasLoaded(true);
     }
   }, []);
 
   // Save to localStorage when state changes
   useEffect(() => {
+    if (!hasLoaded) return;
     try {
       localStorage.setItem("@sumios:leads-columns-v2", JSON.stringify(columns));
       window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
@@ -170,9 +174,10 @@ export default function LeadsPage() {
     } catch (e) {
       console.error(e);
     }
-  }, [columns]);
+  }, [columns, hasLoaded]);
 
   useEffect(() => {
+    if (!hasLoaded) return;
     try {
       localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(leads));
       window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
@@ -184,7 +189,7 @@ export default function LeadsPage() {
     } catch (e) {
       console.error(e);
     }
-  }, [leads]);
+  }, [leads, hasLoaded]);
 
   // Click outside listener for column menu
   useEffect(() => {

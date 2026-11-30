@@ -1652,6 +1652,12 @@ export default function WhatsAppPage() {
     setLeadsData(nextLeads);
     try {
       localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(nextLeads));
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "leads", ts: Date.now() });
+        ch.close();
+      }
     } catch {}
   }, []);
 
