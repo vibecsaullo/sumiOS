@@ -117,17 +117,8 @@ export const LeadsPerformanceChart: React.FC<LeadsPerformanceChartProps> = ({
     return bars;
   }, [points, plotW]);
 
-  const activeIdx = useMemo(() => {
-    if (hoveredIdx !== null && points[hoveredIdx]) return hoveredIdx;
-    if (points.length === 0) return 0;
-    let best = 0;
-    for (let i = 1; i < points.length; i++) {
-      if (points[i].count > points[best].count) best = i;
-    }
-    return best;
-  }, [hoveredIdx, points]);
-
-  const activePoint = points[activeIdx];
+  const activeIdx = hoveredIdx;
+  const activePoint = activeIdx !== null ? points[activeIdx] : null;
   const yTicks = [100, 50, 0];
 
   if (points.length === 0) {
