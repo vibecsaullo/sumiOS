@@ -1,0 +1,445 @@
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import type { WhatsAppLabel, WhatsAppMessage } from "./types";
+
+export interface ConnectionContext {
+  connectionId: string;
+  organizationId: string;
+  instanceName: string;
+}
+
+const STATUS_RANK: Record<string, number> = {
+  pending: 0,
+  sent: 1,
+  delivered: 2,
+  read: 3,
+  failed: 1,
+};
+
+export function getStatusRank(status: string): number {
+  return STATUS_RANK[status] ?? 1;
+}
+
+function detectJidKind(jid: string): "phone" | "lid" | "group" | "other" {
+  if (jid.endsWith("@g.us")) return "group";
+  if (jid.endsWith("@lid")) return "lid";
+  if (jid.endsWith("@s.whatsapp.net")) return "phone";
+  return "other";
+}
+
+function extractPhoneFromJid(jid: string): string | null {
+  if (!jid.endsWith("@s.whatsapp.net")) return null;
+  const digits = jid.split("@")[0].replace(/\D/g, "");
+  return digits || null;
+}
+
+export async function getConnectionContextByInstance(
+  instanceName: string
+): Promise<ConnectionContext | null> {
+  try {
+    const admin = createSupabaseAdminClient();
+    if (!admin) return null;
+    const { data, error } = await admin
+      .from("whatsapp_connections")
+      .select("id, organization_id, instance_name")
+      .eq("instance_name", instanceName)
+      .maybeSingle();
+
+    if (error || !data?.id || !data?.organization_id) return null;
+    return {
+      connectionId: data.id,
+      organizationId: data.organization_id,
+      instanceName: data.instance_name,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function recordWebhookIdempotency(
+  instanceName: string,
+  eventType: string,
+  idempotencyKey: string,
+  payload: unknown
+): Promise<{ isDuplicate: boolean; eventRowId?: string }> {
+  try {
+    const admin = createSupabaseAdminClient();
+    if (!admin) return { isDuplicate: false };
+    const ctx = await getConnectionContextByInstance(instanceName);
+    const { data, error } = await admin
+      .from("whatsapp_webhook_events")
+      .insert({
+        organization_id: ctx?.organizationId ?? null,
+        connection_id: ctx?.connectionId ?? null,
+        instance_name: instanceName,
+        event_type: eventType,
+        idempotency_key: idempotencyKey,
+        payload,
+        processed_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+
+    if (error) {
+      // 23505 = unique_violation -> webhook duplicado
+      if (error.code === "23505") {
+        return { isDuplicate: true };
+      }
+      return { isDuplicate: false };
+    }
+    return { isDuplicate: false, eventRowId: data?.id };
+  } catch {
+    return { isDuplicate: false };
+  }
+}
+
+export async function recordWhatsAppAudit(params: {
+  instanceName: string;
+  actorUserId?: string | null;
+  action: string;
+  targetType: string;
+  targetId: string;
+  origin: "sumios_ui" | "provider_webhook" | "sync_job" | "migration";
+  result: "success" | "error" | "ignored";
+  errorText?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+    const ctx = await getConnectionContextByInstance(params.instanceName);
+    if (!ctx) return;
+
+    await admin.from("whatsapp_audit_logs").insert({
+      organization_id: ctx.organizationId,
+      connection_id: ctx.connectionId,
+      actor_user_id: params.actorUserId ?? null,
+      action: params.action,
+      target_type: params.targetType,
+      target_id: params.targetId,
+      origin: params.origin,
+      result: params.result,
+      error_text: params.errorText ?? null,
+      metadata: params.metadata ?? {},
+    });
+  } catch {}
+}
+
+/**
+ * Resolve JID canônico a partir de @s.whatsapp.net / @lid / @g.us no banco,
+ * garantindo que o mesmo contato nunca seja duplicado após restart.
+ */
+export async function resolveOrUpsertContactAndChat(
+  ctx: ConnectionContext,
+  params: {
+    rawJid: string;
+    altJid?: string | null;
+    pushName?: string | null;
+    crmName?: string | null;
+    avatarUrl?: string | null;
+    isGroup?: boolean;
+  }
+): Promise<{ contactId: string; chatId: string; canonicalJid: string } | null> {
+  const admin = createSupabaseAdminClient();
+  if (!admin) return null;
+
+  try {
+    const candidates = [params.rawJid, params.altJid].filter(
+      (v): v is string => typeof v === "string" && v.includes("@")
+    );
+    if (candidates.length === 0) return null;
+
+    // Prefer @s.whatsapp.net or @g.us as canonical over @lid when known
+    const preferred =
+      candidates.find((j) => j.endsWith("@s.whatsapp.net") || j.endsWith("@g.us")) ||
+      candidates[0];
+
+    // Check if any candidate is already mapped in whatsapp_contact_identities
+    const { data: existingIdRows } = await admin
+      .from("whatsapp_contact_identities")
+      .select("contact_id, raw_jid")
+      .eq("connection_id", ctx.connectionId)
+      .in("raw_jid", candidates);
+
+    let contactId = existingIdRows?.[0]?.contact_id as string | undefined;
+
+    if (!contactId) {
+      const { data: upsertedContact, error: cErr } = await admin
+        .from("whatsapp_contacts")
+        .upsert(
+          {
+            organization_id: ctx.organizationId,
+            connection_id: ctx.connectionId,
+            canonical_jid: preferred,
+            phone_e164: extractPhoneFromJid(preferred),
+            wa_push_name: params.pushName || null,
+            crm_name: params.crmName || null,
+            avatar_url: params.avatarUrl || null,
+            is_group: Boolean(params.isGroup || preferred.endsWith("@g.us")),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "connection_id,canonical_jid" }
+        )
+        .select("id")
+        .single();
+
+      if (cErr || !upsertedContact?.id) return null;
+      contactId = upsertedContact.id;
+    } else if (preferred.endsWith("@s.whatsapp.net")) {
+      // Upgrade canonical_jid from @lid to @s.whatsapp.net if newly discovered
+      await admin
+        .from("whatsapp_contacts")
+        .update({
+          canonical_jid: preferred,
+          phone_e164: extractPhoneFromJid(preferred),
+          ...(params.pushName ? { wa_push_name: params.pushName } : {}),
+          ...(params.avatarUrl ? { avatar_url: params.avatarUrl } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", contactId)
+        .eq("organization_id", ctx.organizationId);
+    }
+
+    if (!contactId) return null;
+
+    // Bind all known raw JIDs (@lid + @s.whatsapp.net) to this contact_id
+    for (const jid of candidates) {
+      await admin.from("whatsapp_contact_identities").upsert(
+        {
+          organization_id: ctx.organizationId,
+          connection_id: ctx.connectionId,
+          contact_id: contactId,
+          raw_jid: jid,
+          kind: detectJidKind(jid),
+        },
+        { onConflict: "connection_id,raw_jid" }
+      );
+    }
+
+    // Ensure 1 chat per (connection_id, contact_id)
+    const { data: chatRow, error: chatErr } = await admin
+      .from("whatsapp_chats")
+      .upsert(
+        {
+          organization_id: ctx.organizationId,
+          connection_id: ctx.connectionId,
+          contact_id: contactId,
+          chat_jid: preferred,
+          is_group: Boolean(params.isGroup || preferred.endsWith("@g.us")),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "connection_id,contact_id" }
+      )
+      .select("id, chat_jid")
+      .single();
+
+    if (chatErr || !chatRow?.id) return null;
+    return {
+      contactId,
+      chatId: chatRow.id,
+      canonicalJid: chatRow.chat_jid || preferred,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getDeletedMessageExternalIds(
+  instanceName: string,
+  chatJid: string
+): Promise<Set<string>> {
+  const result = new Set<string>();
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return result;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return result;
+
+    const { data: chat } = await admin
+      .from("whatsapp_chats")
+      .select("id")
+      .eq("connection_id", ctx.connectionId)
+      .eq("chat_jid", chatJid)
+      .maybeSingle();
+
+    if (!chat?.id) return result;
+
+    const { data: rows } = await admin
+      .from("whatsapp_messages")
+      .select("external_id")
+      .eq("chat_id", chat.id)
+      .not("deleted_at", "is", null);
+
+    for (const r of rows || []) {
+      if (r.external_id) result.add(r.external_id);
+    }
+  } catch {}
+  return result;
+}
+
+export async function persistIncomingOrSentMessage(
+  instanceName: string,
+  msg: WhatsAppMessage,
+  rawPayload?: unknown
+): Promise<{ ignoredBecauseDeleted: boolean }> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return { ignoredBecauseDeleted: false };
+    const admin = createSupabaseAdminClient();
+    if (!admin) return { ignoredBecauseDeleted: false };
+
+    const resolved = await resolveOrUpsertContactAndChat(ctx, {
+      rawJid: msg.chatId,
+      isGroup: msg.chatId.endsWith("@g.us"),
+    });
+    if (!resolved) return { ignoredBecauseDeleted: false };
+
+    // Check if message already exists & was soft-deleted (never resurrect!)
+    const { data: existing } = await admin
+      .from("whatsapp_messages")
+      .select("id, deleted_at, status_rank")
+      .eq("connection_id", ctx.connectionId)
+      .eq("external_id", msg.id)
+      .maybeSingle();
+
+    if (existing?.deleted_at) {
+      return { ignoredBecauseDeleted: true };
+    }
+
+    const nextRank = getStatusRank(msg.status);
+    const finalRank = existing ? Math.max(existing.status_rank || 1, nextRank) : nextRank;
+    const sentAtIso = msg._ts ? new Date(msg._ts * 1000).toISOString() : new Date().toISOString();
+
+    await admin.from("whatsapp_messages").upsert(
+      {
+        organization_id: ctx.organizationId,
+        connection_id: ctx.connectionId,
+        chat_id: resolved.chatId,
+        external_id: msg.id,
+        sender: msg.sender,
+        text: msg.text || "",
+        media_type: msg.mediaType || null,
+        file_name: msg.fileName || null,
+        media_url: msg.mediaUrl || null,
+        reply_to: msg.replyTo || null,
+        contact_card: msg.contactCard || null,
+        status: msg.status,
+        status_rank: finalRank,
+        error_text: msg.errorText || null,
+        sent_at: sentAtIso,
+        raw_payload: rawPayload ?? null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "connection_id,external_id" }
+    );
+
+    await admin
+      .from("whatsapp_chats")
+      .update({
+        last_message_at: sentAtIso,
+        last_message_preview: msg.text || "",
+        last_message_from_me: msg.sender === "me",
+        last_message_status: msg.status,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", resolved.chatId)
+      .eq("organization_id", ctx.organizationId);
+
+    return { ignoredBecauseDeleted: false };
+  } catch {
+    return { ignoredBecauseDeleted: false };
+  }
+}
+
+export async function softDeleteMessageInDb(
+  instanceName: string,
+  externalMessageId: string,
+  scope: "everyone" | "local" | "provider",
+  deletedBy?: string | null
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    await admin
+      .from("whatsapp_messages")
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: deletedBy ?? null,
+        deleted_scope: scope,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("connection_id", ctx.connectionId)
+      .eq("external_id", externalMessageId);
+  } catch {}
+}
+
+export async function updateMessageStatusMonotonic(
+  instanceName: string,
+  externalMessageId: string,
+  status: "pending" | "sent" | "delivered" | "read" | "failed"
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    const { data: existing } = await admin
+      .from("whatsapp_messages")
+      .select("id, status_rank, status")
+      .eq("connection_id", ctx.connectionId)
+      .eq("external_id", externalMessageId)
+      .maybeSingle();
+
+    if (!existing) return;
+
+    const nextRank = getStatusRank(status);
+    if (status === "failed" && existing.status !== "read" && existing.status !== "delivered") {
+      await admin
+        .from("whatsapp_messages")
+        .update({ status: "failed", updated_at: new Date().toISOString() })
+        .eq("id", existing.id);
+      return;
+    }
+
+    if (nextRank >= (existing.status_rank ?? 0)) {
+      await admin
+        .from("whatsapp_messages")
+        .update({
+          status,
+          status_rank: nextRank,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", existing.id);
+    }
+  } catch {}
+}
+
+export async function persistLabelsToDb(
+  instanceName: string,
+  labels: WhatsAppLabel[]
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx || labels.length === 0) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    const rows = labels.map((l) => ({
+      organization_id: ctx.organizationId,
+      connection_id: ctx.connectionId,
+      external_label_id: l.id,
+      name: l.name,
+      color: l.color,
+      predefined_id: l.predefinedId ?? null,
+      deleted_at: null,
+      updated_at: new Date().toISOString(),
+    }));
+
+    await admin
+      .from("whatsapp_labels")
+      .upsert(rows, { onConflict: "connection_id,external_label_id" });
+  } catch {}
+}

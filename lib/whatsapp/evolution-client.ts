@@ -10,6 +10,15 @@ import {
   getOrCreateWhatsAppInstanceName,
 } from '@/lib/supabase/admin'
 import type { WhatsAppReplyInfo, WhatsAppLabel } from './types'
+import {
+  getDeletedMessageExternalIds,
+  persistIncomingOrSentMessage,
+  persistLabelsToDb,
+  recordWebhookIdempotency,
+  recordWhatsAppAudit,
+  softDeleteMessageInDb,
+  updateMessageStatusMonotonic,
+} from './repository'
 
 const EVOLUTION_URL = (
   process.env.EVOLUTION_API_URL || 'https://evolution-api-production-df80c9e9.up.railway.app'
@@ -41,6 +50,7 @@ interface ChatMetaStore {
   blocked: string[]
   archived: string[]
   deleted: string[]
+  deletedMessageIds?: Record<string, string[]>
   clearedAt: Record<string, number>
   mutedUntil: Record<string, number>
   readAt: Record<string, number>
@@ -169,6 +179,10 @@ function normalizeMetaStore(parsed: any): ChatMetaStore {
     blocked: Array.isArray(parsed?.blocked) ? parsed.blocked : [],
     archived: Array.isArray(parsed?.archived) ? parsed.archived : [],
     deleted: Array.isArray(parsed?.deleted) ? parsed.deleted : [],
+    deletedMessageIds:
+      parsed?.deletedMessageIds && typeof parsed.deletedMessageIds === 'object'
+        ? parsed.deletedMessageIds
+        : {},
     clearedAt: parsed?.clearedAt && typeof parsed.clearedAt === 'object' ? parsed.clearedAt : {},
     mutedUntil: parsed?.mutedUntil && typeof parsed.mutedUntil === 'object' ? parsed.mutedUntil : {},
     readAt: parsed?.readAt && typeof parsed.readAt === 'object' ? parsed.readAt : {},
@@ -468,27 +482,29 @@ function getMediaType(message: any): string | null {
   return null
 }
 
-function mapAckStatus(ack: any, fromMe: boolean): 'pending' | 'sent' | 'delivered' | 'read' {
+function mapAckStatus(ack: any, fromMe: boolean): 'pending' | 'sent' | 'delivered' | 'read' | 'failed' {
   if (!fromMe) return 'delivered'
   if (typeof ack === 'string') {
     const s = ack.toUpperCase()
+    if (s.includes('ERROR') || s.includes('FAIL')) return 'failed'
     if (s.includes('READ') || s.includes('PLAYED')) return 'read'
     if (s.includes('DELIVERY')) return 'delivered'
     if (s.includes('PENDING')) return 'pending'
     return 'sent'
   }
   const n = Number(ack)
-  if (n === 0 || n === 1) return 'pending'
+  if (n === 0) return 'failed'
+  if (n === 1) return 'pending'
   if (n === 2) return 'sent'
   if (n === 3) return 'delivered'
   if (n >= 4) return 'read'
   return 'sent'
 }
 
-function resolveHighestAckStatus(raw: any, fromMe: boolean): 'pending' | 'sent' | 'delivered' | 'read' {
+function resolveHighestAckStatus(raw: any, fromMe: boolean): 'pending' | 'sent' | 'delivered' | 'read' | 'failed' {
   if (!fromMe) return 'delivered'
-  const rank = { pending: 0, sent: 1, delivered: 2, read: 3 }
-  let best: 'pending' | 'sent' | 'delivered' | 'read' = 'sent'
+  const rank = { failed: 0, pending: 0, sent: 1, delivered: 2, read: 3 }
+  let best: 'pending' | 'sent' | 'delivered' | 'read' | 'failed' = 'sent'
 
   const candidates: any[] = []
   if (raw?.status !== undefined && raw?.status !== null) candidates.push(raw.status)
@@ -535,7 +551,7 @@ function parseEvoMessage(raw: any) {
   return {
     id: key.id || raw?.id || `msg-${numTs}-${Math.random().toString(36).slice(2, 7)}`,
     chatId: canonicalId,
-    sender: fromMe ? 'me' : 'client',
+    sender: (fromMe ? 'me' : 'client') as 'me' | 'client',
     text: extractText(msgContent),
     mediaType: getMediaType(msgContent),
     fileName: inner?.documentMessage?.fileName || null,
@@ -565,6 +581,7 @@ async function ensureWebhookConfigured() {
             'CONNECTION_UPDATE',
             'MESSAGES_UPSERT',
             'MESSAGES_UPDATE',
+            'MESSAGES_DELETE',
             'PRESENCE_UPDATE',
             'CHATS_UPSERT',
             'CHATS_UPDATE',
@@ -1111,10 +1128,18 @@ export async function fetchMessagesFromEvolution(chatId: string, limit = 120, pa
       dedupMap.set(parsed.id, parsed)
     }
   }
+  const inst = getCurrentInstanceName()
   const meta = loadMetaStore()
   const clearedTs = meta.clearedAt?.[chatId] || 0
+  const localDeletedIds = new Set(meta.deletedMessageIds?.[chatId] || [])
+  const dbDeletedIds = await getDeletedMessageExternalIds(inst, chatId)
   const parsedList = Array.from(dedupMap.values())
-    .filter((m: any) => !clearedTs || (m._ts || 0) > clearedTs)
+    .filter(
+      (m: any) =>
+        (!clearedTs || (m._ts || 0) > clearedTs) &&
+        !localDeletedIds.has(m.id) &&
+        !dbDeletedIds.has(m.id)
+    )
     .sort((a: any, b: any) => a._ts - b._ts)
 
   if (page === 1) {
@@ -1508,6 +1533,10 @@ export async function performChatAction(chatId: string, action: string, payload?
     case 'deleteLabel': {
       const labelId = String(payload?.labelId || '')
       if (labelId && meta.labels) {
+        await evoFetch(`/label/deleteLabel/${getCurrentInstanceName()}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ labelId }),
+        }).catch(() => ({ ok: false }))
         meta.labels = meta.labels.filter((l) => l.id !== labelId)
         if (meta.chatLabels) {
           for (const jid of Object.keys(meta.chatLabels)) {
@@ -1515,6 +1544,14 @@ export async function performChatAction(chatId: string, action: string, payload?
           }
         }
         saveMetaStore(meta)
+        void recordWhatsAppAudit({
+          instanceName: getCurrentInstanceName(),
+          action: 'deleteLabel',
+          targetType: 'label',
+          targetId: labelId,
+          origin: 'sumios_ui',
+          result: 'success',
+        })
       }
       break
     }
@@ -1613,39 +1650,82 @@ export async function performMessageAction(
   }
 
   if (action === 'deleteForEveryone') {
-    await evoFetch(`/chat/deleteMessageForEveryone/${getCurrentInstanceName()}`, {
+    const inst = getCurrentInstanceName()
+    const fromMe = payload?.fromMe !== undefined ? Boolean(payload.fromMe) : true
+    const delRes = await evoFetch(`/chat/deleteMessageForEveryone/${inst}`, {
       method: 'DELETE',
       body: JSON.stringify({
         id: messageId,
         remoteJid: chatId,
-        fromMe: true,
+        fromMe,
       }),
-    })
-    if (g.evoMessages[chatId]) {
-      g.evoMessages[chatId] = g.evoMessages[chatId].filter((m) => m.id !== messageId)
-      const chatIdx = g.evoChats.findIndex((c) => c.id === chatId)
+    }).catch((err: any) => ({ ok: false, status: 500, data: { message: err?.message } }))
+
+    // Sempre gravar tombstone persistente para impedir ressurreição da mensagem excluída
+    const meta = loadMetaStore()
+    if (!meta.deletedMessageIds) meta.deletedMessageIds = {}
+    const canonicalChat = toCanonicalChatId(chatId)
+    for (const jid of getAllLinkedJids(canonicalChat)) {
+      if (!meta.deletedMessageIds[jid]) meta.deletedMessageIds[jid] = []
+      if (!meta.deletedMessageIds[jid].includes(messageId)) {
+        meta.deletedMessageIds[jid].push(messageId)
+      }
+    }
+    saveMetaStore(meta)
+    await softDeleteMessageInDb(inst, messageId, delRes.ok ? 'everyone' : 'local')
+
+    if (g.evoMessages[canonicalChat]) {
+      g.evoMessages[canonicalChat] = g.evoMessages[canonicalChat].filter((m) => m.id !== messageId)
+      const chatIdx = g.evoChats.findIndex((c) => c.id === canonicalChat)
       if (chatIdx >= 0) {
-        const lastRemaining = g.evoMessages[chatId].slice(-1)[0]
+        const lastRemaining = g.evoMessages[canonicalChat].slice(-1)[0]
         g.evoChats[chatIdx].lastMessage = lastRemaining ? lastRemaining.text : 'Mensagem apagada'
       }
     }
     g.evoEmitter.emit('chats_update')
-    return { success: true }
+    void recordWhatsAppAudit({
+      instanceName: inst,
+      action: 'deleteForEveryone',
+      targetType: 'message',
+      targetId: messageId,
+      origin: 'sumios_ui',
+      result: delRes.ok ? 'success' : 'error',
+      errorText: delRes.ok ? undefined : String(delRes.data?.message || `HTTP ${delRes.status}`),
+      metadata: { chatId: canonicalChat, fromMe },
+    })
+    return {
+      success: true,
+      providerSynced: Boolean(delRes.ok),
+      warning: delRes.ok ? undefined : 'Excluída no SUMIOS (não foi possível revogar no WhatsApp remoto)',
+    }
   }
 
   return { success: false }
 }
 
 // ─── Webhook Handler (Tempo Real da Evolution API -> SSE) ─────────────────────
-export function handleEvolutionWebhook(body: any) {
+export async function handleEvolutionWebhook(body: any) {
   const instanceName = String(body?.instance || '').trim() || DEFAULT_INSTANCE_NAME
-  void hydrateInstanceMetaFromSupabase(instanceName)
-  return runWithWhatsAppInstance(instanceName, () => handleEvolutionWebhookInternal(body))
+  await hydrateInstanceMetaFromSupabase(instanceName)
+  return runWithWhatsAppInstance(instanceName, () => handleEvolutionWebhookInternal(body, instanceName))
 }
 
-function handleEvolutionWebhookInternal(body: any) {
+async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
   const event = String(body?.event || '').toUpperCase().replace(/\./g, '_')
   const data = body?.data
+
+  // Idempotência para eventos com identificador único (mensagens / exclusões)
+  const rawKeyId =
+    (Array.isArray(data) ? data[0]?.key?.id || data[0]?.id : data?.key?.id || data?.id) || ''
+  if (rawKeyId && (event === 'MESSAGES_UPSERT' || event === 'MESSAGES_DELETE')) {
+    const idem = await recordWebhookIdempotency(
+      instanceName,
+      event,
+      `${event}:${rawKeyId}`,
+      body
+    )
+    if (idem.isDuplicate) return
+  }
 
   if (event === 'QRCODE_UPDATED') {
     const b64 = data?.qrcode?.base64
@@ -1745,6 +1825,29 @@ function handleEvolutionWebhookInternal(body: any) {
     return
   }
 
+  if (event === 'MESSAGES_DELETE' && data) {
+    const items = Array.isArray(data) ? data : [data]
+    const meta = loadMetaStore()
+    if (!meta.deletedMessageIds) meta.deletedMessageIds = {}
+    for (const item of items) {
+      const msgId = item?.key?.id || item?.id
+      const rawJid = item?.key?.remoteJid || item?.remoteJid
+      if (!msgId || !rawJid) continue
+      const chatId = toCanonicalChatId(rawJid, item?.key?.remoteJidAlt)
+      if (!meta.deletedMessageIds[chatId]) meta.deletedMessageIds[chatId] = []
+      if (!meta.deletedMessageIds[chatId].includes(msgId)) {
+        meta.deletedMessageIds[chatId].push(msgId)
+      }
+      if (g.evoMessages[chatId]) {
+        g.evoMessages[chatId] = g.evoMessages[chatId].filter((m) => m.id !== msgId)
+      }
+      void softDeleteMessageInDb(instanceName, msgId, 'provider')
+    }
+    saveMetaStore(meta)
+    g.evoEmitter.emit('chats_update')
+    return
+  }
+
   if (event === 'MESSAGES_UPSERT' && data) {
     const items = Array.isArray(data) ? data : [data]
     for (const item of items) {
@@ -1752,8 +1855,19 @@ function handleEvolutionWebhookInternal(body: any) {
       const rawJid = item.key.remoteJid
       const chatId = toCanonicalChatId(rawJid, item.key.remoteJidAlt)
       const meta = loadMetaStore()
+      const parsed = parseEvoMessage(item)
+      parsed.chatId = chatId
+
+      // Nunca ressuscitar mensagem já excluída no SUMIOS ou no banco
+      const deletedIdsForChat = meta.deletedMessageIds?.[chatId] || []
+      if (deletedIdsForChat.includes(parsed.id)) continue
+      const dbPersist = await persistIncomingOrSentMessage(instanceName, parsed, item)
+      if (dbPersist.ignoredBecauseDeleted) continue
+
+      // Só reativar chat excluído se for mensagem NOVA (não evento antigo de sync)
+      const isRecentMessage = parsed._ts > Math.floor(Date.now() / 1000) - 300
       const linked = new Set(getAllLinkedJids(chatId))
-      if (meta.deleted?.some((id) => linked.has(id))) {
+      if (isRecentMessage && meta.deleted?.some((id) => linked.has(id))) {
         meta.deleted = meta.deleted.filter((id) => !linked.has(id))
         saveMetaStore(meta)
       }
@@ -1766,8 +1880,6 @@ function handleEvolutionWebhookInternal(body: any) {
       ) {
         g.evoContacts[chatId] = { ...g.evoContacts[chatId], name: incomingName }
       }
-      const parsed = parseEvoMessage(item)
-      parsed.chatId = chatId
       if (!g.evoMessages[chatId]) g.evoMessages[chatId] = []
       const alreadySeen = Boolean(g.evoMessages[chatId].find((m) => m.id === parsed.id))
       if (!alreadySeen) {
@@ -1822,7 +1934,7 @@ function handleEvolutionWebhookInternal(body: any) {
 
   if (event === 'MESSAGES_UPDATE') {
     const items = Array.isArray(data) ? data : [data]
-    const rank = { pending: 0, sent: 1, delivered: 2, read: 3 }
+    const rank = { failed: 0, pending: 0, sent: 1, delivered: 2, read: 3 }
     for (const item of items) {
       const rawChatId = item?.key?.remoteJid || item?.remoteJid
       const chatId = toCanonicalChatId(rawChatId, item?.key?.remoteJidAlt)
@@ -1830,21 +1942,25 @@ function handleEvolutionWebhookInternal(body: any) {
       const st = item?.update?.status ?? item?.status
       if (!chatId || !msgId || st === undefined) continue
       const mapped = mapAckStatus(st, true)
-      const msg = (g.evoMessages[chatId] || []).find((m) => m.id === msgId)
-      if (msg) {
-        const curRank = rank[msg.status as keyof typeof rank] ?? 1
-        if (rank[mapped] >= curRank) {
-          msg.status = mapped
+      void updateMessageStatusMonotonic(instanceName, msgId, mapped)
+
+      for (const linkedChatId of getAllLinkedJids(chatId)) {
+        const msg = (g.evoMessages[linkedChatId] || []).find((m) => m.id === msgId)
+        if (msg) {
+          const curRank = rank[msg.status as keyof typeof rank] ?? 1
+          if (mapped === 'failed' || rank[mapped] >= curRank) {
+            msg.status = mapped
+          }
         }
-      }
-      const chatIdx = g.evoChats.findIndex((c) => c.id === chatId)
-      if (chatIdx >= 0 && g.evoChats[chatIdx].lastMessageFromMe) {
-        const curChatRank = rank[g.evoChats[chatIdx].lastMessageStatus as keyof typeof rank] ?? 1
-        if (rank[mapped] >= curChatRank) {
-          g.evoChats[chatIdx].lastMessageStatus = mapped
+        const chatIdx = g.evoChats.findIndex((c) => c.id === linkedChatId)
+        if (chatIdx >= 0 && g.evoChats[chatIdx].lastMessageFromMe) {
+          const curChatRank = rank[g.evoChats[chatIdx].lastMessageStatus as keyof typeof rank] ?? 1
+          if (mapped === 'failed' || rank[mapped] >= curChatRank) {
+            g.evoChats[chatIdx].lastMessageStatus = mapped
+          }
         }
+        g.evoEmitter.emit('message_status', { chatId: linkedChatId, messageId: msgId, status: mapped })
       }
-      g.evoEmitter.emit('message_status', { chatId, messageId: msgId, status: mapped })
     }
     return
   }

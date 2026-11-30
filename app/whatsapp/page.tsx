@@ -1748,18 +1748,38 @@ export default function WhatsAppPage() {
         message: "Deseja apagar esta mensagem para todos?",
         tone: "danger",
         onConfirm: async () => {
+          const prevMessages = messages;
           setMessages((prev) => prev.filter((m) => m.id !== msg.id));
           try {
-            await fetch("/api/whatsapp/message-action", {
+            const res = await fetch("/api/whatsapp/message-action", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 chatId: msg.chatId,
                 messageId: msg.id,
                 action: "deleteForEveryone",
+                payload: { fromMe: msg.sender === "me" },
               }),
             });
-          } catch {}
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) {
+              setMessages(prevMessages);
+              openConfirm({
+                title: "Erro ao apagar",
+                message: data.error || "Não foi possível apagar a mensagem.",
+                tone: "danger",
+                onConfirm: () => {},
+              });
+            }
+          } catch {
+            setMessages(prevMessages);
+            openConfirm({
+              title: "Erro de conexão",
+              message: "Falha de conexão ao apagar mensagem.",
+              tone: "danger",
+              onConfirm: () => {},
+            });
+          }
         },
       });
     },

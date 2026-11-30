@@ -1,15 +1,20 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { User, Bell, Palette, Database } from "lucide-react";
+import { User, Bell, Palette, Database, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DarkCard } from "@/components/ui/dark-card";
 import { Input } from "@/components/ui/input";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import {
+  MigrationAndBackupPanel,
+  OrgManagementPanel,
+} from "@/components/configuracoes/org-and-migration-panel";
 
 export default function ConfiguracoesPage() {
   const { profile, refreshProfile } = useAuthProfile();
+  const [activeTab, setActiveTab] = useState<"studio" | "team" | "backup">("studio");
   const [fullName, setFullName] = useState("");
   const [studioName, setStudioName] = useState("");
   const [email, setEmail] = useState("");
@@ -62,10 +67,27 @@ export default function ConfiguracoesPage() {
         <div className="lg:col-span-3 bg-white border border-[#eef0f6] rounded-[24px] p-2 space-y-1 shadow-sm">
           <button
             type="button"
-            className="w-full text-left px-4 py-2.5 rounded-full bg-[#6c63ff] text-white font-semibold text-xs flex items-center gap-2.5 shadow-sm cursor-pointer"
+            onClick={() => setActiveTab("studio")}
+            className={`w-full text-left px-4 py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+              activeTab === "studio"
+                ? "bg-[#6c63ff] text-white shadow-sm"
+                : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+            }`}
           >
             <User className="w-4 h-4" />
             <span>Perfil & Estúdio</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("team")}
+            className={`w-full text-left px-4 py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+              activeTab === "team"
+                ? "bg-[#6c63ff] text-white shadow-sm"
+                : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Equipe & Organizações</span>
           </button>
           <button
             type="button"
@@ -83,16 +105,26 @@ export default function ConfiguracoesPage() {
           </button>
           <button
             type="button"
-            className="w-full text-left px-4 py-2.5 rounded-full text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9] font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer"
+            onClick={() => setActiveTab("backup")}
+            className={`w-full text-left px-4 py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+              activeTab === "backup"
+                ? "bg-[#6c63ff] text-white shadow-sm"
+                : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+            }`}
           >
             <Database className="w-4 h-4" />
-            <span>Backup & Exportação</span>
+            <span>Backup & Migração V2</span>
           </button>
         </div>
 
         {/* Content Panel */}
         <div className="lg:col-span-9">
-          <DarkCard variant="container" className="space-y-6">
+          {activeTab === "team" ? (
+            <OrgManagementPanel />
+          ) : activeTab === "backup" ? (
+            <MigrationAndBackupPanel />
+          ) : (
+            <DarkCard variant="container" className="space-y-6">
             <h3 className="text-lg font-extrabold text-[#18181b]">Dados do Estúdio</h3>
 
             <div className="space-y-4 max-w-lg">
@@ -137,6 +169,7 @@ export default function ConfiguracoesPage() {
               </div>
             </div>
           </DarkCard>
+          )}
         </div>
       </div>
     </div>
