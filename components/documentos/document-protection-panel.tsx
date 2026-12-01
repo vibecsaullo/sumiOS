@@ -264,89 +264,37 @@ export const DocumentProtectionPanel: React.FC<ProtectionPanelProps> = ({
 
   return (
     <>
-      {/* Painel de Controle de Proteção & Sincronização */}
-      <div className="bg-white border border-[#eef0f6] rounded-[22px] p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              !queue.isOnline
-                ? "bg-[#ffe9a8] text-[#78350f]"
-                : queue.errorCount > 0
-                ? "bg-[#ffdcd5] text-[#991b1b]"
-                : "bg-[#e5f9ed] text-[#15803d]"
-            }`}
-          >
-            {!queue.isOnline ? (
-              <WifiOff className="w-4 h-4" />
-            ) : queue.errorCount > 0 ? (
-              <AlertTriangle className="w-4 h-4" />
-            ) : (
-              <ShieldCheck className="w-4 h-4" />
-            )}
-          </div>
-
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-extrabold text-[#18181b]">
-                {!queue.isOnline
-                  ? "Offline — uploads na fila resiliente"
-                  : queue.uploadingCount > 0
-                  ? `Enviando ${queue.uploadingCount} arquivo(s)...`
-                  : queue.pendingCount > 0
-                  ? `${queue.pendingCount} arquivo(s) aguardando sincronização`
-                  : queue.errorCount > 0
-                  ? `${queue.errorCount} falha(s) aguardando nova tentativa`
-                  : "Documentos sincronizados na nuvem (SHA-256)"}
-              </span>
-
-              {cloudStatus && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    cloudStatus.providerConfigured
-                      ? "bg-[#ece8fd] text-[#4c1d95]"
-                      : "bg-[#f4f5f9] text-[#64748b]"
-                  }`}
-                >
-                  {cloudStatus.providerConfigured
-                    ? `Backup externo (${cloudStatus.provider.toUpperCase()}): ${cloudStatus.stats.verifiedBackups} verificado(s)`
-                    : "Backup externo: não configurado"}
-                </span>
-              )}
-            </div>
-
-            <p className="text-[11px] text-[#64748b] mt-0.5">
-              {cloudStatus?.lastVerifiedBackupAt
-                ? `Último backup independente verificado: ${new Date(
-                    cloudStatus.lastVerifiedBackupAt
-                  ).toLocaleString("pt-BR")}`
-                : "Versionamento automático ativo • Exclusões vão para a Lixeira segura"}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Discreto: apenas indicador se houver erro/offline real + botão discreto da Lixeira */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!queue.isOnline && (
+          <span className="px-3 py-1.5 rounded-full bg-[#ffe9a8] text-[#78350f] text-xs font-bold inline-flex items-center gap-1.5">
+            <WifiOff className="w-3.5 h-3.5" />
+            <span>Offline — envio automático ao reconectar</span>
+          </span>
+        )}
+        {queue.errorCount > 0 && queue.isOnline && (
           <button
             type="button"
             disabled={busy}
             onClick={handleRetryQueueAndBackup}
-            className="px-3.5 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#ece8fd] text-xs font-bold text-[#18181b] hover:text-[#6c63ff] flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-full bg-[#ffdcd5] text-[#991b1b] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-            <span>Sincronizar agora</span>
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>{queue.errorCount} pendência(s) · Tentar novamente</span>
           </button>
+        )}
 
-          <button
-            type="button"
-            onClick={() => {
-              void loadCloudStatus();
-              setTrashOpen(true);
-            }}
-            className="px-3.5 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#ffdcd5] text-xs font-bold text-[#475569] hover:text-[#991b1b] flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Lixeira ({cloudStatus?.stats?.trashCount || 0})</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            void loadCloudStatus();
+            setTrashOpen(true);
+          }}
+          className="px-3.5 py-1.5 rounded-full bg-white border border-[#eef0f6] hover:border-[#ffdcd5] hover:bg-[#fff5f3] text-xs font-semibold text-[#64748b] hover:text-[#991b1b] flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Lixeira ({cloudStatus?.stats?.trashCount || 0})</span>
+        </button>
       </div>
 
       {statusBanner && (
