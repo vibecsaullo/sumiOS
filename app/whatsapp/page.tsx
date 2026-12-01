@@ -56,6 +56,9 @@ import {
   Infinity as InfinityIcon,
   CheckSquare,
   Tag,
+  Briefcase,
+  BadgeCheck,
+  Edit2,
 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -312,6 +315,7 @@ interface ChatListItemProps {
   onToggleSelect?: (chatId: string) => void;
   onSelect: (chatId: string) => void;
   onOpenMenu: (chatId: string, e?: React.MouseEvent) => void;
+  onAvatarError?: (chatId: string, failedUrl: string) => void;
   renderMenu: (chat: WhatsAppChat, posClass: string) => React.ReactNode;
 }
 
@@ -326,8 +330,10 @@ const ChatListItem = React.memo(function ChatListItem({
   onToggleSelect,
   onSelect,
   onOpenMenu,
+  onAvatarError,
   renderMenu,
 }: ChatListItemProps) {
+  const [imgFailedUrl, setImgFailedUrl] = useState<string | null>(null);
   const isComposing = presence === "composing";
   const isRecording = presence === "recording";
   const isOnline =
@@ -376,15 +382,17 @@ const ChatListItem = React.memo(function ChatListItem({
       )}
       {/* Avatar rounded-[14px] */}
       <div className="relative shrink-0">
-        {chat.avatar ? (
+        {chat.avatar && imgFailedUrl !== chat.avatar ? (
           <img
             src={chat.avatar}
             alt={chat.name}
             loading="lazy"
             decoding="async"
             className="w-11 h-11 rounded-[14px] object-cover shadow-sm"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
+            onError={() => {
+              const failed = chat.avatar || "";
+              setImgFailedUrl(failed);
+              if (failed && onAvatarError) onAvatarError(chat.id, failed);
             }}
           />
         ) : (
@@ -519,6 +527,45 @@ interface MessageBubbleProps {
   onStartContactChat?: (phone: string, name: string) => void;
 }
 
+const expandedMessageIdsCache = new Set<string>();
+
+function truncateWhatsAppMessage(
+  text: string,
+  maxLines = 6,
+  maxChars = 340
+): { isLong: boolean; preview: string } {
+  if (!text) return { isLong: false, preview: "" };
+
+  const lines = text.split("\n");
+  const codePoints = Array.from(text);
+
+  if (lines.length <= maxLines && codePoints.length <= maxChars) {
+    return { isLong: false, preview: text };
+  }
+
+  let candidate = lines.slice(0, maxLines).join("\n");
+  const candidatePoints = Array.from(candidate);
+
+  if (candidatePoints.length > maxChars) {
+    let cutIdx = maxChars;
+    // Recuar até o último espaço/quebra de linha para não cortar palavras pela metade
+    for (let i = maxChars; i > Math.floor(maxChars * 0.6); i--) {
+      if (/\s/.test(candidatePoints[i - 1])) {
+        cutIdx = i - 1;
+        break;
+      }
+    }
+    candidate = candidatePoints.slice(0, cutIdx).join("");
+  }
+
+  const trimmed = candidate.replace(/\s+$/, "");
+  if (trimmed.length >= text.trimEnd().length) {
+    return { isLong: false, preview: text };
+  }
+
+  return { isLong: true, preview: trimmed };
+}
+
 const MessageBubble = React.memo(function MessageBubble({
   msg,
   activeChatName,
@@ -535,7 +582,18 @@ const MessageBubble = React.memo(function MessageBubble({
   const [copied, setCopied] = useState(false);
   const [expandedContactIdx, setExpandedContactIdx] = useState<number | null>(null);
   const [myReaction, setMyReaction] = useState<string | null>(null);
+  const [isTextExpanded, setIsTextExpanded] = useState<boolean>(() =>
+    expandedMessageIdsCache.has(msg.id)
+  );
   const isMe = msg.sender === "me";
+  const textTruncInfo = useMemo(
+    () => truncateWhatsAppMessage(msg.text || ""),
+    [msg.text]
+  );
+
+  useEffect(() => {
+    setIsTextExpanded(expandedMessageIdsCache.has(msg.id));
+  }, [msg.id]);
 
   const handleReact = async (emoji: string) => {
     const next = myReaction === emoji ? "" : emoji;
@@ -870,9 +928,32 @@ const MessageBubble = React.memo(function MessageBubble({
                 msg.mediaType
               ) &&
                 !msg.text.startsWith("📎 "))) && (
-              <p className="text-xs sm:text-[13.5px] leading-relaxed whitespace-pre-wrap select-text">
-                {msg.text}
-              </p>
+              <div className="text-xs sm:text-[13.5px] leading-relaxed whitespace-pre-wrap break-words select-text">
+                <span>
+                  {textTruncInfo.isLong && !isTextExpanded
+                    ? `${textTruncInfo.preview}...`
+                    : msg.text}
+                </span>
+                {textTruncInfo.isLong && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const next = !isTextExpanded;
+                      if (next) expandedMessageIdsCache.add(msg.id);
+                      else expandedMessageIdsCache.delete(msg.id);
+                      setIsTextExpanded(next);
+                    }}
+                    className={`inline-block ml-1.5 text-[12px] font-bold underline-offset-2 hover:underline cursor-pointer transition-colors ${
+                      isMe
+                        ? "text-[#a5f3fc] hover:text-white"
+                        : "text-[#6c63ff] hover:text-[#5a52e0]"
+                    }`}
+                  >
+                    {isTextExpanded ? "Mostrar menos" : "Ler mais"}
+                  </button>
+                )}
+              </div>
             )}
 
           {/* Timestamp & Status Check */}
@@ -1822,10 +1903,49 @@ export default function WhatsAppPage() {
   const fetchChatsInFlightRef = useRef<Promise<void> | null>(null);
   const locallyReadAtRef = useRef<Record<string, number>>({});
   const chatsRef = useRef<WhatsAppChat[]>([]);
+  const avatarRefreshTriedRef = useRef<Set<string>>(new Set());
+  const [businessProfile, setBusinessProfile] = useState<{
+    isBusiness: boolean;
+    isVerified?: boolean;
+    verifiedName?: string | null;
+    category?: string | null;
+    description?: string | null;
+    address?: string | null;
+    website?: string[];
+  } | null>(null);
+  const [editingContactName, setEditingContactName] = useState(false);
+  const [editingNameDraft, setEditingNameDraft] = useState("");
 
   useEffect(() => {
     chatsRef.current = chats;
   }, [chats]);
+
+  useEffect(() => {
+    setEditingContactName(false);
+    setBusinessProfile(null);
+    if (!activeChatId || activeChatId.endsWith("@g.us")) return;
+    let cancelled = false;
+    fetch(`/api/whatsapp/business-profile?chatId=${encodeURIComponent(activeChatId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setBusinessProfile(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChatId]);
+
+  const handleAvatarError = useCallback((chatId: string, failedUrl: string) => {
+    const key = `${chatId}:${failedUrl}`;
+    if (avatarRefreshTriedRef.current.has(key)) return;
+    avatarRefreshTriedRef.current.add(key);
+    void fetch("/api/whatsapp/chat-action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chatId, action: "refreshAvatar" }),
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -4105,6 +4225,7 @@ export default function WhatsAppPage() {
                     onToggleSelect={toggleChatSelection}
                     onSelect={handleSelectChat}
                     onOpenMenu={handleOpenListMenu}
+                    onAvatarError={handleAvatarError}
                     renderMenu={renderChatActionsMenu}
                   />
                 ))
@@ -4582,11 +4703,12 @@ export default function WhatsAppPage() {
               <div className="bg-[#ece8fd] text-[#1e1b4b] rounded-[24px] p-4 flex-1 flex flex-col justify-between shadow-sm">
                 <div className="space-y-3">
                   {/* Resumo do Contato */}
-                  <div className="flex items-center gap-3 pb-3 border-b border-[#1e1b4b]/10">
+                  <div className="flex items-start gap-3 pb-3 border-b border-[#1e1b4b]/10">
                     {activeChat.avatar ? (
                       <img
                         src={activeChat.avatar}
                         alt={activeChat.name}
+                        onError={() => handleAvatarError(activeChat.id, activeChat.avatar || "")}
                         className="w-12 h-12 rounded-[16px] object-cover shadow-sm shrink-0"
                       />
                     ) : (
@@ -4594,13 +4716,91 @@ export default function WhatsAppPage() {
                         {activeChat.initials}
                       </div>
                     )}
-                    <div className="min-w-0">
-                      <h5 className="font-extrabold text-sm text-[#1e1b4b] truncate">
-                        {activeChat.name}
-                      </h5>
+                    <div className="min-w-0 flex-1">
+                      {editingContactName ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const trimmed = editingNameDraft.trim();
+                            if (!trimmed) return;
+                            await executeChatAction(activeChat.id, "renameContact", { name: trimmed });
+                            setEditingContactName(false);
+                          }}
+                          className="flex items-center gap-1"
+                        >
+                          <input
+                            type="text"
+                            value={editingNameDraft}
+                            onChange={(e) => setEditingNameDraft(e.target.value)}
+                            autoFocus
+                            className="w-full px-2 py-1 rounded-lg bg-white text-xs font-bold text-[#18181b] border border-[#6c63ff] outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="px-2 py-1 rounded-lg bg-[#6c63ff] text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            OK
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <h5 className="font-extrabold text-sm text-[#1e1b4b] truncate">
+                            {activeChat.name}
+                          </h5>
+                          {businessProfile?.isVerified && (
+                            <span title="Conta Oficialmente Verificada">
+                              <BadgeCheck className="w-4 h-4 text-[#16a34a] shrink-0" />
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNameDraft(activeChat.name);
+                              setEditingContactName(true);
+                            }}
+                            title="Editar nome do contato no SUMIOS"
+                            className="p-1 rounded-full hover:bg-white/70 text-[#4c1d95]/70 hover:text-[#1e1b4b] cursor-pointer shrink-0"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
                       <p className="text-[11px] font-semibold text-[#4c1d95]/80 truncate">
                         {activeChat.number}
                       </p>
+
+                      {businessProfile?.isBusiness && (
+                        <div className="mt-1.5 space-y-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-white/80 text-[#4c1d95]">
+                            <Briefcase className="w-2.5 h-2.5" />
+                            <span>
+                              Conta Comercial
+                              {businessProfile.category ? ` · ${businessProfile.category}` : ""}
+                            </span>
+                          </span>
+                          {businessProfile.description && (
+                            <p className="text-[10.5px] text-[#1e1b4b]/80 line-clamp-2">
+                              {businessProfile.description}
+                            </p>
+                          )}
+                          {businessProfile.address && (
+                            <p className="text-[10px] text-[#4c1d95]/80 truncate">
+                              📍 {businessProfile.address}
+                            </p>
+                          )}
+                          {businessProfile.website && businessProfile.website.length > 0 && (
+                            <a
+                              href={businessProfile.website[0]}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block text-[10px] font-bold text-[#6c63ff] hover:underline truncate"
+                            >
+                              {businessProfile.website[0]}
+                            </a>
+                          )}
+                        </div>
+                      )}
+
                       {activeChat.lists && activeChat.lists.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1">
                           {activeChat.lists.map((l) => (

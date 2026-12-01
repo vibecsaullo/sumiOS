@@ -23,6 +23,7 @@ import {
   softDeleteMessageInDb,
   syncConnectionStatusToDb,
   updateChatArchiveInDb,
+  updateContactCrmNameInDb,
   updateMessageStatusMonotonic,
 } from './repository'
 
@@ -70,7 +71,7 @@ interface EvoInstanceState {
   evoQR: string | null
   evoProfile: { name: string; number: string; connectedAt: string } | null
   evoChats: any[]
-  evoContacts: Record<string, { name: string; avatar?: string }>
+  evoContacts: Record<string, { name: string; crmName?: string; verifiedName?: string; pushName?: string; avatar?: string }>
   evoMessages: Record<string, any[]>
   evoMediaCache: Record<string, string>
   evoOnlineUntil: Record<string, number>
@@ -79,6 +80,8 @@ interface EvoInstanceState {
   evoLastRawEvoUnread: Record<string, number>
   evoLidToPhone: Record<string, string>
   evoPhoneToLid: Record<string, string>
+  evoPicMissingUntil: Record<string, number>
+  evoCrmDirectory: Record<string, string>
   evoMeta: ChatMetaStore | null
   evoLastFetchChatsAt: number
   evoLastContactsSyncAt?: number
@@ -122,6 +125,8 @@ function createEmptyInstanceState(): EvoInstanceState {
     evoLastRawEvoUnread: {},
     evoLidToPhone: {},
     evoPhoneToLid: {},
+    evoPicMissingUntil: {},
+    evoCrmDirectory: {},
     evoMeta: null,
     evoLastFetchChatsAt: 0,
     evoLastContactsSyncAt: 0,
@@ -740,6 +745,87 @@ export async function disconnectSocket() {
 }
 
 // ─── Chats, Contatos & Mensagens ──────────────────────────────────────────────
+const PIC_NEGATIVE_CACHE_MS = 6 * 60 * 60 * 1000
+
+function normPhoneSuffix(raw?: string | null): string {
+  const digits = (raw || '').replace(/\D/g, '')
+  if (digits.length < 8) return ''
+  return digits.slice(-8)
+}
+
+function resolveBestContactName(
+  canonicalId: string,
+  rawId?: string,
+  extraVerified?: string,
+  extraPush?: string
+): string {
+  const linked = Array.from(new Set([canonicalId, ...(rawId ? [rawId] : []), ...getAllLinkedJids(canonicalId)]))
+  const isGrp = canonicalId.endsWith('@g.us')
+
+  // 1. crm_name (salvo no WhatsApp CRM ou cruzado com Clientes/Leads por telefone)
+  for (const j of linked) {
+    const crm = g.evoContacts[j]?.crmName?.trim()
+    if (crm) return crm
+  }
+  if (!isGrp) {
+    for (const j of linked) {
+      if (j.endsWith('@s.whatsapp.net')) {
+        const suffix = normPhoneSuffix(j.split('@')[0])
+        if (suffix && g.evoCrmDirectory[suffix]) return g.evoCrmDirectory[suffix]
+      }
+    }
+  }
+
+  // 2. verifiedName (quando explicitamente disponível)
+  for (const j of linked) {
+    const ver = g.evoContacts[j]?.verifiedName?.trim()
+    if (ver) return ver
+  }
+  if (extraVerified?.trim()) return extraVerified.trim()
+
+  // 3. pushName (não-numérico preferido)
+  const pushCandidates = [
+    ...linked.map((j) => g.evoContacts[j]?.pushName),
+    ...linked.map((j) => g.evoContacts[j]?.name),
+    extraPush,
+  ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+
+  const nonNumericPush = pushCandidates.find((v) => !/^\d+$/.test(v.trim()))
+  if (nonNumericPush) return nonNumericPush.trim()
+  if (pushCandidates[0]) return pushCandidates[0].trim()
+
+  // 4. Telefone / identificador formatado
+  return isGrp ? 'Grupo' : canonicalId.split('@')[0]
+}
+
+async function fetchProfilePictureForLinkedJids(inst: string, canonicalId: string): Promise<string | null> {
+  const now = Date.now()
+  const jids = getAllLinkedJids(canonicalId)
+  // Tentar @s.whatsapp.net primeiro, depois @lid
+  const ordered = [
+    ...jids.filter((j) => j.endsWith('@s.whatsapp.net')),
+    ...jids.filter((j) => !j.endsWith('@s.whatsapp.net')),
+  ]
+  for (const jid of ordered) {
+    if ((g.evoPicMissingUntil[jid] || 0) > now) continue
+    const pRes = await evoFetch(
+      `/chat/fetchProfilePictureUrl/${inst}`,
+      { method: 'POST', body: JSON.stringify({ number: jid }) },
+      4000
+    ).catch(() => ({ ok: false, data: null }))
+    const pic = pRes?.data?.profilePictureUrl || pRes?.data?.picture || pRes?.data?.url
+    if (pic && typeof pic === 'string') {
+      delete g.evoPicMissingUntil[jid]
+      return pic
+    }
+    if (pRes.ok) {
+      // Cache negativo de 6h apenas quando a API confirmou ausência/privacidade
+      g.evoPicMissingUntil[jid] = now + PIC_NEGATIVE_CACHE_MS
+    }
+  }
+  return null
+}
+
 function decorateChats(rawChats: any[]): any[] {
   const meta = loadMetaStore()
   const now = Date.now()
@@ -761,8 +847,11 @@ function decorateChats(rawChats: any[]): any[] {
       return {
         ...c,
         lastMessage: wasCleared ? '' : c.lastMessage,
-        name: g.evoContacts[c.id]?.name || c.name || c.id.split('@')[0],
-        avatar: g.evoContacts[c.id]?.avatar || c.avatar || null,
+        name: resolveBestContactName(c.id, undefined, undefined, c.name),
+        avatar:
+          getAllLinkedJids(c.id).map((j) => g.evoContacts[j]?.avatar).find(Boolean) ||
+          c.avatar ||
+          null,
         online: !c.isGroup && Boolean(g.evoOnlineUntil[c.id] && g.evoOnlineUntil[c.id] > now),
         isFavorite: meta.favorites.includes(c.id),
         lists: listNames,
@@ -791,15 +880,19 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
   const run = (async () => {
     const inst = getCurrentInstanceName()
 
-    // 0. Hidratar estado persistido do Supabase (contatos, @lid, archived, readAt)
+    // 0. Hidratar estado persistido do Supabase (contatos, @lid, CRM, archived, readAt)
     const dbStates = await loadPersistedChatStatesFromDb(inst)
+    g.evoCrmDirectory = dbStates.crmDirectoryByPhone || {}
     for (const [lid, phoneJid] of Object.entries(dbStates.lidToPhone)) {
       linkAltJid(lid, phoneJid)
     }
     for (const [jid, info] of Object.entries(dbStates.contactsMap)) {
       const cur = g.evoContacts[jid]
       g.evoContacts[jid] = {
-        name: info.name || cur?.name || '',
+        name: info.crmName || cur?.crmName || info.pushName || info.name || cur?.name || '',
+        crmName: info.crmName || cur?.crmName,
+        verifiedName: cur?.verifiedName,
+        pushName: info.pushName || cur?.pushName,
         avatar: info.avatar || cur?.avatar,
       }
     }
@@ -824,11 +917,15 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
       for (const ct of allContactsRes.data) {
         const jid = ct?.remoteJid || ct?.id
         if (!jid || typeof jid !== 'string' || !jid.includes('@')) continue
-        const bestName = ct.name || ct.verifiedName || ct.pushName || ct.notify || ct.businessName || ''
+        const verified = ct.verifiedName || ''
+        const push = ct.pushName || ct.notify || ct.businessName || ct.name || ''
         const cur = g.evoContacts[jid]
-        if (bestName || ct.profilePicUrl) {
+        if (verified || push || ct.profilePicUrl) {
           g.evoContacts[jid] = {
-            name: (cur?.name && !/^\d+$/.test(cur.name)) ? cur.name : bestName || cur?.name || '',
+            ...cur,
+            name: cur?.crmName || verified || (cur?.name && !/^\d+$/.test(cur.name) ? cur.name : push) || cur?.name || '',
+            verifiedName: verified || cur?.verifiedName,
+            pushName: (push && !/^\d+$/.test(push)) ? push : cur?.pushName,
             avatar: ct.profilePicUrl || cur?.avatar,
           }
         }
@@ -992,19 +1089,12 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
       const msgPushName = !lastFromMe
         ? c.lastMessage?.verifiedBizName || c.lastMessage?.pushName
         : undefined
-      const nameCandidates = [
-        ...getAllLinkedJids(id).map((j) => g.evoContacts[j]?.name),
-        g.evoContacts[rawId]?.name,
-        c.verifiedName,
-        c.name,
-        c.pushName,
-        msgPushName,
-      ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-      const nonNumericName = nameCandidates.find((v) => !/^\d+$/.test(v.trim()))
-      const resolvedName =
-        nonNumericName ||
-        nameCandidates[0] ||
-        (isGrp ? 'Grupo' : id.split('@')[0])
+      const resolvedName = resolveBestContactName(
+        id,
+        rawId,
+        c.verifiedName || (!lastFromMe ? c.lastMessage?.verifiedBizName : undefined),
+        c.pushName || msgPushName || c.name
+      )
 
       const candidateAvatar =
         c.profilePicUrl ||
@@ -1135,38 +1225,41 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
     g.evoChats = Array.from(unifiedMap.values())
     g.evoLastFetchChatsAt = Date.now()
 
-    // Persistir contatos/identidades resolvidos no Supabase em background e buscar fotos faltantes
+    // Buscar fotos faltantes em todos os JIDs vinculados (com cache negativo de 6h), persistir no Supabase e emitir chats_update
     void (async () => {
       try {
         const ctx = await getConnectionContextByInstance(inst)
-        const missingPics = g.evoChats.filter((ch) => !ch.avatar).slice(0, 15)
+        const missingPics = g.evoChats.filter((ch) => !ch.avatar).slice(0, 20)
+        let foundNewPhotos = false
         if (missingPics.length > 0) {
           await Promise.allSettled(
             missingPics.map(async (ch) => {
-              const pRes = await evoFetch(
-                `/chat/fetchProfilePictureUrl/${inst}`,
-                { method: 'POST', body: JSON.stringify({ number: ch.id }) },
-                4000
-              ).catch(() => ({ ok: false, data: null }))
-              const pic = pRes?.data?.profilePictureUrl || pRes?.data?.picture || pRes?.data?.url
-              if (pic && typeof pic === 'string') {
+              const pic = await fetchProfilePictureForLinkedJids(inst, ch.id)
+              if (pic) {
                 ch.avatar = pic
                 g.evoContacts[ch.id] = { ...g.evoContacts[ch.id], avatar: pic }
+                foundNewPhotos = true
               }
             })
           )
         }
         if (ctx) {
-          for (const ch of g.evoChats.slice(0, 50)) {
+          for (const ch of g.evoChats.slice(0, 60)) {
             const alt = g.evoPhoneToLid[ch.id] || null
+            const linkedPush =
+              getAllLinkedJids(ch.id).map((j) => g.evoContacts[j]?.pushName).find(Boolean) ||
+              (!/^\d+$/.test(ch.name) ? ch.name : null)
             await resolveOrUpsertContactAndChat(ctx, {
               rawJid: ch.id,
               altJid: alt,
-              pushName: !/^\d+$/.test(ch.name) ? ch.name : null,
+              pushName: linkedPush,
               avatarUrl: ch.avatar || null,
               isGroup: ch.isGroup,
             })
           }
+        }
+        if (foundNewPhotos) {
+          g.evoEmitter.emit('chats_update')
         }
       } catch {}
     })()
@@ -1746,9 +1839,88 @@ export async function performChatAction(chatId: string, action: string, payload?
       }
       break
     }
+    case 'renameContact': {
+      const inst = getCurrentInstanceName()
+      const newName = String(payload?.name || '').trim()
+      const canonical = toCanonicalChatId(chatId)
+      await updateContactCrmNameInDb(inst, canonical, newName)
+      for (const jid of getAllLinkedJids(canonical)) {
+        g.evoContacts[jid] = {
+          ...g.evoContacts[jid],
+          crmName: newName || undefined,
+          name: newName || g.evoContacts[jid]?.pushName || canonical.split('@')[0],
+        }
+      }
+      if (idx >= 0) {
+        g.evoChats[idx].name = resolveBestContactName(canonical)
+      }
+      void recordWhatsAppAudit({
+        instanceName: inst,
+        action: 'renameContact',
+        targetType: 'contact',
+        targetId: canonical,
+        origin: 'sumios_ui',
+        result: 'success',
+        metadata: { newName },
+      })
+      break
+    }
+    case 'refreshAvatar': {
+      const inst = getCurrentInstanceName()
+      const canonical = toCanonicalChatId(chatId)
+      for (const jid of getAllLinkedJids(canonical)) {
+        delete g.evoPicMissingUntil[jid]
+      }
+      const pic = await fetchProfilePictureForLinkedJids(inst, canonical)
+      if (pic) {
+        g.evoContacts[canonical] = { ...g.evoContacts[canonical], avatar: pic }
+        if (idx >= 0) g.evoChats[idx].avatar = pic
+        const ctx = await getConnectionContextByInstance(inst)
+        if (ctx) {
+          await resolveOrUpsertContactAndChat(ctx, {
+            rawJid: canonical,
+            altJid: g.evoPhoneToLid[canonical] || null,
+            avatarUrl: pic,
+          })
+        }
+      }
+      break
+    }
   }
 
   g.evoEmitter.emit('chats_update')
+}
+
+export async function fetchBusinessProfileForChat(chatId: string) {
+  const inst = getCurrentInstanceName()
+  const canonical = toCanonicalChatId(chatId)
+  const linked = getAllLinkedJids(canonical)
+  const target = linked.find((j) => j.endsWith('@s.whatsapp.net')) || canonical
+  if (!target || target.endsWith('@g.us')) {
+    return { isBusiness: false, isVerified: false }
+  }
+  const res = await evoFetch(
+    `/chat/fetchBusinessProfile/${inst}`,
+    { method: 'POST', body: JSON.stringify({ number: target }) },
+    6000
+  ).catch(() => ({ ok: false, data: null }))
+
+  const d = res?.data
+  if (!res.ok || !d || !d.isBusiness) {
+    return { isBusiness: false, isVerified: false }
+  }
+
+  const verifiedName = typeof d.verifiedName === 'string' && d.verifiedName.trim() ? d.verifiedName.trim() : null
+  return {
+    isBusiness: true,
+    isVerified: Boolean(verifiedName || d.verified === true),
+    verifiedName,
+    category: d.category || null,
+    description: d.description || null,
+    address: d.address || null,
+    website: Array.isArray(d.website) ? d.website : d.website ? [String(d.website)] : [],
+    businessHours: d.business_hours || null,
+  }
 }
 
 export async function performMessageAction(
@@ -1919,6 +2091,48 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
     }
     saveMetaStore(meta)
     g.evoEmitter.emit('chats_update')
+    return
+  }
+
+  if (event === 'CONTACTS_UPSERT' && data) {
+    const items = Array.isArray(data) ? data : [data]
+    const ctx = await getConnectionContextByInstance(instanceName)
+    let changed = false
+    for (const ct of items) {
+      const rawJid = ct?.remoteJid || ct?.id
+      if (!rawJid || typeof rawJid !== 'string' || !rawJid.includes('@')) continue
+      const chatId = toCanonicalChatId(rawJid, ct?.remoteJidAlt)
+      const verified = typeof ct?.verifiedName === 'string' ? ct.verifiedName.trim() : ''
+      const push = String(ct?.pushName || ct?.notify || ct?.businessName || '').trim()
+      const pic = typeof ct?.profilePicUrl === 'string' && ct.profilePicUrl ? ct.profilePicUrl : undefined
+
+      const cur = g.evoContacts[chatId]
+      g.evoContacts[chatId] = {
+        ...cur,
+        verifiedName: verified || cur?.verifiedName,
+        pushName: (push && !/^\d+$/.test(push)) ? push : cur?.pushName,
+        avatar: pic || cur?.avatar,
+        name: cur?.crmName || verified || ((push && !/^\d+$/.test(push)) ? push : cur?.name) || '',
+      }
+      if (pic) delete g.evoPicMissingUntil[chatId]
+
+      const cIdx = g.evoChats.findIndex((c) => c.id === chatId)
+      if (cIdx >= 0) {
+        g.evoChats[cIdx].name = resolveBestContactName(chatId, rawJid, verified, push)
+        if (pic) g.evoChats[cIdx].avatar = pic
+      }
+      if (ctx) {
+        await resolveOrUpsertContactAndChat(ctx, {
+          rawJid,
+          altJid: ct?.remoteJidAlt || null,
+          pushName: (push && !/^\d+$/.test(push)) ? push : null,
+          avatarUrl: pic || null,
+          isGroup: chatId.endsWith('@g.us'),
+        })
+      }
+      changed = true
+    }
+    if (changed) g.evoEmitter.emit('chats_update')
     return
   }
 

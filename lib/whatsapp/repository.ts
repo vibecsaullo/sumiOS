@@ -184,19 +184,32 @@ export async function resolveOrUpsertContactAndChat(
 
       if (cErr || !upsertedContact?.id) return null;
       contactId = upsertedContact.id;
-    } else if (preferred.endsWith("@s.whatsapp.net")) {
-      // Upgrade canonical_jid from @lid to @s.whatsapp.net if newly discovered
-      await admin
-        .from("whatsapp_contacts")
-        .update({
-          canonical_jid: preferred,
-          phone_e164: extractPhoneFromJid(preferred),
-          ...(params.pushName ? { wa_push_name: params.pushName } : {}),
-          ...(params.avatarUrl ? { avatar_url: params.avatarUrl } : {}),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", contactId)
-        .eq("organization_id", ctx.organizationId);
+    } else {
+      const updateFields: Record<string, any> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (preferred.endsWith("@s.whatsapp.net")) {
+        updateFields.canonical_jid = preferred;
+        updateFields.phone_e164 = extractPhoneFromJid(preferred);
+      }
+      if (params.pushName && !/^\d+$/.test(params.pushName.trim())) {
+        updateFields.wa_push_name = params.pushName.trim();
+      }
+      if (params.avatarUrl) {
+        updateFields.avatar_url = params.avatarUrl;
+      }
+      // Nunca sobrescreve crm_name com pushName; só define crm_name se passado explicitamente
+      if (params.crmName) {
+        updateFields.crm_name = params.crmName.trim();
+      }
+
+      if (Object.keys(updateFields).length > 1) {
+        await admin
+          .from("whatsapp_contacts")
+          .update(updateFields)
+          .eq("id", contactId)
+          .eq("organization_id", ctx.organizationId);
+      }
     }
 
     if (!contactId) return null;
@@ -516,14 +529,16 @@ export async function markChatReadInDb(
 export async function loadPersistedChatStatesFromDb(instanceName: string): Promise<{
   archivedMap: Record<string, boolean>;
   readAtMap: Record<string, number>;
-  contactsMap: Record<string, { name?: string; avatar?: string }>;
+  contactsMap: Record<string, { name?: string; crmName?: string; pushName?: string; avatar?: string }>;
   lidToPhone: Record<string, string>;
+  crmDirectoryByPhone: Record<string, string>;
 }> {
   const out = {
     archivedMap: {} as Record<string, boolean>,
     readAtMap: {} as Record<string, number>,
-    contactsMap: {} as Record<string, { name?: string; avatar?: string }>,
+    contactsMap: {} as Record<string, { name?: string; crmName?: string; pushName?: string; avatar?: string }>,
     lidToPhone: {} as Record<string, string>,
+    crmDirectoryByPhone: {} as Record<string, string>,
   };
   try {
     const ctx = await getConnectionContextByInstance(instanceName);
@@ -531,7 +546,7 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
     const admin = createSupabaseAdminClient();
     if (!admin) return out;
 
-    const [chatsRes, contactsRes, idsRes] = await Promise.all([
+    const [chatsRes, contactsRes, idsRes, clientsRes, leadsRes] = await Promise.all([
       admin
         .from("whatsapp_chats")
         .select("chat_jid, archived, read_at")
@@ -544,15 +559,48 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
         .from("whatsapp_contact_identities")
         .select("contact_id, raw_jid")
         .eq("connection_id", ctx.connectionId),
+      admin
+        .from("clients")
+        .select("name, contact_name, phone")
+        .eq("organization_id", ctx.organizationId),
+      admin
+        .from("leads")
+        .select("client_name, phone, whatsapp_chat_jid")
+        .eq("organization_id", ctx.organizationId),
     ]);
+
+    const normPhoneSuffix = (raw?: string | null) => {
+      const digits = (raw || "").replace(/\D/g, "");
+      if (digits.length < 8) return "";
+      return digits.slice(-8);
+    };
+
+    for (const cl of clientsRes.data || []) {
+      const key = normPhoneSuffix(cl.phone);
+      const label = (cl.name || cl.contact_name || "").trim();
+      if (key && label && !out.crmDirectoryByPhone[key]) {
+        out.crmDirectoryByPhone[key] = label;
+      }
+    }
+    for (const ld of leadsRes.data || []) {
+      const key = normPhoneSuffix(ld.phone || ld.whatsapp_chat_jid?.split("@")[0]);
+      const label = (ld.client_name || "").trim();
+      if (key && label && !out.crmDirectoryByPhone[key]) {
+        out.crmDirectoryByPhone[key] = label;
+      }
+    }
 
     const canonicalByContactId = new Map<string, string>();
     for (const c of contactsRes.data || []) {
       canonicalByContactId.set(c.id, c.canonical_jid);
-      const bestName = c.crm_name || c.wa_push_name || undefined;
+      const crmName = c.crm_name?.trim() || undefined;
+      const pushName = c.wa_push_name?.trim() || undefined;
+      const bestName = crmName || pushName || undefined;
       if (bestName || c.avatar_url) {
         out.contactsMap[c.canonical_jid] = {
           name: bestName,
+          crmName,
+          pushName,
           avatar: c.avatar_url || undefined,
         };
       }
@@ -573,4 +621,36 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
     }
   } catch {}
   return out;
+}
+
+export async function updateContactCrmNameInDb(
+  instanceName: string,
+  chatJid: string,
+  crmName: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return { ok: false, error: "Conexão não encontrada no Supabase" };
+    const admin = createSupabaseAdminClient();
+    if (!admin) return { ok: false, error: "Service role indisponível" };
+
+    const resolved = await resolveOrUpsertContactAndChat(ctx, {
+      rawJid: chatJid,
+      crmName: crmName.trim(),
+    });
+    if (!resolved) return { ok: false, error: "Não foi possível salvar nome do contato" };
+
+    await admin
+      .from("whatsapp_contacts")
+      .update({
+        crm_name: crmName.trim() || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", resolved.contactId)
+      .eq("organization_id", ctx.organizationId);
+
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Erro ao atualizar nome" };
+  }
 }
