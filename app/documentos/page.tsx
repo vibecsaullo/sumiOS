@@ -24,7 +24,9 @@ import {
   ClipboardList,
   X,
   ExternalLink,
+  History,
 } from "lucide-react";
+import { DocumentProtectionPanel } from "@/components/documentos/document-protection-panel";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -164,6 +166,7 @@ export default function DocumentosPage() {
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<StoredDocument | null>(null);
+  const [versionModalDoc, setVersionModalDoc] = useState<StoredDocument | null>(null);
   const [deleteConfirmDoc, setDeleteConfirmDoc] = useState<StoredDocument | null>(null);
   const [docUrls, setDocUrls] = useState<Record<string, string>>({});
   const docUrlsRef = useRef<Record<string, string>>({});
@@ -317,7 +320,13 @@ export default function DocumentosPage() {
 
     if (file) {
       try {
-        await saveDocumentBlob(id, file);
+        await saveDocumentBlob(id, file, {
+          name: newDoc.name,
+          category: newDoc.category,
+          fileType: newDoc.fileType,
+          sizeLabel: newDoc.size,
+          clientName: newDoc.clientName,
+        });
         const objUrl = URL.createObjectURL(file);
         docUrlsRef.current[id] = objUrl;
         setDocUrls((prev) => ({ ...prev, [id]: objUrl }));
@@ -437,7 +446,13 @@ export default function DocumentosPage() {
 
       const id = `doc-${Date.now()}-${index}`;
       try {
-        await saveDocumentBlob(id, file);
+        await saveDocumentBlob(id, file, {
+          name: file.name,
+          category,
+          fileType,
+          sizeLabel: sizeStr,
+          clientName: "Estúdio Interno",
+        });
         const objUrl = URL.createObjectURL(file);
         docUrlsRef.current[id] = objUrl;
         newUrls[id] = objUrl;
@@ -762,6 +777,25 @@ export default function DocumentosPage() {
       {/* ---------------------------------------------------- */}
       {activeTab === "files" && (
         <div className="space-y-6">
+          <DocumentProtectionPanel
+            activeVersionDoc={versionModalDoc}
+            onCloseVersionModal={() => setVersionModalDoc(null)}
+            onDocumentRestoredFromTrash={(restored) => {
+              if (!documents.some((d) => d.id === restored.id)) {
+                saveDocuments([restored, ...documents]);
+              }
+            }}
+            onVersionUpdated={async (docId) => {
+              try {
+                const blob = await getDocumentBlob(docId);
+                if (blob) {
+                  const objUrl = URL.createObjectURL(blob);
+                  docUrlsRef.current[docId] = objUrl;
+                  setDocUrls((prev) => ({ ...prev, [docId]: objUrl }));
+                }
+              } catch {}
+            }}
+          />
           {/* Controls: Search & Category Filter Pills */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Filter pills */}
@@ -997,11 +1031,21 @@ export default function DocumentosPage() {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => setVersionModalDoc(doc)}
+                            title="Histórico de versões e backup"
+                            className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#ece8fd] text-xs font-semibold text-[#475569] hover:text-[#6c63ff] transition-all cursor-pointer"
+                          >
+                            <History className="w-3.5 h-3.5" strokeWidth={1.8} />
+                            <span>Versões</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => setPreviewDoc(doc)}
                             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-semibold text-[#18181b] transition-all cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" strokeWidth={1.8} />
-                            <span>Visualizar</span>
+                            <span>Ver</span>
                           </button>
 
                           <button
