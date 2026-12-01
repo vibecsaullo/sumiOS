@@ -11,12 +11,18 @@ import {
 } from '@/lib/supabase/admin'
 import type { WhatsAppReplyInfo, WhatsAppLabel } from './types'
 import {
+  getConnectionContextByInstance,
   getDeletedMessageExternalIds,
+  loadPersistedChatStatesFromDb,
+  markChatReadInDb,
   persistIncomingOrSentMessage,
   persistLabelsToDb,
   recordWebhookIdempotency,
   recordWhatsAppAudit,
+  resolveOrUpsertContactAndChat,
   softDeleteMessageInDb,
+  syncConnectionStatusToDb,
+  updateChatArchiveInDb,
   updateMessageStatusMonotonic,
 } from './repository'
 
@@ -33,6 +39,7 @@ const DEFAULT_INSTANCE_NAME = process.env.EVOLUTION_INSTANCE || 'sumios'
 const PUBLIC_APP_URL = (
   process.env.NEXT_PUBLIC_APP_URL ||
   process.env.NEXTAUTH_URL ||
+  (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '') ||
   'https://sumios-production.up.railway.app'
 ).replace(/\/+$/, '')
 
@@ -74,6 +81,8 @@ interface EvoInstanceState {
   evoPhoneToLid: Record<string, string>
   evoMeta: ChatMetaStore | null
   evoLastFetchChatsAt: number
+  evoLastContactsSyncAt?: number
+  evoInFlightFetchChats?: Promise<any[]> | null
   evoWebhookConfigured: boolean
   evoMetaHydrated?: boolean
 }
@@ -115,6 +124,8 @@ function createEmptyInstanceState(): EvoInstanceState {
     evoPhoneToLid: {},
     evoMeta: null,
     evoLastFetchChatsAt: 0,
+    evoLastContactsSyncAt: 0,
+    evoInFlightFetchChats: null,
     evoWebhookConfigured: false,
     evoMetaHydrated: false,
   }
@@ -665,7 +676,8 @@ export async function startConnection(): Promise<void> {
 
 async function refreshInstanceProfile() {
   try {
-    const res = await evoFetch(`/instance/fetchInstances?instanceName=${getCurrentInstanceName()}`)
+    const instName = getCurrentInstanceName()
+    const res = await evoFetch(`/instance/fetchInstances?instanceName=${instName}`)
     const inst = Array.isArray(res.data) ? res.data[0] : res.data?.value?.[0]
     if (inst) {
       const ownerNum = (inst.ownerJid || inst.number || '').split('@')[0].split(':')[0]
@@ -674,6 +686,10 @@ async function refreshInstanceProfile() {
         number: ownerNum ? `+${ownerNum}` : 'Conectado',
         connectedAt: new Date().toLocaleDateString('pt-BR'),
       }
+      void syncConnectionStatusToDb(instName, 'connected', {
+        name: g.evoProfile.name,
+        number: ownerNum || undefined,
+      })
     }
   } catch {}
 }
@@ -764,19 +780,60 @@ function decorateChats(rawChats: any[]): any[] {
     })
 }
 
-export async function fetchChatsFromEvolution(force = false) {
+export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
   if (!force && g.evoChats.length > 0 && Date.now() - g.evoLastFetchChatsAt < 3000) {
     return decorateChats(g.evoChats)
   }
+  if (!force && g.evoInFlightFetchChats) {
+    return g.evoInFlightFetchChats
+  }
 
-  // 1. Buscar chats, grupos, mensagens recentes (resgata conversas não indexadas) e etiquetas oficiais em paralelo
-  const inst = getCurrentInstanceName()
-  const [chatsRes, groupsRes, recentMsgsRes, labelsRes] = await Promise.all([
-    evoFetch(`/chat/findChats/${inst}`, { method: 'POST', body: JSON.stringify({}) }, 15000),
-    evoFetch(`/group/fetchAllGroups/${inst}?getParticipants=false`, {}, 15000).catch(() => ({ ok: false, data: null })),
-    evoFetch(`/chat/findMessages/${inst}`, { method: 'POST', body: JSON.stringify({ page: 1, limit: 250 }) }, 12000).catch(() => ({ ok: false, data: null })),
-    evoFetch(`/label/findLabels/${inst}`, {}, 10000).catch(() => ({ ok: false, data: null })),
-  ])
+  const run = (async () => {
+    const inst = getCurrentInstanceName()
+
+    // 0. Hidratar estado persistido do Supabase (contatos, @lid, archived, readAt)
+    const dbStates = await loadPersistedChatStatesFromDb(inst)
+    for (const [lid, phoneJid] of Object.entries(dbStates.lidToPhone)) {
+      linkAltJid(lid, phoneJid)
+    }
+    for (const [jid, info] of Object.entries(dbStates.contactsMap)) {
+      const cur = g.evoContacts[jid]
+      g.evoContacts[jid] = {
+        name: info.name || cur?.name || '',
+        avatar: info.avatar || cur?.avatar,
+      }
+    }
+    for (const [jid, rAt] of Object.entries(dbStates.readAtMap)) {
+      if ((g.evoReadAt[jid] || 0) < rAt) g.evoReadAt[jid] = rAt
+    }
+
+    // 1. Buscar chats, grupos, mensagens recentes, etiquetas e catálogo de contatos (cache 60s)
+    const shouldRefreshContacts = force || !g.evoLastContactsSyncAt || Date.now() - g.evoLastContactsSyncAt > 60000
+    const [chatsRes, groupsRes, recentMsgsRes, labelsRes, allContactsRes] = await Promise.all([
+      evoFetch(`/chat/findChats/${inst}`, { method: 'POST', body: JSON.stringify({}) }, 15000),
+      evoFetch(`/group/fetchAllGroups/${inst}?getParticipants=false`, {}, 15000).catch(() => ({ ok: false, data: null })),
+      evoFetch(`/chat/findMessages/${inst}`, { method: 'POST', body: JSON.stringify({ page: 1, limit: 250 }) }, 12000).catch(() => ({ ok: false, data: null })),
+      evoFetch(`/label/findLabels/${inst}`, {}, 10000).catch(() => ({ ok: false, data: null })),
+      shouldRefreshContacts
+        ? evoFetch(`/chat/findContacts/${inst}`, { method: 'POST', body: JSON.stringify({}) }, 15000).catch(() => ({ ok: false, data: null }))
+        : Promise.resolve({ ok: false, data: null }),
+    ])
+
+    if (Array.isArray(allContactsRes?.data)) {
+      g.evoLastContactsSyncAt = Date.now()
+      for (const ct of allContactsRes.data) {
+        const jid = ct?.remoteJid || ct?.id
+        if (!jid || typeof jid !== 'string' || !jid.includes('@')) continue
+        const bestName = ct.name || ct.verifiedName || ct.pushName || ct.notify || ct.businessName || ''
+        const cur = g.evoContacts[jid]
+        if (bestName || ct.profilePicUrl) {
+          g.evoContacts[jid] = {
+            name: (cur?.name && !/^\d+$/.test(cur.name)) ? cur.name : bestName || cur?.name || '',
+            avatar: ct.profilePicUrl || cur?.avatar,
+          }
+        }
+      }
+    }
 
   if (Array.isArray(groupsRes?.data)) {
     for (const grp of groupsRes.data) {
@@ -936,7 +993,7 @@ export async function fetchChatsFromEvolution(force = false) {
         ? c.lastMessage?.verifiedBizName || c.lastMessage?.pushName
         : undefined
       const nameCandidates = [
-        g.evoContacts[id]?.name,
+        ...getAllLinkedJids(id).map((j) => g.evoContacts[j]?.name),
         g.evoContacts[rawId]?.name,
         c.verifiedName,
         c.name,
@@ -950,10 +1007,21 @@ export async function fetchChatsFromEvolution(force = false) {
         (isGrp ? 'Grupo' : id.split('@')[0])
 
       const candidateAvatar =
-        c.profilePicUrl || g.evoContacts[id]?.avatar || g.evoContacts[rawId]?.avatar || null
+        c.profilePicUrl ||
+        getAllLinkedJids(id).map((j) => g.evoContacts[j]?.avatar).find(Boolean) ||
+        g.evoContacts[rawId]?.avatar ||
+        null
 
       const prevInMem = g.evoChats.find((ch) => ch.id === id)
       const metaStore = loadMetaStore()
+      const persistedArchived =
+        c.archived !== undefined
+          ? Boolean(c.archived)
+          : dbStates.archivedMap[id] ??
+            dbStates.archivedMap[rawId] ??
+            prevInMem?.archived ??
+            metaStore.archived?.includes(id) ??
+            false
       const readAt = Math.max(
         metaStore.readAt[id] || 0,
         metaStore.readAt[rawId] || 0,
@@ -1025,8 +1093,8 @@ export async function fetchChatsFromEvolution(force = false) {
           _rawEvoUnread: evoUnread ?? 0,
           online: false,
           isGroup: isGrp,
-          archived: Boolean(c.archived),
-          pinned: Boolean(c.pinned),
+          archived: persistedArchived,
+          pinned: Boolean(c.pinned ?? prevInMem?.pinned),
           labels: Array.from(
             new Set<string>([
               ...extractLabelIds(c.labels),
@@ -1057,7 +1125,7 @@ export async function fetchChatsFromEvolution(force = false) {
           timestamp: keepNewMsg && ts ? formatChatTimestamp(ts) : prev.timestamp,
           unreadCount: Math.max(prev.unreadCount || 0, preservedUnread),
           _rawEvoUnread: Math.max(prev._rawEvoUnread || 0, evoUnread ?? 0),
-          archived: prev.archived && Boolean(c.archived),
+          archived: c.archived !== undefined ? Boolean(c.archived) : prev.archived || persistedArchived,
           pinned: prev.pinned || Boolean(c.pinned),
           _ts: Math.max(prev._ts || 0, ts),
         })
@@ -1066,9 +1134,53 @@ export async function fetchChatsFromEvolution(force = false) {
 
     g.evoChats = Array.from(unifiedMap.values())
     g.evoLastFetchChatsAt = Date.now()
+
+    // Persistir contatos/identidades resolvidos no Supabase em background e buscar fotos faltantes
+    void (async () => {
+      try {
+        const ctx = await getConnectionContextByInstance(inst)
+        const missingPics = g.evoChats.filter((ch) => !ch.avatar).slice(0, 15)
+        if (missingPics.length > 0) {
+          await Promise.allSettled(
+            missingPics.map(async (ch) => {
+              const pRes = await evoFetch(
+                `/chat/fetchProfilePictureUrl/${inst}`,
+                { method: 'POST', body: JSON.stringify({ number: ch.id }) },
+                4000
+              ).catch(() => ({ ok: false, data: null }))
+              const pic = pRes?.data?.profilePictureUrl || pRes?.data?.picture || pRes?.data?.url
+              if (pic && typeof pic === 'string') {
+                ch.avatar = pic
+                g.evoContacts[ch.id] = { ...g.evoContacts[ch.id], avatar: pic }
+              }
+            })
+          )
+        }
+        if (ctx) {
+          for (const ch of g.evoChats.slice(0, 50)) {
+            const alt = g.evoPhoneToLid[ch.id] || null
+            await resolveOrUpsertContactAndChat(ctx, {
+              rawJid: ch.id,
+              altJid: alt,
+              pushName: !/^\d+$/.test(ch.name) ? ch.name : null,
+              avatarUrl: ch.avatar || null,
+              isGroup: ch.isGroup,
+            })
+          }
+        }
+      } catch {}
+    })()
   }
 
   return decorateChats(g.evoChats)
+  })()
+
+  g.evoInFlightFetchChats = run
+  try {
+    return await run
+  } finally {
+    g.evoInFlightFetchChats = null
+  }
 }
 
 export function getChats() {
@@ -1370,6 +1482,7 @@ export async function performChatAction(chatId: string, action: string, payload?
       }
       saveMetaStore(meta)
       if (idx >= 0) g.evoChats[idx].unreadCount = 0
+      await markChatReadInDb(getCurrentInstanceName(), chatId, nowSec)
       const msgs = (g.evoMessages[chatId] || []).filter((m) => m.sender === 'client').slice(-10)
       const linkedJids = getAllLinkedJids(chatId)
       const readMessages: any[] = []
@@ -1445,8 +1558,9 @@ export async function performChatAction(chatId: string, action: string, payload?
         meta.archived = meta.archived.filter((id) => id !== chatId)
       }
       saveMetaStore(meta)
+      await updateChatArchiveInDb(getCurrentInstanceName(), chatId, archive)
       const lastMsg = (g.evoMessages[chatId] || []).slice(-1)[0]
-      await evoFetch(`/chat/archiveChat/${getCurrentInstanceName()}`, {
+      const archRes = await evoFetch(`/chat/archiveChat/${getCurrentInstanceName()}`, {
         method: 'POST',
         body: JSON.stringify({
           chat: chatId,
@@ -1463,7 +1577,16 @@ export async function performChatAction(chatId: string, action: string, payload?
               }
             : {}),
         }),
-      }).catch(() => {})
+      }).catch((err: any) => ({ ok: false, status: 500, data: { message: err?.message } }))
+      void recordWhatsAppAudit({
+        instanceName: getCurrentInstanceName(),
+        action: archive ? 'archive' : 'unarchive',
+        targetType: 'chat',
+        targetId: chatId,
+        origin: 'sumios_ui',
+        result: archRes.ok ? 'success' : 'error',
+        errorText: archRes.ok ? undefined : String(archRes.data?.message || `HTTP ${archRes.status}`),
+      })
       break
     }
     case 'block':
@@ -1818,6 +1941,7 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
         }
         const cIdx = g.evoChats.findIndex((c) => c.id === chatId)
         if (cIdx >= 0) g.evoChats[cIdx].archived = isArch
+        void updateChatArchiveInDb(instanceName, chatId, isArch)
       }
     }
     if (changed) saveMetaStore(meta)

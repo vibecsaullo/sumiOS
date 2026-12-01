@@ -443,3 +443,134 @@ export async function persistLabelsToDb(
       .upsert(rows, { onConflict: "connection_id,external_label_id" });
   } catch {}
 }
+
+export async function syncConnectionStatusToDb(
+  instanceName: string,
+  status: "disconnected" | "connecting" | "connected",
+  profile?: { name?: string; number?: string } | null
+): Promise<void> {
+  try {
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+    await admin
+      .from("whatsapp_connections")
+      .update({
+        status,
+        ...(profile?.number ? { phone_number: profile.number } : {}),
+        ...(profile?.name ? { profile_name: profile.name } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("instance_name", instanceName);
+  } catch {}
+}
+
+export async function updateChatArchiveInDb(
+  instanceName: string,
+  chatJid: string,
+  archived: boolean
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+    const resolved = await resolveOrUpsertContactAndChat(ctx, { rawJid: chatJid });
+    if (!resolved) return;
+
+    await admin
+      .from("whatsapp_chats")
+      .update({
+        archived,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", resolved.chatId)
+      .eq("organization_id", ctx.organizationId);
+  } catch {}
+}
+
+export async function markChatReadInDb(
+  instanceName: string,
+  chatJid: string,
+  readAtSec: number
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+    const resolved = await resolveOrUpsertContactAndChat(ctx, { rawJid: chatJid });
+    if (!resolved) return;
+
+    await admin
+      .from("whatsapp_chats")
+      .update({
+        unread_count: 0,
+        read_at: new Date(readAtSec * 1000).toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", resolved.chatId)
+      .eq("organization_id", ctx.organizationId);
+  } catch {}
+}
+
+export async function loadPersistedChatStatesFromDb(instanceName: string): Promise<{
+  archivedMap: Record<string, boolean>;
+  readAtMap: Record<string, number>;
+  contactsMap: Record<string, { name?: string; avatar?: string }>;
+  lidToPhone: Record<string, string>;
+}> {
+  const out = {
+    archivedMap: {} as Record<string, boolean>,
+    readAtMap: {} as Record<string, number>,
+    contactsMap: {} as Record<string, { name?: string; avatar?: string }>,
+    lidToPhone: {} as Record<string, string>,
+  };
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return out;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return out;
+
+    const [chatsRes, contactsRes, idsRes] = await Promise.all([
+      admin
+        .from("whatsapp_chats")
+        .select("chat_jid, archived, read_at")
+        .eq("connection_id", ctx.connectionId),
+      admin
+        .from("whatsapp_contacts")
+        .select("id, canonical_jid, crm_name, wa_push_name, avatar_url")
+        .eq("connection_id", ctx.connectionId),
+      admin
+        .from("whatsapp_contact_identities")
+        .select("contact_id, raw_jid")
+        .eq("connection_id", ctx.connectionId),
+    ]);
+
+    const canonicalByContactId = new Map<string, string>();
+    for (const c of contactsRes.data || []) {
+      canonicalByContactId.set(c.id, c.canonical_jid);
+      const bestName = c.crm_name || c.wa_push_name || undefined;
+      if (bestName || c.avatar_url) {
+        out.contactsMap[c.canonical_jid] = {
+          name: bestName,
+          avatar: c.avatar_url || undefined,
+        };
+      }
+    }
+
+    for (const idRow of idsRes.data || []) {
+      const canonical = canonicalByContactId.get(idRow.contact_id);
+      if (canonical && idRow.raw_jid.endsWith("@lid") && canonical.endsWith("@s.whatsapp.net")) {
+        out.lidToPhone[idRow.raw_jid] = canonical;
+      }
+    }
+
+    for (const ch of chatsRes.data || []) {
+      out.archivedMap[ch.chat_jid] = Boolean(ch.archived);
+      if (ch.read_at) {
+        out.readAtMap[ch.chat_jid] = Math.floor(new Date(ch.read_at).getTime() / 1000);
+      }
+    }
+  } catch {}
+  return out;
+}

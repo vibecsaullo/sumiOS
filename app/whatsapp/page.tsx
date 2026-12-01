@@ -1819,6 +1819,13 @@ export default function WhatsAppPage() {
   const hasInitialSyncedRef = useRef<boolean>(false);
   const lastSyncTriggerAtRef = useRef<number>(0);
   const lastSseEventAtRef = useRef<number>(0);
+  const fetchChatsInFlightRef = useRef<Promise<void> | null>(null);
+  const locallyReadAtRef = useRef<Record<string, number>>({});
+  const chatsRef = useRef<WhatsAppChat[]>([]);
+
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -1874,31 +1881,94 @@ export default function WhatsAppPage() {
     };
   }, []);
 
-  // Fetch conversations
+  // Fetch conversations (deduplicated single-flight + stable merge to eliminate flicker)
   const fetchChats = useCallback(async () => {
-    try {
-      const res = await fetch("/api/whatsapp/chats");
-      if (res.ok) {
-        const data = await res.json();
-        const chatList: any[] = Array.isArray(data) ? data : data.chats || [];
-        if (Array.isArray(data.customLists)) {
-          setCustomLists(data.customLists);
-        }
-        if (Array.isArray(data.labels)) {
-          setWhatsappLabels(data.labels);
-        }
-        const formattedChats: WhatsAppChat[] = chatList.map((c, i) => buildChatObject(c, i));
-
-        setChats((prev) => {
-          const manualChats = prev.filter(
-            (p) => p._ts === -1 && !formattedChats.some((fc) => fc.id === p.id)
-          );
-          return [...manualChats, ...formattedChats];
-        });
-      }
-    } catch (err) {
-      console.error("Erro ao carregar conversas:", err);
+    if (fetchChatsInFlightRef.current) {
+      return fetchChatsInFlightRef.current;
     }
+
+    const promise = (async () => {
+      try {
+        const res = await fetch("/api/whatsapp/chats");
+        if (res.ok) {
+          const data = await res.json();
+          const chatList: any[] = Array.isArray(data) ? data : data.chats || [];
+          if (Array.isArray(data.customLists)) {
+            setCustomLists(data.customLists);
+          }
+          if (Array.isArray(data.labels)) {
+            setWhatsappLabels(data.labels);
+          }
+          const formattedChats: WhatsAppChat[] = chatList.map((c, i) => buildChatObject(c, i));
+
+          setChats((prev) => {
+            const prevMap = new Map(prev.map((p) => [p.id, p]));
+            const nowSec = Math.floor(Date.now() / 1000);
+
+            const stabilized = formattedChats.map((fc) => {
+              const p = prevMap.get(fc.id);
+              if (!p) return fc;
+
+              const mergedAvatar = fc.avatar || p.avatar;
+              const isNewNumeric = /^\d+$/.test((fc.name || "").trim());
+              const isPrevNumeric = /^\d+$/.test((p.name || "").trim());
+              const mergedName = isNewNumeric && !isPrevNumeric ? p.name : fc.name;
+
+              const localReadTs = locallyReadAtRef.current[fc.id] || 0;
+              const keepReadZero =
+                localReadTs > 0 && nowSec - localReadTs < 20 && (fc._ts || 0) <= localReadTs;
+              const mergedUnread = keepReadZero ? 0 : fc.unreadCount;
+
+              const labelsSame =
+                (p.labels?.length || 0) === (fc.labels?.length || 0) &&
+                (p.labels || []).every((l, idx) => l === fc.labels?.[idx]);
+
+              if (
+                p.name === mergedName &&
+                p.avatar === mergedAvatar &&
+                p.lastMessage === fc.lastMessage &&
+                p.timestamp === fc.timestamp &&
+                p.unreadCount === mergedUnread &&
+                p.archived === fc.archived &&
+                p.pinned === fc.pinned &&
+                p.isFavorite === fc.isFavorite &&
+                p.isBlocked === fc.isBlocked &&
+                p.online === fc.online &&
+                labelsSame
+              ) {
+                return p;
+              }
+
+              return {
+                ...fc,
+                name: mergedName,
+                avatar: mergedAvatar,
+                unreadCount: mergedUnread,
+              };
+            });
+
+            const manualChats = prev.filter(
+              (p) => p._ts === -1 && !stabilized.some((fc) => fc.id === p.id)
+            );
+            const next = [...manualChats, ...stabilized];
+            if (
+              next.length === prev.length &&
+              next.every((item, idx) => item === prev[idx])
+            ) {
+              return prev;
+            }
+            return next;
+          });
+        }
+      } catch (err) {
+        console.error("Erro ao carregar conversas:", err);
+      } finally {
+        fetchChatsInFlightRef.current = null;
+      }
+    })();
+
+    fetchChatsInFlightRef.current = promise;
+    return promise;
   }, [buildChatObject]);
 
   // Fetch messages for active chat
@@ -2847,12 +2917,18 @@ export default function WhatsAppPage() {
     (chatId: string) => {
       setActiveChatId(chatId);
       setMobileView("chat");
-      const target = chats.find((c) => c.id === chatId);
+      const target = chatsRef.current.find((c) => c.id === chatId);
       if (target && target.unreadCount > 0) {
-        executeChatAction(chatId, "markRead");
+        const nowSec = Math.max(Math.floor(Date.now() / 1000), target._ts || 0);
+        locallyReadAtRef.current[chatId] = nowSec;
+        // Remoção otimista imediata da bolinha de não lida (0ms)
+        setChats((prev) =>
+          prev.map((c) => (c.id === chatId ? { ...c, unreadCount: 0 } : c))
+        );
+        void executeChatAction(chatId, "markRead");
       }
     },
-    [chats, executeChatAction]
+    [executeChatAction]
   );
 
   const handleOpenListMenu = useCallback(
