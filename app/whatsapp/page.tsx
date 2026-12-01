@@ -353,7 +353,7 @@ const ChatListItem = React.memo(function ChatListItem({
         e.preventDefault();
         onOpenMenu(chat.id);
       }}
-      className={`group relative w-full flex items-center gap-3 p-2.5 rounded-[18px] transition-all cursor-pointer select-none ${
+      className={`group relative w-full flex items-center gap-3 p-2.5 rounded-[18px] transition-colors cursor-pointer select-none ${
         isSelected
           ? "bg-[#ece8fd] ring-1 ring-[#6c63ff]/40 shadow-sm"
           : isActive
@@ -361,7 +361,7 @@ const ChatListItem = React.memo(function ChatListItem({
           : "bg-white hover:bg-[#f8f9fc]"
       }`}
     >
-      {onToggleSelect && (
+      {onToggleSelect && selectionMode && (
         <button
           type="button"
           onClick={(e) => {
@@ -369,12 +369,10 @@ const ChatListItem = React.memo(function ChatListItem({
             onToggleSelect(chat.id);
           }}
           title={isSelected ? "Desmarcar" : "Selecionar"}
-          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
             isSelected
               ? "bg-[#6c63ff] border-[#6c63ff] text-white"
-              : selectionMode
-              ? "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
-              : "hidden group-hover:flex border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
+              : "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
           }`}
         >
           <Check className="w-3 h-3" strokeWidth={2.5} />
@@ -740,13 +738,13 @@ const MessageBubble = React.memo(function MessageBubble({
 
           {/* 1. Mídia: Imagem */}
           {msg.mediaType === "image" && mediaUrl && (
-            <div className="mb-2">
+            <div className="mb-2 w-[250px] sm:w-[290px] h-[200px] rounded-[18px] overflow-hidden bg-black/5 border border-black/5">
               <img
                 src={mediaUrl}
                 alt={msg.text || "Imagem WhatsApp"}
                 loading="lazy"
                 decoding="async"
-                className="max-w-[270px] sm:max-w-[320px] max-h-[320px] rounded-[18px] object-cover cursor-pointer border border-black/5 hover:opacity-95 transition-opacity"
+                className="w-full h-full object-cover cursor-pointer hover:opacity-95 transition-opacity"
                 onClick={() => window.open(mediaUrl, "_blank")}
               />
             </div>
@@ -765,12 +763,12 @@ const MessageBubble = React.memo(function MessageBubble({
 
           {/* 3. Mídia: Vídeo */}
           {msg.mediaType === "video" && mediaUrl && (
-            <div className="mb-2">
+            <div className="mb-2 w-[250px] sm:w-[290px] h-[200px] rounded-[18px] overflow-hidden bg-black/10 border border-black/5">
               <video
                 controls
                 preload="metadata"
                 src={mediaUrl}
-                className="max-w-[270px] sm:max-w-[320px] max-h-[320px] rounded-[18px] border border-black/5"
+                className="w-full h-full object-cover"
               />
             </div>
           )}
@@ -1606,6 +1604,10 @@ export default function WhatsAppPage() {
   const [loadingQr, setLoadingQr] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{
+    type: "info" | "success" | "error";
+    message: string;
+  } | null>(null);
   const [isResolvingChat, setIsResolvingChat] = useState(false);
 
   // Chats & Active chat state
@@ -1893,6 +1895,8 @@ export default function WhatsAppPage() {
   const [loadedMedia, setLoadedMedia] = useState<Record<string, string>>({});
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatsListRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef<boolean>(true);
   const prevChatIdRef = useRef<string | null>(null);
   const prevMsgCountRef = useRef<number>(0);
   const activeChatIdRef = useRef<string | null>(null);
@@ -1901,6 +1905,8 @@ export default function WhatsAppPage() {
   const lastSyncTriggerAtRef = useRef<number>(0);
   const lastSseEventAtRef = useRef<number>(0);
   const fetchChatsInFlightRef = useRef<Promise<void> | null>(null);
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const syncFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const locallyReadAtRef = useRef<Record<string, number>>({});
   const chatsRef = useRef<WhatsAppChat[]>([]);
   const avatarRefreshTriedRef = useRef<Set<string>>(new Set());
@@ -2001,6 +2007,112 @@ export default function WhatsAppPage() {
     };
   }, []);
 
+  const mergeStabilizedChats = useCallback(
+    (prev: WhatsAppChat[], formattedChats: WhatsAppChat[]): WhatsAppChat[] => {
+      const prevMap = new Map(prev.map((p) => [p.id, p]));
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      const stabilized = formattedChats.map((fc) => {
+        const p = prevMap.get(fc.id);
+        if (!p) return fc;
+
+        const mergedAvatar = fc.avatar || p.avatar;
+        const isNewNumeric = /^\d+$/.test((fc.name || "").trim());
+        const isPrevNumeric = /^\d+$/.test((p.name || "").trim());
+        const mergedName = isNewNumeric && !isPrevNumeric ? p.name : fc.name;
+
+        const localReadTs = locallyReadAtRef.current[fc.id] || 0;
+        const keepReadZero =
+          localReadTs > 0 && nowSec - localReadTs < 20 && (fc._ts || 0) <= localReadTs;
+        const mergedUnread = keepReadZero ? 0 : fc.unreadCount;
+
+        const mergedLabels = fc.labels && fc.labels.length > 0 ? fc.labels : p.labels;
+        const labelsSame =
+          (p.labels?.length || 0) === (mergedLabels?.length || 0) &&
+          (p.labels || []).every((l, idx) => l === mergedLabels?.[idx]);
+
+        if (
+          p.name === mergedName &&
+          p.avatar === mergedAvatar &&
+          p.lastMessage === fc.lastMessage &&
+          p.timestamp === fc.timestamp &&
+          p.unreadCount === mergedUnread &&
+          p.archived === fc.archived &&
+          p.pinned === fc.pinned &&
+          p.isFavorite === fc.isFavorite &&
+          p.isBlocked === fc.isBlocked &&
+          p.online === fc.online &&
+          labelsSame
+        ) {
+          return p;
+        }
+
+        return {
+          ...fc,
+          name: mergedName,
+          avatar: mergedAvatar,
+          unreadCount: mergedUnread,
+          labels: mergedLabels,
+        };
+      });
+
+      const manualChats = prev.filter(
+        (p) => p._ts === -1 && !stabilized.some((fc) => fc.id === p.id)
+      );
+      const next = [...manualChats, ...stabilized];
+      if (
+        next.length === prev.length &&
+        next.every((item, idx) => item === prev[idx])
+      ) {
+        return prev;
+      }
+      return next;
+    },
+    []
+  );
+
+  const mergeStabilizedMessages = useCallback(
+    (prev: WhatsAppMessage[], incoming: WhatsAppMessage[]): WhatsAppMessage[] => {
+      if (incoming.length === 0 && prev.length > 0) {
+        // Evita piscar/apagar conversa aberta em caso de resposta vazia transitória
+        return prev;
+      }
+      const prevMap = new Map(prev.map((m) => [m.id, m]));
+      const stabilized = incoming.map((nm) => {
+        const pm = prevMap.get(nm.id);
+        if (!pm) return nm;
+        if (
+          pm.text === nm.text &&
+          pm.status === nm.status &&
+          pm.timestamp === nm.timestamp &&
+          pm.mediaUrl === nm.mediaUrl &&
+          pm.mediaType === nm.mediaType &&
+          pm.fileName === nm.fileName
+        ) {
+          return pm;
+        }
+        return nm;
+      });
+      // Preservar mensagens otimistas locais recentes ainda não refletidas no servidor
+      const nowSec = Math.floor(Date.now() / 1000);
+      const pendingLocal = prev.filter(
+        (pm) =>
+          pm.id.startsWith("temp-") &&
+          nowSec - (pm._ts || 0) < 30 &&
+          !stabilized.some((sm) => sm.id === pm.id)
+      );
+      const next = [...stabilized, ...pendingLocal];
+      if (
+        next.length === prev.length &&
+        next.every((item, idx) => item === prev[idx])
+      ) {
+        return prev;
+      }
+      return next;
+    },
+    []
+  );
+
   // Fetch conversations (deduplicated single-flight + stable merge to eliminate flicker)
   const fetchChats = useCallback(async () => {
     if (fetchChatsInFlightRef.current) {
@@ -2020,65 +2132,7 @@ export default function WhatsAppPage() {
             setWhatsappLabels(data.labels);
           }
           const formattedChats: WhatsAppChat[] = chatList.map((c, i) => buildChatObject(c, i));
-
-          setChats((prev) => {
-            const prevMap = new Map(prev.map((p) => [p.id, p]));
-            const nowSec = Math.floor(Date.now() / 1000);
-
-            const stabilized = formattedChats.map((fc) => {
-              const p = prevMap.get(fc.id);
-              if (!p) return fc;
-
-              const mergedAvatar = fc.avatar || p.avatar;
-              const isNewNumeric = /^\d+$/.test((fc.name || "").trim());
-              const isPrevNumeric = /^\d+$/.test((p.name || "").trim());
-              const mergedName = isNewNumeric && !isPrevNumeric ? p.name : fc.name;
-
-              const localReadTs = locallyReadAtRef.current[fc.id] || 0;
-              const keepReadZero =
-                localReadTs > 0 && nowSec - localReadTs < 20 && (fc._ts || 0) <= localReadTs;
-              const mergedUnread = keepReadZero ? 0 : fc.unreadCount;
-
-              const labelsSame =
-                (p.labels?.length || 0) === (fc.labels?.length || 0) &&
-                (p.labels || []).every((l, idx) => l === fc.labels?.[idx]);
-
-              if (
-                p.name === mergedName &&
-                p.avatar === mergedAvatar &&
-                p.lastMessage === fc.lastMessage &&
-                p.timestamp === fc.timestamp &&
-                p.unreadCount === mergedUnread &&
-                p.archived === fc.archived &&
-                p.pinned === fc.pinned &&
-                p.isFavorite === fc.isFavorite &&
-                p.isBlocked === fc.isBlocked &&
-                p.online === fc.online &&
-                labelsSame
-              ) {
-                return p;
-              }
-
-              return {
-                ...fc,
-                name: mergedName,
-                avatar: mergedAvatar,
-                unreadCount: mergedUnread,
-              };
-            });
-
-            const manualChats = prev.filter(
-              (p) => p._ts === -1 && !stabilized.some((fc) => fc.id === p.id)
-            );
-            const next = [...manualChats, ...stabilized];
-            if (
-              next.length === prev.length &&
-              next.every((item, idx) => item === prev[idx])
-            ) {
-              return prev;
-            }
-            return next;
-          });
+          setChats((prev) => mergeStabilizedChats(prev, formattedChats));
         }
       } catch (err) {
         console.error("Erro ao carregar conversas:", err);
@@ -2089,60 +2143,128 @@ export default function WhatsAppPage() {
 
     fetchChatsInFlightRef.current = promise;
     return promise;
-  }, [buildChatObject]);
+  }, [buildChatObject, mergeStabilizedChats]);
 
   // Fetch messages for active chat
-  const fetchMessages = useCallback(async (chatId: string, showLoading = false) => {
-    try {
-      if (showLoading) {
-        setLoadingMessages(true);
+  const fetchMessages = useCallback(
+    async (chatId: string, showLoading = false) => {
+      try {
+        if (showLoading) {
+          setLoadingMessages(true);
+        }
+        const res = await fetch(`/api/whatsapp/messages?chatId=${encodeURIComponent(chatId)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (activeChatIdRef.current !== chatId) return;
+          const msgList: WhatsAppMessage[] = Array.isArray(data) ? data : data.messages || [];
+          setMessages((prev) =>
+            showLoading ? msgList : mergeStabilizedMessages(prev, msgList)
+          );
+        }
+      } catch (err) {
+        console.error("Erro ao carregar mensagens:", err);
+      } finally {
+        if (showLoading && activeChatIdRef.current === chatId) {
+          setLoadingMessages(false);
+        }
       }
-      const res = await fetch(`/api/whatsapp/messages?chatId=${encodeURIComponent(chatId)}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (activeChatIdRef.current !== chatId) return;
-        const msgList: WhatsAppMessage[] = Array.isArray(data) ? data : data.messages || [];
-        setMessages(msgList);
-      }
-    } catch (err) {
-      console.error("Erro ao carregar mensagens:", err);
-    } finally {
-      if (showLoading && activeChatIdRef.current === chatId) {
-        setLoadingMessages(false);
-      }
-    }
-  }, []);
+    },
+    [mergeStabilizedMessages]
+  );
 
   // Real Force Sync Button handler (POST /api/whatsapp/sync)
   const handleForceSync = useCallback(
     async (silent = false) => {
-      try {
-        if (!silent) setIsSyncing(true);
-        const res = await fetch("/api/whatsapp/sync", { method: "POST" });
-        if (res.ok) {
-          const data = await res.json();
+      if (syncInFlightRef.current) {
+        return syncInFlightRef.current;
+      }
+
+      const run = (async () => {
+        try {
+          if (syncFeedbackTimerRef.current) {
+            clearTimeout(syncFeedbackTimerRef.current);
+            syncFeedbackTimerRef.current = null;
+          }
+          if (!silent) {
+            setIsSyncing(true);
+            setSyncFeedback({
+              type: "info",
+              message: "Sincronizando conversas, fotos e metadados com a Evolution API...",
+            });
+          }
+
+          const currentChatId = activeChatIdRef.current;
+          const res = await fetch("/api/whatsapp/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ activeChatId: currentChatId }),
+          });
+          const data = await res.json().catch(() => null);
+
+          if (!res.ok || !data?.success) {
+            const errMsg =
+              data?.error || `Falha na sincronização (HTTP ${res.status || 500}).`;
+            if (!silent) {
+              setSyncFeedback({
+                type: "error",
+                message: errMsg,
+              });
+            }
+            return;
+          }
+
           if (Array.isArray(data.chats)) {
-            setChats(data.chats.map((c: any, i: number) => buildChatObject(c, i)));
+            const formatted: WhatsAppChat[] = data.chats.map((c: any, i: number) =>
+              buildChatObject(c, i)
+            );
+            setChats((prev) => mergeStabilizedChats(prev, formatted));
           } else {
             await fetchChats();
           }
+
           if (Array.isArray(data.customLists)) {
             setCustomLists(data.customLists);
           }
           if (Array.isArray(data.labels)) {
             setWhatsappLabels(data.labels);
           }
-          if (activeChatIdRef.current) {
-            await fetchMessages(activeChatIdRef.current, false);
+          if (currentChatId && activeChatIdRef.current === currentChatId) {
+            if (Array.isArray(data.activeMessages)) {
+              setMessages((prev) => mergeStabilizedMessages(prev, data.activeMessages));
+            } else {
+              await fetchMessages(currentChatId, false);
+            }
           }
+
+          if (!silent) {
+            const chatsTotal = typeof data.chatsCount === "number" ? data.chatsCount : 0;
+            setSyncFeedback({
+              type: "success",
+              message: `Sincronizado (${chatsTotal} conversas via Evolution API; agenda nativa do celular não é exposta pela API).`,
+            });
+            syncFeedbackTimerRef.current = setTimeout(() => {
+              setSyncFeedback((cur) => (cur?.type === "success" ? null : cur));
+            }, 4500);
+          }
+        } catch (err: any) {
+          console.error("Erro ao sincronizar WhatsApp:", err);
+          if (!silent) {
+            setSyncFeedback({
+              type: "error",
+              message:
+                err?.message || "Erro de rede ao tentar sincronizar com a Evolution API.",
+            });
+          }
+        } finally {
+          if (!silent) setIsSyncing(false);
+          syncInFlightRef.current = null;
         }
-      } catch (err) {
-        console.error("Erro ao sincronizar WhatsApp:", err);
-      } finally {
-        if (!silent) setIsSyncing(false);
-      }
+      })();
+
+      syncInFlightRef.current = run;
+      return run;
     },
-    [buildChatObject, fetchChats, fetchMessages]
+    [buildChatObject, fetchChats, fetchMessages, mergeStabilizedChats, mergeStabilizedMessages]
   );
 
   // Execute Chat Action
@@ -2603,6 +2725,8 @@ export default function WhatsAppPage() {
           fetchChats();
         } else if (type === "chats_update") {
           fetchChats();
+        } else if (type === "ping") {
+          // Heartbeat: mantém lastSseEventAtRef atualizado sem disparar fetchChats
         }
       } catch {}
     };
@@ -2717,29 +2841,32 @@ export default function WhatsAppPage() {
     }
   }, [activeChatId, isSessionActive]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Lightweight fallback every 15s ONLY if SSE stream dropped
-  // Auto-refresh leve a cada 4s se não houver evento SSE recente (garante atualização mesmo se proxy bufferizar SSE)
+  // Fallback leve somente se o stream SSE cair ou ficar sem heartbeat > 25s
   useEffect(() => {
     if (status !== "connected") return;
 
     const interval = setInterval(() => {
       const sseInactive = !sseRef.current || sseRef.current.readyState !== 1;
-      const noRecentSse = Date.now() - lastSseEventAtRef.current > 4000;
+      const noRecentSse = Date.now() - lastSseEventAtRef.current > 25000;
       if (sseInactive || noRecentSse) {
         fetchChats();
         if (activeChatIdRef.current) {
           fetchMessages(activeChatIdRef.current, false);
         }
       }
-    }, 4000);
+    }, 10000);
 
     return () => clearInterval(interval);
   }, [status, fetchChats, fetchMessages]);
 
-  // Scroll to bottom ONLY when a new message arrives at the end or activeChatId changes
+  // Scroll to bottom ONLY when activeChatId changes, user sends a message, or user is already near bottom
   useEffect(() => {
     const chatChanged = prevChatIdRef.current !== activeChatId;
     const countIncreased = messages.length > prevMsgCountRef.current;
+
+    if (chatChanged) {
+      isNearBottomRef.current = true;
+    }
 
     if (skipNextBottomScrollRef.current && !chatChanged) {
       skipNextBottomScrollRef.current = false;
@@ -2747,7 +2874,11 @@ export default function WhatsAppPage() {
       return;
     }
 
-    if (chatChanged || countIncreased) {
+    const lastMsg = messages[messages.length - 1];
+    const shouldScrollOnNew =
+      countIncreased && (isNearBottomRef.current || lastMsg?.sender === "me");
+
+    if (chatChanged || shouldScrollOnNew) {
       messagesEndRef.current?.scrollIntoView({
         behavior: chatChanged ? "auto" : "smooth",
       });
@@ -2755,14 +2886,9 @@ export default function WhatsAppPage() {
 
     prevChatIdRef.current = activeChatId;
     prevMsgCountRef.current = messages.length;
-  }, [messages.length, activeChatId]);
+  }, [messages, activeChatId]);
 
   const activePresence = activeChatId ? presenceByChat[activeChatId] : undefined;
-  useEffect(() => {
-    if (activePresence === "composing" || activePresence === "recording") {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [activePresence]);
 
   // Disconnect session
   const handleDisconnect = () => {
@@ -2965,7 +3091,9 @@ export default function WhatsAppPage() {
       if (pinDiff !== 0) return pinDiff;
       if (a._ts === -1 && b._ts !== -1) return -1;
       if (b._ts === -1 && a._ts !== -1) return 1;
-      return (b._ts || 0) - (a._ts || 0);
+      const tsDiff = (b._ts || 0) - (a._ts || 0);
+      if (tsDiff !== 0) return tsDiff;
+      return a.id.localeCompare(b.id);
     });
   }, [chats, activeFilter, searchQuery, cleanSearchDigits, leadsData]);
 
@@ -3998,6 +4126,30 @@ export default function WhatsAppPage() {
               </button>
             </div>
 
+            {syncFeedback && (
+              <div
+                className={`mx-3.5 mb-2 px-3 py-2 rounded-xl border text-[11px] font-medium flex items-center justify-between gap-2 shrink-0 ${
+                  syncFeedback.type === "error"
+                    ? "bg-red-50 border-red-200 text-red-700"
+                    : syncFeedback.type === "success"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                    : "bg-[#f1effe] border-[#6c63ff]/20 text-[#4c1d95]"
+                }`}
+              >
+                <span className="leading-snug">{syncFeedback.message}</span>
+                {syncFeedback.type !== "info" && (
+                  <button
+                    type="button"
+                    onClick={() => setSyncFeedback(null)}
+                    aria-label="Fechar aviso"
+                    className="p-0.5 rounded hover:bg-black/5 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Modal / Popover de "+ Nova Conversa" */}
             {renderNewChatPopover()}
 
@@ -4108,7 +4260,11 @@ export default function WhatsAppPage() {
             </div>
 
             {/* ── LISTA ROLÁVEL (INCLUI SEÇÃO "PINNED CHATS" 2-COLUNAS NO MOBILE) ── */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4 space-y-1 no-scrollbar">
+            <div
+              ref={chatsListRef}
+              style={{ overflowAnchor: "none" }}
+              className="flex-1 min-h-0 overflow-y-auto px-3 pb-4 space-y-1 no-scrollbar"
+            >
               {/* Mobile Pinned Chats Grid (2 colunas estilo Dribbble Mobile) */}
               {pinnedOrFavChats.length > 0 &&
                 activeFilter === "all" &&
@@ -4431,15 +4587,17 @@ export default function WhatsAppPage() {
                 )}
 
                 {/* Área de Mensagens Clara (#f8f9fc) */}
-                <div
-                  ref={messagesContainerRef}
-                  onScroll={(e) => {
-                    const el = e.currentTarget;
-                    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-                    setShowScrollDown(distFromBottom > 240);
-                  }}
-                  className="flex-1 min-h-0 px-4 sm:px-7 py-5 overflow-y-auto space-y-3.5 bg-[#f8f9fc] no-scrollbar relative"
-                >
+                <div className="relative flex-1 min-h-0 flex flex-col bg-[#f8f9fc]">
+                  <div
+                    ref={messagesContainerRef}
+                    onScroll={(e) => {
+                      const el = e.currentTarget;
+                      const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                      isNearBottomRef.current = distFromBottom <= 140;
+                      setShowScrollDown(distFromBottom > 240);
+                    }}
+                    className="flex-1 min-h-0 px-4 sm:px-7 py-5 overflow-y-auto space-y-3.5 bg-[#f8f9fc] no-scrollbar relative"
+                  >
                   <div className="text-center my-1">
                     <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10.5px] font-medium text-[#64748b] bg-white border border-[#eef0f6] shadow-2xs">
                       <ShieldCheck className="w-3.5 h-3.5 text-[#6c63ff]" />
@@ -4508,17 +4666,6 @@ export default function WhatsAppPage() {
                     ))
                   )}
 
-                  {showScrollDown && (
-                    <button
-                      type="button"
-                      onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })}
-                      title="Ir para a última mensagem"
-                      className="sticky bottom-2 float-right w-9 h-9 rounded-full bg-white border border-[#eef0f6] shadow-lg text-[#6c63ff] hover:bg-[#f1effe] flex items-center justify-center transition-all cursor-pointer z-20"
-                    >
-                      <ChevronDown className="w-5 h-5" />
-                    </button>
-                  )}
-
                   {/* Balão Animado de "Digitando..." / "Gravando áudio..." */}
                   {(activePresence === "composing" || activePresence === "recording") && (
                     <div className="flex items-end gap-2.5">
@@ -4564,7 +4711,19 @@ export default function WhatsAppPage() {
                   <div ref={messagesEndRef} />
                 </div>
 
-                {/* Footer de Envio Isolado e Memoizado */}
+                {showScrollDown && (
+                  <button
+                    type="button"
+                    onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })}
+                    title="Ir para a última mensagem"
+                    className="absolute bottom-4 right-5 w-9 h-9 rounded-full bg-white border border-[#eef0f6] shadow-lg text-[#6c63ff] hover:bg-[#f1effe] flex items-center justify-center transition-colors cursor-pointer z-20"
+                  >
+                    <ChevronDown className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Footer de Envio Isolado e Memoizado */}
                 <ChatInputFooter
                   activeChatName={activeChat.name}
                   isSending={isSending}

@@ -869,7 +869,10 @@ function decorateChats(rawChats: any[]): any[] {
     })
 }
 
-export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
+export async function fetchChatsFromEvolution(
+  force = false,
+  opts?: { throwOnFailure?: boolean; awaitPersistence?: boolean }
+): Promise<any[]> {
   if (!force && g.evoChats.length > 0 && Date.now() - g.evoLastFetchChatsAt < 3000) {
     return decorateChats(g.evoChats)
   }
@@ -911,6 +914,14 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
         ? evoFetch(`/chat/findContacts/${inst}`, { method: 'POST', body: JSON.stringify({}) }, 15000).catch(() => ({ ok: false, data: null }))
         : Promise.resolve({ ok: false, data: null }),
     ])
+
+    if (!chatsRes.ok && (opts?.throwOnFailure || force)) {
+      const errDetail =
+        (typeof chatsRes.data?.message === 'string' && chatsRes.data.message) ||
+        (typeof chatsRes.data?.error === 'string' && chatsRes.data.error) ||
+        `HTTP ${chatsRes.status || 502}`
+      throw new Error(`Falha ao buscar conversas na Evolution API: ${errDetail}`)
+    }
 
     if (Array.isArray(allContactsRes?.data)) {
       g.evoLastContactsSyncAt = Date.now()
@@ -1187,6 +1198,7 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
           pinned: Boolean(c.pinned ?? prevInMem?.pinned),
           labels: Array.from(
             new Set<string>([
+              ...(prevInMem?.labels || []),
               ...extractLabelIds(c.labels),
               ...(labelAssocsByChat[id] || []),
               ...(labelAssocsByChat[rawId] || []),
@@ -1226,7 +1238,7 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
     g.evoLastFetchChatsAt = Date.now()
 
     // Buscar fotos faltantes em todos os JIDs vinculados (com cache negativo de 6h), persistir no Supabase e emitir chats_update
-    void (async () => {
+    const persistTask = (async () => {
       try {
         const ctx = await getConnectionContextByInstance(inst)
         const missingPics = g.evoChats.filter((ch) => !ch.avatar).slice(0, 20)
@@ -1244,7 +1256,7 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
           )
         }
         if (ctx) {
-          for (const ch of g.evoChats.slice(0, 60)) {
+          for (const ch of g.evoChats.slice(0, 80)) {
             const alt = g.evoPhoneToLid[ch.id] || null
             const linkedPush =
               getAllLinkedJids(ch.id).map((j) => g.evoContacts[j]?.pushName).find(Boolean) ||
@@ -1256,13 +1268,30 @@ export async function fetchChatsFromEvolution(force = false): Promise<any[]> {
               avatarUrl: ch.avatar || null,
               isGroup: ch.isGroup,
             })
+            if (typeof ch.archived === 'boolean' && dbStates.archivedMap[ch.id] !== ch.archived) {
+              await updateChatArchiveInDb(inst, ch.id, ch.archived)
+            }
+          }
+          const labelsToPersist = getLabels()
+          if (labelsToPersist.length > 0) {
+            await persistLabelsToDb(inst, labelsToPersist)
           }
         }
-        if (foundNewPhotos) {
+        if (foundNewPhotos && !opts?.awaitPersistence) {
           g.evoEmitter.emit('chats_update')
         }
-      } catch {}
+      } catch (err) {
+        if (opts?.awaitPersistence) {
+          console.error('[WhatsApp sync] Erro ao persistir dados no Supabase:', err)
+        }
+      }
     })()
+
+    if (opts?.awaitPersistence) {
+      await persistTask
+    } else {
+      void persistTask
+    }
   }
 
   return decorateChats(g.evoChats)
@@ -1290,7 +1319,12 @@ export function getContacts() {
   }))
 }
 
-export async function fetchMessagesFromEvolution(chatId: string, limit = 120, page = 1) {
+export async function fetchMessagesFromEvolution(
+  chatId: string,
+  limit = 120,
+  page = 1,
+  opts?: { throwOnFailure?: boolean }
+) {
   if (!chatId) return []
   // Assina/renova a presença desse chat na Evolution API em background para receber "digitando..." e "online"
   if (page === 1 && !chatId.endsWith('@g.us')) {
@@ -1312,6 +1346,10 @@ export async function fetchMessagesFromEvolution(chatId: string, limit = 120, pa
       }).catch(() => ({ ok: false, data: null }))
     )
   )
+
+  if (opts?.throwOnFailure && !responses.some((r: any) => r?.ok)) {
+    throw new Error('Falha ao buscar mensagens da conversa na Evolution API')
+  }
 
   const records: any[] = []
   for (const res of responses) {
@@ -1547,13 +1585,36 @@ export async function resolveExistingChatId(query: string, contactName?: string)
   }
 }
 
-export async function forceSync() {
-  const chats = await fetchChatsFromEvolution(true)
+export async function forceSync(activeChatId?: string | null) {
+  const inst = getCurrentInstanceName()
+  const chats = await fetchChatsFromEvolution(true, {
+    throwOnFailure: true,
+    awaitPersistence: true,
+  })
+
+  let activeMessagesCount = 0
+  if (activeChatId) {
+    const activeMsgs = await fetchMessagesFromEvolution(activeChatId, 60, 1, {
+      throwOnFailure: true,
+    })
+    activeMessagesCount = activeMsgs.length
+    for (const m of activeMsgs.slice(-20)) {
+      if (m?.sender === 'me' && m?.status) {
+        await updateMessageStatusMonotonic(inst, m.id, m.status).catch(() => {})
+      }
+      await persistIncomingOrSentMessage(inst, m).catch(() => {})
+    }
+  }
+
   g.evoEmitter.emit('chats_update')
   return {
     success: true,
     chatsCount: chats.length,
     contactsCount: Object.keys(g.evoContacts).length,
+    labelsCount: getLabels().length,
+    activeMessagesCount,
+    syncedAt: new Date().toISOString(),
+    scope: 'evolution_conversations_and_metadata',
   }
 }
 

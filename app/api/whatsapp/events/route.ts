@@ -72,11 +72,11 @@ export async function GET(request: Request) {
       emitter.on('presence', onPresence)
       emitter.on('status', onStatus)
 
-      // Heartbeat a cada 15s para manter a conexão SSE viva
+      // Heartbeat a cada 15s para manter a conexão SSE viva e sinalizar atividade ao cliente
       heartbeat = setInterval(() => {
         if (closed || !streamController) return
         try {
-          streamController.enqueue(encoder.encode(': heartbeat\n\n'))
+          sendEvent('ping', { ts: Date.now() })
         } catch {
           cleanup()
         }
