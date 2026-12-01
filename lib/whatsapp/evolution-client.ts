@@ -9,11 +9,12 @@ import {
   getAuthenticatedUserId,
   getOrCreateWhatsAppInstanceName,
 } from '@/lib/supabase/admin'
-import type { WhatsAppReplyInfo, WhatsAppLabel } from './types'
+import type { WhatsAppDeletedScope, WhatsAppLabel, WhatsAppMessage, WhatsAppReplyInfo } from './types'
 import {
   getConnectionContextByInstance,
-  getDeletedMessageExternalIds,
+  getDeletedMessagesMapFromDb,
   loadPersistedChatStatesFromDb,
+  mapDbDeletedScopeToUi,
   markChatReadInDb,
   persistIncomingOrSentMessage,
   persistLabelsToDb,
@@ -1319,6 +1320,121 @@ export function getContacts() {
   }))
 }
 
+function detectRevokeProtocolInfo(item: any): {
+  targetId: string
+  fromMe: boolean
+  ts: number
+} | null {
+  const inner = unwrapMessage(item?.message || item)
+  const proto = inner?.protocolMessage
+  const isProtoRevoke =
+    proto &&
+    (proto.type === 0 || proto.type === 'REVOKE' || proto.type === 'MESSAGE_REVOKE') &&
+    proto.key?.id
+  if (isProtoRevoke) {
+    return {
+      targetId: String(proto.key.id),
+      fromMe: Boolean(proto.key.fromMe ?? item?.key?.fromMe),
+      ts: toUnixSeconds(item?.messageTimestamp),
+    }
+  }
+  const stub = item?.messageStubType
+  if ((stub === 'REVOKE' || stub === 1 || stub === 68) && item?.key?.id) {
+    return {
+      targetId: String(item.key.id),
+      fromMe: Boolean(item.key.fromMe),
+      ts: toUnixSeconds(item?.messageTimestamp),
+    }
+  }
+  return null
+}
+
+function classifyEvolutionDeleteScope(item: any): 'everyone' | 'local' | 'provider' {
+  const protoType = item?.protocolMessage?.type ?? item?.message?.protocolMessage?.type
+  if (
+    protoType === 0 ||
+    protoType === 'REVOKE' ||
+    protoType === 'MESSAGE_REVOKE' ||
+    item?.type === 'REVOKE' ||
+    item?.deleteType === 'everyone' ||
+    item?.forEveryone === true
+  ) {
+    return 'everyone'
+  }
+  if (
+    item?.deleteForMe === true ||
+    item?.deleteType === 'local' ||
+    item?.scope === 'local'
+  ) {
+    return 'local'
+  }
+  // Evolution API v2.3.8 frequentemente envia apenas { id, remoteJid, fromMe } sem distinguir local vs para todos
+  return 'provider'
+}
+
+function buildDeletedPlaceholderMessage(
+  base: Partial<WhatsAppMessage> & { id: string; chatId: string },
+  scope: WhatsAppDeletedScope,
+  deletedAt?: string
+): WhatsAppMessage {
+  const ts = base._ts || Math.floor(Date.now() / 1000)
+  return {
+    id: base.id,
+    chatId: base.chatId,
+    sender: base.sender || 'client',
+    text: '',
+    timestamp: base.timestamp || formatTime(ts),
+    _ts: ts,
+    status: base.status || 'delivered',
+    deleted: true,
+    deletedScope: scope,
+    deletedAt: deletedAt || new Date().toISOString(),
+    mediaType: null,
+    mediaUrl: null,
+    fileName: null,
+    contactCard: undefined,
+    replyTo: null,
+  }
+}
+
+function getDeletedPreviewLabel(scope: WhatsAppDeletedScope, sender: 'me' | 'client'): string {
+  if (scope === 'everyone') {
+    return sender === 'me' ? 'Você apagou esta mensagem' : 'Esta mensagem foi apagada'
+  }
+  if (scope === 'local') return 'Mensagem removida deste dispositivo'
+  return 'Mensagem excluída'
+}
+
+function applyDeletedStateToMemory(
+  chatId: string,
+  messageId: string,
+  uiScope: WhatsAppDeletedScope,
+  deletedAtIso: string,
+  senderHint?: 'me' | 'client'
+) {
+  const list = g.evoMessages[chatId]
+  if (list) {
+    const idx = list.findIndex((m) => m.id === messageId)
+    if (idx >= 0) {
+      const prev = list[idx]
+      // Preserva classificação mais forte se já estava marcada como everyone
+      const finalScope: WhatsAppDeletedScope =
+        prev.deleted && prev.deletedScope === 'everyone'
+          ? 'everyone'
+          : prev.deleted && prev.deletedScope === 'local' && uiScope === 'unknown'
+          ? 'local'
+          : uiScope
+      list[idx] = buildDeletedPlaceholderMessage(prev, finalScope, prev.deletedAt || deletedAtIso)
+      if (idx === list.length - 1) {
+        const chatIdx = g.evoChats.findIndex((c) => c.id === chatId)
+        if (chatIdx >= 0) {
+          g.evoChats[chatIdx].lastMessage = getDeletedPreviewLabel(finalScope, list[idx].sender)
+        }
+      }
+    }
+  }
+}
+
 export async function fetchMessagesFromEvolution(
   chatId: string,
   limit = 120,
@@ -1361,29 +1477,82 @@ export async function fetchMessagesFromEvolution(
   const chronologicalRecords = [...records].reverse()
   const dedupMap = new Map<string, any>()
   const allowedSet = new Set(linkedJids)
+  const canonicalChatId = toCanonicalChatId(chatId)
+  const inst = getCurrentInstanceName()
+  const revokedFromProtocol = new Map<string, { fromMe: boolean; ts: number }>()
+
   for (const r of chronologicalRecords) {
     const rJid = r?.key?.remoteJid || r?.remoteJid
     if (rJid && !allowedSet.has(rJid)) continue
     if (r?.key?.remoteJidAlt) linkAltJid(rJid, r.key.remoteJidAlt)
+
+    const revokeInfo = detectRevokeProtocolInfo(r)
+    if (revokeInfo) {
+      revokedFromProtocol.set(revokeInfo.targetId, {
+        fromMe: revokeInfo.fromMe,
+        ts: revokeInfo.ts,
+      })
+      void softDeleteMessageInDb(inst, revokeInfo.targetId, 'everyone', null, {
+        chatJid: canonicalChatId,
+        sender: revokeInfo.fromMe ? 'me' : 'client',
+        sentAtUnix: revokeInfo.ts,
+      })
+      continue
+    }
+
     const parsed = parseEvoMessage(r)
-    parsed.chatId = toCanonicalChatId(chatId)
+    parsed.chatId = canonicalChatId
     if (!dedupMap.has(parsed.id)) {
       dedupMap.set(parsed.id, parsed)
     }
   }
-  const inst = getCurrentInstanceName()
+
   const meta = loadMetaStore()
-  const clearedTs = meta.clearedAt?.[chatId] || 0
-  const localDeletedIds = new Set(meta.deletedMessageIds?.[chatId] || [])
-  const dbDeletedIds = await getDeletedMessageExternalIds(inst, chatId)
-  const parsedList = Array.from(dedupMap.values())
-    .filter(
-      (m: any) =>
-        (!clearedTs || (m._ts || 0) > clearedTs) &&
-        !localDeletedIds.has(m.id) &&
-        !dbDeletedIds.has(m.id)
+  const clearedTs = meta.clearedAt?.[chatId] || meta.clearedAt?.[canonicalChatId] || 0
+  const localDeletedIds = new Set(
+    meta.deletedMessageIds?.[chatId] || meta.deletedMessageIds?.[canonicalChatId] || []
+  )
+  const dbDeletedMap = await getDeletedMessagesMapFromDb(inst, canonicalChatId)
+
+  const transformed: WhatsAppMessage[] = []
+  for (const m of Array.from(dedupMap.values())) {
+    if (clearedTs && (m._ts || 0) <= clearedTs) continue
+    const dbDel = dbDeletedMap.get(m.id)
+    const protoDel = revokedFromProtocol.get(m.id)
+    if (protoDel) {
+      transformed.push(buildDeletedPlaceholderMessage(m, 'everyone'))
+    } else if (dbDel) {
+      transformed.push(buildDeletedPlaceholderMessage(m, dbDel.deletedScope, dbDel.deletedAt))
+    } else if (localDeletedIds.has(m.id)) {
+      transformed.push(buildDeletedPlaceholderMessage(m, 'unknown'))
+    } else {
+      transformed.push(m)
+    }
+  }
+
+  // Preservar placeholders de mensagens excluídas salvas no Supabase mesmo se a Evolution API não as retornar mais
+  const minWindowTs = transformed.length > 0 ? Math.min(...transformed.map((m) => m._ts || 0)) : 0
+  for (const [extId, dbDel] of Array.from(dbDeletedMap.entries())) {
+    if (dedupMap.has(extId)) continue
+    if (clearedTs && dbDel.sentAtUnix && dbDel.sentAtUnix <= clearedTs) continue
+    if (page === 1 && minWindowTs > 0 && dbDel.sentAtUnix > 0 && dbDel.sentAtUnix < minWindowTs) {
+      continue
+    }
+    transformed.push(
+      buildDeletedPlaceholderMessage(
+        {
+          id: extId,
+          chatId: canonicalChatId,
+          sender: dbDel.sender,
+          _ts: dbDel.sentAtUnix || Math.floor(new Date(dbDel.deletedAt).getTime() / 1000),
+        },
+        dbDel.deletedScope,
+        dbDel.deletedAt
+      )
     )
-    .sort((a: any, b: any) => a._ts - b._ts)
+  }
+
+  const parsedList = transformed.sort((a: any, b: any) => (a._ts || 0) - (b._ts || 0))
 
   if (page === 1) {
     g.evoMessages[chatId] = parsedList
@@ -1987,7 +2156,7 @@ export async function fetchBusinessProfileForChat(chatId: string) {
 export async function performMessageAction(
   chatId: string,
   messageId: string,
-  action: 'react' | 'deleteForEveryone',
+  action: 'react' | 'deleteForEveryone' | 'deleteForMe',
   payload?: { emoji?: string; fromMe?: boolean }
 ) {
   if (action === 'react' && payload?.emoji !== undefined) {
@@ -2017,7 +2186,69 @@ export async function performMessageAction(
       }),
     }).catch((err: any) => ({ ok: false, status: 500, data: { message: err?.message } }))
 
-    // Sempre gravar tombstone persistente para impedir ressurreição da mensagem excluída
+    const canonicalChat = toCanonicalChatId(chatId)
+    if (!delRes.ok) {
+      const errText = String(delRes.data?.message || `HTTP ${delRes.status}`)
+      void recordWhatsAppAudit({
+        instanceName: inst,
+        action: 'deleteForEveryone',
+        targetType: 'message',
+        targetId: messageId,
+        origin: 'sumios_ui',
+        result: 'error',
+        errorText: errText,
+        metadata: { chatId: canonicalChat, fromMe },
+      })
+      return {
+        success: false,
+        providerSynced: false,
+        error: `Não foi possível apagar para todos no WhatsApp (${errText}).`,
+      }
+    }
+
+    const nowIso = new Date().toISOString()
+    const meta = loadMetaStore()
+    if (!meta.deletedMessageIds) meta.deletedMessageIds = {}
+    for (const jid of getAllLinkedJids(canonicalChat)) {
+      if (!meta.deletedMessageIds[jid]) meta.deletedMessageIds[jid] = []
+      if (!meta.deletedMessageIds[jid].includes(messageId)) {
+        meta.deletedMessageIds[jid].push(messageId)
+      }
+    }
+    saveMetaStore(meta)
+    await softDeleteMessageInDb(inst, messageId, 'everyone', null, {
+      chatJid: canonicalChat,
+      sender: fromMe ? 'me' : 'client',
+    })
+
+    applyDeletedStateToMemory(canonicalChat, messageId, 'everyone', nowIso, fromMe ? 'me' : 'client')
+    g.evoEmitter.emit('message_deleted', {
+      chatId: canonicalChat,
+      messageId,
+      deletedScope: 'everyone',
+      deletedAt: nowIso,
+    })
+    g.evoEmitter.emit('chats_update')
+    void recordWhatsAppAudit({
+      instanceName: inst,
+      action: 'deleteForEveryone',
+      targetType: 'message',
+      targetId: messageId,
+      origin: 'sumios_ui',
+      result: 'success',
+      metadata: { chatId: canonicalChat, fromMe },
+    })
+    return {
+      success: true,
+      providerSynced: true,
+      deletedScope: 'everyone' as const,
+    }
+  }
+
+  if (action === 'deleteForMe') {
+    const inst = getCurrentInstanceName()
+    const fromMe = payload?.fromMe !== undefined ? Boolean(payload.fromMe) : false
+    const nowIso = new Date().toISOString()
     const meta = loadMetaStore()
     if (!meta.deletedMessageIds) meta.deletedMessageIds = {}
     const canonicalChat = toCanonicalChatId(chatId)
@@ -2028,31 +2259,32 @@ export async function performMessageAction(
       }
     }
     saveMetaStore(meta)
-    await softDeleteMessageInDb(inst, messageId, delRes.ok ? 'everyone' : 'local')
+    await softDeleteMessageInDb(inst, messageId, 'local', null, {
+      chatJid: canonicalChat,
+      sender: fromMe ? 'me' : 'client',
+    })
 
-    if (g.evoMessages[canonicalChat]) {
-      g.evoMessages[canonicalChat] = g.evoMessages[canonicalChat].filter((m) => m.id !== messageId)
-      const chatIdx = g.evoChats.findIndex((c) => c.id === canonicalChat)
-      if (chatIdx >= 0) {
-        const lastRemaining = g.evoMessages[canonicalChat].slice(-1)[0]
-        g.evoChats[chatIdx].lastMessage = lastRemaining ? lastRemaining.text : 'Mensagem apagada'
-      }
-    }
+    applyDeletedStateToMemory(canonicalChat, messageId, 'local', nowIso, fromMe ? 'me' : 'client')
+    g.evoEmitter.emit('message_deleted', {
+      chatId: canonicalChat,
+      messageId,
+      deletedScope: 'local',
+      deletedAt: nowIso,
+    })
     g.evoEmitter.emit('chats_update')
     void recordWhatsAppAudit({
       instanceName: inst,
-      action: 'deleteForEveryone',
+      action: 'deleteForMe',
       targetType: 'message',
       targetId: messageId,
       origin: 'sumios_ui',
-      result: delRes.ok ? 'success' : 'error',
-      errorText: delRes.ok ? undefined : String(delRes.data?.message || `HTTP ${delRes.status}`),
+      result: 'success',
       metadata: { chatId: canonicalChat, fromMe },
     })
     return {
       success: true,
-      providerSynced: Boolean(delRes.ok),
-      warning: delRes.ok ? undefined : 'Excluída no SUMIOS (não foi possível revogar no WhatsApp remoto)',
+      providerSynced: false,
+      deletedScope: 'local' as const,
     }
   }
 
@@ -2228,6 +2460,7 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
     const items = Array.isArray(data) ? data : [data]
     const meta = loadMetaStore()
     if (!meta.deletedMessageIds) meta.deletedMessageIds = {}
+    const nowIso = new Date().toISOString()
     for (const item of items) {
       const msgId = item?.key?.id || item?.id
       const rawJid = item?.key?.remoteJid || item?.remoteJid
@@ -2237,10 +2470,22 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
       if (!meta.deletedMessageIds[chatId].includes(msgId)) {
         meta.deletedMessageIds[chatId].push(msgId)
       }
-      if (g.evoMessages[chatId]) {
-        g.evoMessages[chatId] = g.evoMessages[chatId].filter((m) => m.id !== msgId)
-      }
-      void softDeleteMessageInDb(instanceName, msgId, 'provider')
+
+      const dbScope = classifyEvolutionDeleteScope(item)
+      const uiScope = mapDbDeletedScopeToUi(dbScope)
+      const senderHint: 'me' | 'client' = item?.key?.fromMe ? 'me' : 'client'
+
+      applyDeletedStateToMemory(chatId, msgId, uiScope, nowIso, senderHint)
+      void softDeleteMessageInDb(instanceName, msgId, dbScope, item?.participant || null, {
+        chatJid: chatId,
+        sender: senderHint,
+      })
+      g.evoEmitter.emit('message_deleted', {
+        chatId,
+        messageId: msgId,
+        deletedScope: uiScope,
+        deletedAt: nowIso,
+      })
     }
     saveMetaStore(meta)
     g.evoEmitter.emit('chats_update')
@@ -2253,6 +2498,35 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
       if (!item?.key?.remoteJid) continue
       const rawJid = item.key.remoteJid
       const chatId = toCanonicalChatId(rawJid, item.key.remoteJidAlt)
+
+      // Detectar protocolMessage REVOKE (Apagar para todos) recebido em tempo real via MESSAGES_UPSERT
+      const revokeInfo = detectRevokeProtocolInfo(item)
+      if (revokeInfo) {
+        const nowIso = new Date().toISOString()
+        const meta = loadMetaStore()
+        if (!meta.deletedMessageIds) meta.deletedMessageIds = {}
+        if (!meta.deletedMessageIds[chatId]) meta.deletedMessageIds[chatId] = []
+        if (!meta.deletedMessageIds[chatId].includes(revokeInfo.targetId)) {
+          meta.deletedMessageIds[chatId].push(revokeInfo.targetId)
+          saveMetaStore(meta)
+        }
+        const senderHint: 'me' | 'client' = revokeInfo.fromMe ? 'me' : 'client'
+        applyDeletedStateToMemory(chatId, revokeInfo.targetId, 'everyone', nowIso, senderHint)
+        void softDeleteMessageInDb(instanceName, revokeInfo.targetId, 'everyone', item?.participant || null, {
+          chatJid: chatId,
+          sender: senderHint,
+          sentAtUnix: revokeInfo.ts,
+        })
+        g.evoEmitter.emit('message_deleted', {
+          chatId,
+          messageId: revokeInfo.targetId,
+          deletedScope: 'everyone',
+          deletedAt: nowIso,
+        })
+        g.evoEmitter.emit('chats_update')
+        continue
+      }
+
       const meta = loadMetaStore()
       const parsed = parseEvoMessage(item)
       parsed.chatId = chatId

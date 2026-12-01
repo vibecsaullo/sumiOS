@@ -256,11 +256,27 @@ export async function resolveOrUpsertContactAndChat(
   }
 }
 
-export async function getDeletedMessageExternalIds(
+export interface DeletedMessageRecord {
+  externalId: string;
+  sender: "me" | "client";
+  deletedScope: "everyone" | "local" | "unknown";
+  deletedAt: string;
+  sentAtUnix: number;
+}
+
+export function mapDbDeletedScopeToUi(
+  scope?: string | null
+): "everyone" | "local" | "unknown" {
+  if (scope === "everyone") return "everyone";
+  if (scope === "local") return "local";
+  return "unknown";
+}
+
+export async function getDeletedMessagesMapFromDb(
   instanceName: string,
   chatJid: string
-): Promise<Set<string>> {
-  const result = new Set<string>();
+): Promise<Map<string, DeletedMessageRecord>> {
+  const result = new Map<string, DeletedMessageRecord>();
   try {
     const ctx = await getConnectionContextByInstance(instanceName);
     if (!ctx) return result;
@@ -278,15 +294,32 @@ export async function getDeletedMessageExternalIds(
 
     const { data: rows } = await admin
       .from("whatsapp_messages")
-      .select("external_id")
+      .select("external_id, sender, deleted_scope, deleted_at, sent_at")
       .eq("chat_id", chat.id)
       .not("deleted_at", "is", null);
 
     for (const r of rows || []) {
-      if (r.external_id) result.add(r.external_id);
+      if (r.external_id && r.deleted_at) {
+        const sentMs = r.sent_at ? new Date(r.sent_at).getTime() : 0;
+        result.set(r.external_id, {
+          externalId: r.external_id,
+          sender: r.sender === "me" ? "me" : "client",
+          deletedScope: mapDbDeletedScopeToUi(r.deleted_scope),
+          deletedAt: r.deleted_at,
+          sentAtUnix: sentMs ? Math.floor(sentMs / 1000) : 0,
+        });
+      }
     }
   } catch {}
   return result;
+}
+
+export async function getDeletedMessageExternalIds(
+  instanceName: string,
+  chatJid: string
+): Promise<Set<string>> {
+  const map = await getDeletedMessagesMapFromDb(instanceName, chatJid);
+  return new Set(map.keys());
 }
 
 export async function persistIncomingOrSentMessage(
@@ -367,7 +400,12 @@ export async function softDeleteMessageInDb(
   instanceName: string,
   externalMessageId: string,
   scope: "everyone" | "local" | "provider",
-  deletedBy?: string | null
+  deletedBy?: string | null,
+  fallbackMeta?: {
+    chatJid: string;
+    sender?: "me" | "client";
+    sentAtUnix?: number;
+  }
 ): Promise<void> {
   try {
     const ctx = await getConnectionContextByInstance(instanceName);
@@ -375,16 +413,76 @@ export async function softDeleteMessageInDb(
     const admin = createSupabaseAdminClient();
     if (!admin) return;
 
-    await admin
+    const nowIso = new Date().toISOString();
+    const { data: existing } = await admin
       .from("whatsapp_messages")
-      .update({
-        deleted_at: new Date().toISOString(),
-        deleted_by: deletedBy ?? null,
-        deleted_scope: scope,
-        updated_at: new Date().toISOString(),
-      })
+      .select("id, deleted_at, deleted_scope")
       .eq("connection_id", ctx.connectionId)
-      .eq("external_id", externalMessageId);
+      .eq("external_id", externalMessageId)
+      .maybeSingle();
+
+    if (existing?.id) {
+      // Idempotência: nunca sobrescrever deleted_at original nem rebaixar classificação mais forte
+      if (existing.deleted_at) {
+        const shouldUpgradeScope =
+          existing.deleted_scope === "provider" &&
+          (scope === "everyone" || scope === "local");
+        if (!shouldUpgradeScope) return;
+
+        await admin
+          .from("whatsapp_messages")
+          .update({
+            deleted_scope: scope,
+            deleted_by: deletedBy ?? null,
+            updated_at: nowIso,
+          })
+          .eq("id", existing.id);
+        return;
+      }
+
+      await admin
+        .from("whatsapp_messages")
+        .update({
+          deleted_at: nowIso,
+          deleted_by: deletedBy ?? null,
+          deleted_scope: scope,
+          updated_at: nowIso,
+        })
+        .eq("id", existing.id);
+      return;
+    }
+
+    // Se a mensagem ainda não estava no banco, registra tombstone persistente quando houver chatJid
+    if (fallbackMeta?.chatJid) {
+      const resolved = await resolveOrUpsertContactAndChat(ctx, {
+        rawJid: fallbackMeta.chatJid,
+        isGroup: fallbackMeta.chatJid.endsWith("@g.us"),
+      });
+      if (!resolved) return;
+
+      const sentAtIso = fallbackMeta.sentAtUnix
+        ? new Date(fallbackMeta.sentAtUnix * 1000).toISOString()
+        : nowIso;
+
+      await admin.from("whatsapp_messages").upsert(
+        {
+          organization_id: ctx.organizationId,
+          connection_id: ctx.connectionId,
+          chat_id: resolved.chatId,
+          external_id: externalMessageId,
+          sender: fallbackMeta.sender || "client",
+          text: "",
+          status: "delivered",
+          status_rank: 3,
+          sent_at: sentAtIso,
+          deleted_at: nowIso,
+          deleted_by: deletedBy ?? null,
+          deleted_scope: scope,
+          updated_at: nowIso,
+        },
+        { onConflict: "connection_id,external_id" }
+      );
+    }
   } catch {}
 }
 

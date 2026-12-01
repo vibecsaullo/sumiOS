@@ -20,6 +20,8 @@ export interface WhatsAppReplyInfo {
   senderName?: string;
 }
 
+export type WhatsAppDeletedScope = "everyone" | "local" | "unknown";
+
 export interface WhatsAppMessage {
   id: string;
   chatId: string;
@@ -29,6 +31,9 @@ export interface WhatsAppMessage {
   _ts?: number;
   status: "pending" | "sent" | "delivered" | "read" | "failed";
   errorText?: string;
+  deleted?: boolean;
+  deletedScope?: WhatsAppDeletedScope;
+  deletedAt?: string;
   replyTo?: WhatsAppReplyInfo | null;
   attachment?: WhatsAppAttachment;
   mediaType?: "image" | "video" | "audio" | "audio_ptt" | "document" | "sticker" | string | null;

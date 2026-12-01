@@ -521,7 +521,7 @@ interface MessageBubbleProps {
   isHighlighted?: boolean;
   onReply: (msg: WhatsAppMessage) => void;
   onJumpToMessage: (msgId?: string) => void;
-  onDeleteMessage?: (msg: WhatsAppMessage) => void;
+  onDeleteMessage?: (msg: WhatsAppMessage, mode?: "everyone" | "local") => void;
   onStartContactChat?: (phone: string, name: string) => void;
 }
 
@@ -659,17 +659,19 @@ const MessageBubble = React.memo(function MessageBubble({
 
       <div className="relative flex items-center gap-1.5 max-w-[82%] sm:max-w-[72%]">
         {/* Botões de ação (aparecem à esquerda nas minhas mensagens) */}
-        {isMe && (
+        {isMe && !msg.deleted && (
           <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity shrink-0">
             {onDeleteMessage && !msg.id.startsWith("temp-") && (
-              <button
-                type="button"
-                onClick={() => onDeleteMessage(msg)}
-                title="Apagar para todos"
-                className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-red-50 text-[#64748b] hover:text-red-500 flex items-center justify-center cursor-pointer shadow-sm"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onDeleteMessage(msg, "everyone")}
+                  title="Apagar para todos"
+                  className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-red-50 text-[#64748b] hover:text-red-500 flex items-center justify-center cursor-pointer shadow-sm"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
             )}
             {msg.text && (
               <button
@@ -708,6 +710,25 @@ const MessageBubble = React.memo(function MessageBubble({
             </p>
           )}
 
+          {msg.deleted ? (
+            <div
+              className={`flex items-center gap-1.5 text-xs sm:text-[13px] italic py-0.5 select-none ${
+                isMe ? "text-white/85" : "text-[#64748b]"
+              }`}
+            >
+              <Ban className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              <span>
+                {msg.deletedScope === "everyone"
+                  ? isMe
+                    ? "Você apagou esta mensagem"
+                    : "Esta mensagem foi apagada"
+                  : msg.deletedScope === "local"
+                  ? "Mensagem removida deste dispositivo"
+                  : "Mensagem excluída"}
+              </span>
+            </div>
+          ) : (
+            <>
           {/* Bloco de Citação de Reply dentro do balão */}
           {msg.replyTo && (
             <div
@@ -953,6 +974,8 @@ const MessageBubble = React.memo(function MessageBubble({
                 )}
               </div>
             )}
+            </>
+          )}
 
           {/* Timestamp & Status Check */}
           <div
@@ -990,7 +1013,7 @@ const MessageBubble = React.memo(function MessageBubble({
         </div>
 
         {/* Botões de ação (aparecem à direita nas mensagens recebidas) */}
-        {!isMe && (
+        {!isMe && !msg.deleted && (
           <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity shrink-0">
             <button
               type="button"
@@ -1008,6 +1031,16 @@ const MessageBubble = React.memo(function MessageBubble({
                 className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center cursor-pointer shadow-sm"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-[#16a34a]" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+            )}
+            {onDeleteMessage && !msg.id.startsWith("temp-") && (
+              <button
+                type="button"
+                onClick={() => onDeleteMessage(msg, "local")}
+                title="Apagar somente para mim"
+                className="w-7 h-7 rounded-full bg-white border border-[#eef0f6] hover:bg-red-50 text-[#64748b] hover:text-red-500 flex items-center justify-center cursor-pointer shadow-sm"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
             )}
             {!msg.id.startsWith("temp-") && (
@@ -1825,14 +1858,35 @@ export default function WhatsAppPage() {
   );
 
   const handleDeleteMessage = useCallback(
-    (msg: WhatsAppMessage) => {
+    (msg: WhatsAppMessage, mode: "everyone" | "local" = "everyone") => {
+      const isLocalOnly = mode === "local";
       openConfirm({
         title: "Tem certeza?",
-        message: "Deseja apagar esta mensagem para todos?",
+        message: isLocalOnly
+          ? "Deseja remover esta mensagem apenas deste dispositivo?"
+          : "Deseja apagar esta mensagem para todos?",
         tone: "danger",
         onConfirm: async () => {
           const prevMessages = messages;
-          setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+          const nowIso = new Date().toISOString();
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === msg.id
+                ? {
+                    ...m,
+                    deleted: true,
+                    deletedScope: isLocalOnly ? "local" : "everyone",
+                    deletedAt: nowIso,
+                    text: "",
+                    mediaUrl: null,
+                    mediaType: null,
+                    fileName: null,
+                    contactCard: undefined,
+                    replyTo: null,
+                  }
+                : m
+            )
+          );
           try {
             const res = await fetch("/api/whatsapp/message-action", {
               method: "POST",
@@ -1840,7 +1894,7 @@ export default function WhatsAppPage() {
               body: JSON.stringify({
                 chatId: msg.chatId,
                 messageId: msg.id,
-                action: "deleteForEveryone",
+                action: isLocalOnly ? "deleteForMe" : "deleteForEveryone",
                 payload: { fromMe: msg.sender === "me" },
               }),
             });
@@ -1866,7 +1920,7 @@ export default function WhatsAppPage() {
         },
       });
     },
-    [openConfirm]
+    [messages, openConfirm]
   );
 
   // Reply & Highlight state
@@ -2087,7 +2141,9 @@ export default function WhatsAppPage() {
           pm.timestamp === nm.timestamp &&
           pm.mediaUrl === nm.mediaUrl &&
           pm.mediaType === nm.mediaType &&
-          pm.fileName === nm.fileName
+          pm.fileName === nm.fileName &&
+          Boolean(pm.deleted) === Boolean(nm.deleted) &&
+          pm.deletedScope === nm.deletedScope
         ) {
           return pm;
         }
@@ -2644,6 +2700,29 @@ export default function WhatsAppPage() {
               prev.map((m) => (m.id === messageId ? { ...m, status: newStatus } : m))
             );
           }
+        } else if (type === "message_deleted" && payload) {
+          const { chatId, messageId, deletedScope, deletedAt } = payload;
+          if (chatId && messageId && chatId === activeChatIdRef.current) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === messageId
+                  ? {
+                      ...m,
+                      deleted: true,
+                      deletedScope: deletedScope || "unknown",
+                      deletedAt: deletedAt || new Date().toISOString(),
+                      text: "",
+                      mediaUrl: null,
+                      mediaType: null,
+                      fileName: null,
+                      contactCard: undefined,
+                      replyTo: null,
+                    }
+                  : m
+              )
+            );
+          }
+          fetchChats();
         } else if (type === "presence" && payload) {
           const { chatId, presence } = payload;
           if (!chatId) return;

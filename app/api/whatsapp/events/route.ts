@@ -32,6 +32,7 @@ export async function GET(request: Request) {
   }
   const onHistorySync = (payload: any) => sendEvent('history_sync', payload)
   const onMessageStatus = (payload: any) => sendEvent('message_status', payload)
+  const onMessageDeleted = (payload: any) => sendEvent('message_deleted', payload)
   const onPresence = (payload: any) => sendEvent('presence', payload)
   const onStatus = (payload: any) => sendEvent('status', payload)
 
@@ -50,6 +51,7 @@ export async function GET(request: Request) {
     emitter.off('chats_update', onChatsUpdate)
     emitter.off('history_sync', onHistorySync)
     emitter.off('message_status', onMessageStatus)
+    emitter.off('message_deleted', onMessageDeleted)
     emitter.off('presence', onPresence)
     emitter.off('status', onStatus)
     try {
@@ -69,6 +71,7 @@ export async function GET(request: Request) {
       emitter.on('chats_update', onChatsUpdate)
       emitter.on('history_sync', onHistorySync)
       emitter.on('message_status', onMessageStatus)
+      emitter.on('message_deleted', onMessageDeleted)
       emitter.on('presence', onPresence)
       emitter.on('status', onStatus)
 
