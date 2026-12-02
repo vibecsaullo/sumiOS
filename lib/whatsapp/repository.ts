@@ -153,14 +153,105 @@ export async function resolveOrUpsertContactAndChat(
       candidates.find((j) => j.endsWith("@s.whatsapp.net") || j.endsWith("@g.us")) ||
       candidates[0];
 
-    // Check if any candidate is already mapped in whatsapp_contact_identities
-    const { data: existingIdRows } = await admin
-      .from("whatsapp_contact_identities")
-      .select("contact_id, raw_jid")
-      .eq("connection_id", ctx.connectionId)
-      .in("raw_jid", candidates);
+    // Check if any candidate is already mapped in whatsapp_contact_identities OR whatsapp_contacts
+    const [{ data: existingIdRows }, { data: existingContactRows }] = await Promise.all([
+      admin
+        .from("whatsapp_contact_identities")
+        .select("contact_id, raw_jid")
+        .eq("connection_id", ctx.connectionId)
+        .in("raw_jid", candidates),
+      admin
+        .from("whatsapp_contacts")
+        .select("id, canonical_jid, crm_name, wa_push_name, avatar_url")
+        .eq("connection_id", ctx.connectionId)
+        .in("canonical_jid", candidates),
+    ]);
 
-    let contactId = existingIdRows?.[0]?.contact_id as string | undefined;
+    const candidateContactIds = Array.from(
+      new Set<string>([
+        ...(existingIdRows || []).map((r: any) => r.contact_id).filter(Boolean),
+        ...(existingContactRows || []).map((r: any) => r.id).filter(Boolean),
+      ])
+    );
+
+    let contactId: string | undefined;
+    if (candidateContactIds.length > 0) {
+      // Prefer the contact whose canonical_jid matches preferred (@s.whatsapp.net / @g.us)
+      const preferredRow = (existingContactRows || []).find(
+        (c: any) => c.canonical_jid === preferred
+      );
+      contactId = preferredRow?.id || candidateContactIds[0];
+
+      // Merge any duplicate secondary contacts (e.g. orphan @lid contact now linked to @s.whatsapp.net)
+      const duplicateIds = candidateContactIds.filter((id) => id !== contactId);
+      if (duplicateIds.length > 0 && contactId) {
+        const { data: primaryChat } = await admin
+          .from("whatsapp_chats")
+          .select("id, archived, read_at")
+          .eq("connection_id", ctx.connectionId)
+          .eq("contact_id", contactId)
+          .maybeSingle();
+
+        for (const dupId of duplicateIds) {
+          const dupContact = (existingContactRows || []).find((c: any) => c.id === dupId);
+          // Preserve crm_name / wa_push_name / avatar_url from duplicate if primary lacks them
+          const primaryContact = (existingContactRows || []).find((c: any) => c.id === contactId);
+          const mergePatch: Record<string, any> = {};
+          if (!primaryContact?.crm_name && dupContact?.crm_name) {
+            mergePatch.crm_name = dupContact.crm_name;
+          }
+          if (!primaryContact?.wa_push_name && dupContact?.wa_push_name) {
+            mergePatch.wa_push_name = dupContact.wa_push_name;
+          }
+          if (!primaryContact?.avatar_url && dupContact?.avatar_url) {
+            mergePatch.avatar_url = dupContact.avatar_url;
+          }
+          if (Object.keys(mergePatch).length > 0) {
+            await admin
+              .from("whatsapp_contacts")
+              .update(mergePatch)
+              .eq("id", contactId);
+          }
+
+          await admin
+            .from("whatsapp_contact_identities")
+            .update({ contact_id: contactId })
+            .eq("connection_id", ctx.connectionId)
+            .eq("contact_id", dupId);
+
+          const { data: dupChat } = await admin
+            .from("whatsapp_chats")
+            .select("id, archived, read_at")
+            .eq("connection_id", ctx.connectionId)
+            .eq("contact_id", dupId)
+            .maybeSingle();
+
+          if (dupChat?.id) {
+            if (primaryChat?.id) {
+              // Move messages from duplicate chat to primary chat (ignore external_id collisions)
+              const { data: dupMsgs } = await admin
+                .from("whatsapp_messages")
+                .select("id, external_id")
+                .eq("chat_id", dupChat.id);
+              for (const dm of dupMsgs || []) {
+                await admin
+                  .from("whatsapp_messages")
+                  .update({ chat_id: primaryChat.id })
+                  .eq("id", dm.id);
+              }
+              await admin.from("whatsapp_chats").delete().eq("id", dupChat.id);
+            } else {
+              await admin
+                .from("whatsapp_chats")
+                .update({ contact_id: contactId, chat_jid: preferred })
+                .eq("id", dupChat.id);
+            }
+          }
+
+          await admin.from("whatsapp_contacts").delete().eq("id", dupId);
+        }
+      }
+    }
 
     if (!contactId) {
       const { data: upsertedContact, error: cErr } = await admin

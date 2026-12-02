@@ -81,6 +81,7 @@ interface EvoInstanceState {
   evoLastRawEvoUnread: Record<string, number>
   evoLidToPhone: Record<string, string>
   evoPhoneToLid: Record<string, string>
+  evoLidProbeAt: Record<string, number>
   evoPicMissingUntil: Record<string, number>
   evoCrmDirectory: Record<string, string>
   evoMeta: ChatMetaStore | null
@@ -126,6 +127,7 @@ function createEmptyInstanceState(): EvoInstanceState {
     evoLastRawEvoUnread: {},
     evoLidToPhone: {},
     evoPhoneToLid: {},
+    evoLidProbeAt: {},
     evoPicMissingUntil: {},
     evoCrmDirectory: {},
     evoMeta: null,
@@ -1081,6 +1083,53 @@ export async function fetchChatsFromEvolution(
       const rId = c.remoteJid || c.jid || (typeof c.id === 'string' && c.id.includes('@') ? c.id : '')
       const aId = c.lastMessage?.key?.remoteJidAlt
       if (rId && aId) linkAltJid(rId, aId)
+    }
+
+    // Resolver @lid que vieram sem remoteJidAlt no findChats consultando suas mensagens recentes
+    const nowProbe = Date.now()
+    if (!g.evoLidProbeAt) g.evoLidProbeAt = {}
+    const unresolvedLids = Array.from(
+      new Set(
+        rawChats
+          .map((c: any) => c.remoteJid || c.jid || (typeof c.id === 'string' && c.id.includes('@') ? c.id : ''))
+          .filter(
+            (id: string) =>
+              id.endsWith('@lid') &&
+              !g.evoLidToPhone[id] &&
+              (force || !g.evoLidProbeAt[id] || nowProbe - g.evoLidProbeAt[id] > 10 * 60 * 1000)
+          )
+      )
+    ).slice(0, 30)
+
+    if (unresolvedLids.length > 0) {
+      for (let i = 0; i < unresolvedLids.length; i += 8) {
+        const batch = unresolvedLids.slice(i, i + 8)
+        await Promise.allSettled(
+          batch.map(async (lid) => {
+            g.evoLidProbeAt[lid] = Date.now()
+            try {
+              const mRes = await evoFetch(
+                `/chat/findMessages/${inst}`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify({ where: { key: { remoteJid: lid } }, page: 1, limit: 15 }),
+                },
+                5000
+              )
+              const recs =
+                mRes.data?.messages?.records ||
+                mRes.data?.records ||
+                (Array.isArray(mRes.data) ? mRes.data : [])
+              for (const rec of recs) {
+                if (rec?.key?.remoteJidAlt) {
+                  linkAltJid(lid, rec.key.remoteJidAlt)
+                  break
+                }
+              }
+            } catch {}
+          })
+        )
+      }
     }
 
     const unifiedMap = new Map<string, any>()

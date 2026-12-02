@@ -2063,10 +2063,18 @@ export default function WhatsAppPage() {
 
   const mergeStabilizedChats = useCallback(
     (prev: WhatsAppChat[], formattedChats: WhatsAppChat[]): WhatsAppChat[] => {
+      const dedupById = new Map<string, WhatsAppChat>();
+      for (const item of formattedChats) {
+        const existing = dedupById.get(item.id);
+        if (!existing || (item._ts || 0) >= (existing._ts || 0)) {
+          dedupById.set(item.id, item);
+        }
+      }
+      const uniqueFormatted = Array.from(dedupById.values());
       const prevMap = new Map(prev.map((p) => [p.id, p]));
       const nowSec = Math.floor(Date.now() / 1000);
 
-      const stabilized = formattedChats.map((fc) => {
+      const stabilized = uniqueFormatted.map((fc) => {
         const p = prevMap.get(fc.id);
         if (!p) return fc;
 
