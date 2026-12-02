@@ -25,6 +25,7 @@ import {
   CreditCard,
   ShieldCheck,
   LogOut,
+  BarChart3,
   LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -128,6 +129,7 @@ export const SidebarDock: React.FC = () => {
   ];
 
   const moreFunctionsItems: DockItem[] = [
+    { icon: BarChart3, label: "Relatórios", href: "/relatorios" },
     { icon: Calendar, label: "Calendário", href: "/calendario" },
     { icon: Wallet, label: "Financeiro", href: "/financeiro" },
     { icon: FolderOpen, label: "Documentos", href: "/documentos" },

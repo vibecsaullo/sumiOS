@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Check,
   GripVertical,
+  BarChart3,
 } from "lucide-react";
 import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudio/types";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ import { Lead, Column } from "@/components/leads/types";
 import { LeadModal } from "@/components/leads/lead-modal";
 import { ColumnModal } from "@/components/leads/column-modal";
 import { SendClientModal } from "@/components/leads/send-client-modal";
+import { CrmReportsView } from "@/components/leads/crm-reports-view";
 
 const DEFAULT_COLUMNS: Column[] = [
   {
@@ -69,6 +71,7 @@ export default function LeadsPage() {
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);
   const [leads, setLeads] = useState<Lead[]>(DEFAULT_LEADS);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [activeTab, setActiveTab] = useState<"pipeline" | "reports">("pipeline");
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("todos");
 
@@ -544,6 +547,33 @@ export default function LeadsPage() {
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
+          <div className="inline-flex items-center bg-[#f4f5f9] border border-[#eef0f6] rounded-full p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab("pipeline")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeTab === "pipeline"
+                  ? "bg-white text-[#18181b] shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b]"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Pipeline</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("reports")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                activeTab === "reports"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b]"
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Relatórios</span>
+            </button>
+          </div>
+
           <Button
             variant="primary"
             icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
@@ -566,6 +596,10 @@ export default function LeadsPage() {
         </div>
       </div>
 
+      {activeTab === "reports" ? (
+        <CrmReportsView leads={leads} columns={sortedColumns} />
+      ) : (
+        <>
       {/* 2. Barra de 4 Métricas Horizontais (Cards Brancos e Pastéis no Modo Claro) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* EM JOGO */}
@@ -981,6 +1015,8 @@ export default function LeadsPage() {
           </button>
         </div>
       </section>
+        </>
+      )}
 
       {/* Modais do Módulo Leads */}
       <LeadModal
