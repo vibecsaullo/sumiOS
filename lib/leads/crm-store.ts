@@ -13,6 +13,7 @@ const KEYS = {
   timeline: "@sumios:crm-timeline-v1",
   deals: "@sumios:crm-deals-v1",
   customFields: "@sumios:crm-custom-fields-v1",
+  calendarEvents: "@sumios:calendar-events-v2",
 };
 
 function readStore<T>(key: string, fallback: T): T {
@@ -94,8 +95,52 @@ export function loadCrmActivities(leadId?: string): CrmActivity[] {
   return leadId ? all.filter((a) => a.leadId === leadId) : all;
 }
 
+function syncActivityToCalendar(
+  activity: CrmActivity,
+  meta?: { clientName?: string; leadTitle?: string }
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(KEYS.calendarEvents);
+    const events: any[] = raw ? JSON.parse(raw) : [];
+    const calId = `cal-crm-${activity.id}`;
+    const typeLabel =
+      activity.type === "call"
+        ? "Ligação"
+        : activity.type === "whatsapp"
+        ? "WhatsApp"
+        : activity.type === "email"
+        ? "E-mail"
+        : "Reunião";
+    const calEvent = {
+      id: calId,
+      title: `${typeLabel}: ${activity.title}`,
+      clientName: meta?.clientName || "Lead CRM",
+      type: activity.type === "meeting" ? "meeting" : "call",
+      date: activity.dueDate,
+      time: activity.dueTime || "10:00",
+      notes: meta?.leadTitle ? `Lead: ${meta.leadTitle}` : "Agendado pela Ficha do Lead",
+      completed: activity.status === "completed",
+    };
+    const idx = events.findIndex((e) => e.id === calId);
+    if (idx >= 0) {
+      events[idx] = { ...events[idx], ...calEvent };
+    } else {
+      events.unshift(calEvent);
+    }
+    localStorage.setItem(KEYS.calendarEvents, JSON.stringify(events));
+    window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "calendar" } }));
+    try {
+      const ch = new BroadcastChannel("sumios-data-sync");
+      ch.postMessage({ scope: "calendar", ts: Date.now() });
+      ch.close();
+    } catch {}
+  } catch {}
+}
+
 export function upsertCrmActivity(
-  activity: Omit<CrmActivity, "id" | "createdAt"> & { id?: string }
+  activity: Omit<CrmActivity, "id" | "createdAt"> & { id?: string },
+  calendarMeta?: { clientName?: string; leadTitle?: string }
 ): CrmActivity {
   const all = loadCrmActivities();
   const nowIso = new Date().toISOString();
@@ -105,6 +150,7 @@ export function upsertCrmActivity(
       const updated = { ...all[idx], ...activity };
       all[idx] = updated;
       writeStore(KEYS.activities, all);
+      syncActivityToCalendar(updated, calendarMeta);
       return updated;
     }
   }
@@ -114,6 +160,7 @@ export function upsertCrmActivity(
     createdAt: nowIso,
   };
   writeStore(KEYS.activities, [created, ...all]);
+  syncActivityToCalendar(created, calendarMeta);
   return created;
 }
 

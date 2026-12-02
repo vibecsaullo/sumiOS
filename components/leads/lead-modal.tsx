@@ -12,6 +12,7 @@ import {
   Tags,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Search,
   Loader2,
   AlertTriangle,
@@ -58,9 +59,112 @@ const STEPS = [
   { id: 2, label: "Empresa", fullTitle: "Passo 2: Dados da Empresa (B2B)", icon: Building2 },
   { id: 3, label: "Origem", fullTitle: "Passo 3: Origem e Atribuição", icon: Compass },
   { id: 4, label: "Qualificação", fullTitle: "Passo 4: Qualificação Comercial", icon: Target },
-  { id: 5, label: "LGPD", fullTitle: "Passo 5: Governança e LGPD", icon: ShieldCheck },
-  { id: 6, label: "Campos", fullTitle: "Passo 6: Classificação e Personalizados", icon: Tags },
+  { id: 5, label: "Campos", fullTitle: "Passo 5: Classificação e Personalizados", icon: Tags },
 ] as const;
+
+const AutoResizeTextarea: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+  placeholder?: string;
+  className?: string;
+  minRows?: number;
+}> = ({ value, onChange, placeholder, className = "", minRows = 1 }) => {
+  const ref = React.useRef<HTMLTextAreaElement>(null);
+
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={minRows}
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={`overflow-hidden resize-none leading-relaxed ${className}`}
+    />
+  );
+};
+
+const SumiosSelect: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+  options: { label: string; value: string }[];
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+}> = ({ value, onChange, options, placeholder = "Selecionar...", disabled = false, className = "" }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, []);
+
+  const selected = options.find((o) => o.value === value);
+
+  return (
+    <div className={`relative ${className}`} ref={wrapRef}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((v) => !v)}
+        className={`w-full flex items-center justify-between gap-2 bg-white border rounded-xl px-3.5 py-2 text-xs font-semibold text-left transition-colors outline-none ${
+          disabled
+            ? "opacity-70 cursor-not-allowed border-[#eef0f6] bg-slate-50 text-[#64748b]"
+            : open
+            ? "border-[#6c63ff] bg-[#f1effe]/40 text-[#18181b] cursor-pointer"
+            : "border-[#eef0f6] hover:border-[#d8dce8] text-[#18181b] cursor-pointer"
+        }`}
+      >
+        <span className={`truncate ${!selected ? "text-[#94a3b8]" : ""}`}>
+          {selected ? selected.label : placeholder}
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[#64748b] shrink-0 transition-transform ${
+            open ? "rotate-180 text-[#6c63ff]" : ""
+          }`}
+        />
+      </button>
+
+      {open && !disabled && (
+        <div className="absolute left-0 right-0 mt-1.5 max-h-56 overflow-y-auto rounded-[20px] p-1.5 shadow-2xl z-50 bg-white border border-[#eef0f6] space-y-0.5">
+          {options.map((opt) => {
+            const isSelected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                  isSelected
+                    ? "bg-[#f1effe] text-[#6c63ff] font-bold"
+                    : "text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-[#6c63ff] shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const DDI_OPTIONS = ["+55", "+1", "+351", "+44", "+34", "+54", "+598"];
 const ATTRIBUTION_CHANNELS = [
@@ -655,7 +759,7 @@ export const LeadModal: React.FC<LeadModalProps> = ({
         </div>
 
         {/* Stepper Cards */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 py-3 border-b border-[#eef0f6]">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 py-3 border-b border-[#eef0f6]">
           {STEPS.map((s) => {
             const Icon = s.icon;
             const active = step === s.id;
@@ -696,7 +800,7 @@ export const LeadModal: React.FC<LeadModalProps> = ({
               <div className="flex items-center justify-between border-b border-[#eef0f6] pb-3">
                 <h4 className="text-sm font-extrabold text-[#18181b]">{currentStepInfo.fullTitle}</h4>
                 <span className="text-[11px] font-bold text-[#6c63ff] bg-[#f1effe] px-2.5 py-0.5 rounded-full">
-                  Etapa {step} de 6
+                  Etapa {step} de 5
                 </span>
               </div>
 
@@ -744,18 +848,13 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                       <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
                         Telefone / WhatsApp (DDI)
                       </label>
-                      <div className="flex gap-1.5">
-                        <select
+                      <div className="flex gap-1.5 items-start">
+                        <SumiosSelect
                           value={phoneDdi}
-                          onChange={(e) => setPhoneDdi(e.target.value)}
-                          className="bg-white border border-[#eef0f6] rounded-xl px-2 py-2 text-xs font-bold outline-none"
-                        >
-                          {DDI_OPTIONS.map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => setPhoneDdi(val)}
+                          options={DDI_OPTIONS.map((d) => ({ label: d, value: d }))}
+                          className="w-24 shrink-0"
+                        />
                         <input
                           type="tel"
                           placeholder="(11) 99999-9999"
@@ -833,18 +932,18 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                       <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
                         Vincular empresa já cadastrada (ou preencha nova abaixo)
                       </label>
-                      <select
+                      <SumiosSelect
                         value={companyId}
-                        onChange={(e) => handleSelectExistingCompany(e.target.value)}
-                        className="w-full bg-white border border-[#eef0f6] rounded-xl px-3.5 py-2 text-xs font-semibold outline-none"
-                      >
-                        <option value="">+ Nova empresa / criar entidade</option>
-                        {companies.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.tradeName || c.legalName} {c.cnpj ? `(${c.cnpj})` : ""}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => handleSelectExistingCompany(val)}
+                        placeholder="+ Nova empresa / criar entidade"
+                        options={[
+                          { label: "+ Nova empresa / criar entidade", value: "" },
+                          ...companies.map((c) => ({
+                            label: `${c.tradeName || c.legalName}${c.cnpj ? ` (${c.cnpj})` : ""}`,
+                            value: c.id,
+                          })),
+                        ]}
+                      />
                     </div>
                   )}
 
@@ -942,18 +1041,15 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                       <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
                         Porte
                       </label>
-                      <select
+                      <SumiosSelect
                         value={companySize}
-                        onChange={(e) => setCompanySize(e.target.value)}
-                        className="w-full bg-white border border-[#eef0f6] rounded-xl px-3 py-2 text-xs outline-none"
-                      >
-                        <option value="">Selecionar...</option>
-                        {COMPANY_SIZES.map((sz) => (
-                          <option key={sz} value={sz}>
-                            {sz}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setCompanySize(val)}
+                        placeholder="Selecionar..."
+                        options={[
+                          { label: "Selecionar...", value: "" },
+                          ...COMPANY_SIZES.map((sz) => ({ label: sz, value: sz })),
+                        ]}
+                      />
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
@@ -999,18 +1095,12 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                     <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
                       Canal / Fonte de Entrada
                     </label>
-                    <select
+                    <SumiosSelect
                       disabled={isReadOnlyAttribution}
                       value={attributionChannel}
-                      onChange={(e) => setAttributionChannel(e.target.value)}
-                      className="w-full bg-white border border-[#eef0f6] rounded-xl px-3.5 py-2 text-sm outline-none disabled:opacity-70"
-                    >
-                      {ATTRIBUTION_CHANNELS.map((ch) => (
-                        <option key={ch} value={ch}>
-                          {ch}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setAttributionChannel(val)}
+                      options={ATTRIBUTION_CHANNELS.map((ch) => ({ label: ch, value: ch }))}
+                    />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1133,73 +1223,52 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                       <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
                         Status do Lead
                       </label>
-                      <select
+                      <SumiosSelect
                         value={leadStatus}
-                        onChange={(e) => setLeadStatus(e.target.value as LeadStatus)}
-                        className="w-full bg-white border border-[#eef0f6] rounded-xl px-3.5 py-2 text-xs font-bold outline-none"
-                      >
-                        <option value="novo">Novo</option>
-                        <option value="em_contato">Em contato</option>
-                        <option value="qualificado">Qualificado (exige diagnóstico)</option>
-                        <option value="descartado">Descartado / Perdido (exige motivo)</option>
-                      </select>
+                        onChange={(val) => setLeadStatus(val as LeadStatus)}
+                        options={[
+                          { label: "Novo", value: "novo" },
+                          { label: "Em contato", value: "em_contato" },
+                          { label: "Qualificado (exige diagnóstico)", value: "qualificado" },
+                          { label: "Descartado / Perdido (exige motivo)", value: "descartado" },
+                        ]}
+                      />
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
                         Etapa do Funil Kanban
                       </label>
-                      <select
+                      <SumiosSelect
                         value={columnId}
-                        onChange={(e) => setColumnId(e.target.value)}
-                        className="w-full bg-white border border-[#eef0f6] rounded-xl px-3.5 py-2 text-xs font-bold outline-none"
-                      >
-                        {columns.map((col) => (
-                          <option key={col.id} value={col.id}>
-                            {col.title}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setColumnId(val)}
+                        options={columns.map((col) => ({ label: col.title, value: col.id }))}
+                      />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
-                        Temperatura
-                      </label>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(["frio", "morno", "quente"] as const).map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => setTemperature(t)}
-                            className={`py-1.5 rounded-xl text-xs font-bold capitalize border cursor-pointer ${
-                              temperature === t
-                                ? t === "quente"
-                                  ? "bg-red-500 text-white border-red-500"
-                                  : t === "morno"
-                                  ? "bg-amber-400 text-white border-amber-400"
-                                  : "bg-sky-500 text-white border-sky-500"
-                                : "bg-white border-[#eef0f6] text-[#64748b]"
-                            }`}
-                          >
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
-                        Lead Score ({leadScore}/100)
-                      </label>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={leadScore}
-                        onChange={(e) => setLeadScore(Number(e.target.value))}
-                        className="w-full accent-[#6c63ff] mt-2"
-                      />
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
+                      Temperatura
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(["frio", "morno", "quente"] as const).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setTemperature(t)}
+                          className={`py-1.5 rounded-xl text-xs font-bold capitalize border cursor-pointer ${
+                            temperature === t
+                              ? t === "quente"
+                                ? "bg-red-500 text-white border-red-500"
+                                : t === "morno"
+                                ? "bg-amber-400 text-white border-amber-400"
+                                : "bg-sky-500 text-white border-sky-500"
+                              : "bg-white border-[#eef0f6] text-[#64748b]"
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -1211,27 +1280,24 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                         <span className="text-[10px] text-[#6c63ff]">Obrigatório para Qualificado *</span>
                       )}
                     </p>
-                    <input
-                      type="text"
+                    <AutoResizeTextarea
                       placeholder="Dor principal identificada"
                       value={diagnosticPain}
-                      onChange={(e) => setDiagnosticPain(e.target.value)}
-                      className="w-full bg-[#f8f9fc] border border-[#eef0f6] rounded-xl px-3 py-1.5 text-xs outline-none"
+                      onChange={setDiagnosticPain}
+                      className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:border-[#6c63ff] rounded-xl px-3 py-2 text-xs outline-none"
                     />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <AutoResizeTextarea
                         placeholder="Orçamento estimado"
                         value={diagnosticBudget}
-                        onChange={(e) => setDiagnosticBudget(e.target.value)}
-                        className="bg-[#f8f9fc] border border-[#eef0f6] rounded-xl px-3 py-1.5 text-xs outline-none"
+                        onChange={setDiagnosticBudget}
+                        className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:border-[#6c63ff] rounded-xl px-3 py-2 text-xs outline-none"
                       />
-                      <input
-                        type="text"
+                      <AutoResizeTextarea
                         placeholder="Prazo / urgência"
                         value={diagnosticDeadline}
-                        onChange={(e) => setDiagnosticDeadline(e.target.value)}
-                        className="bg-[#f8f9fc] border border-[#eef0f6] rounded-xl px-3 py-1.5 text-xs outline-none"
+                        onChange={setDiagnosticDeadline}
+                        className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:border-[#6c63ff] rounded-xl px-3 py-2 text-xs outline-none"
                       />
                     </div>
                   </div>
@@ -1241,18 +1307,15 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                       <label className="block text-[11px] font-bold text-red-600 uppercase mb-1">
                         Motivo de Descarte / Perda (Lista Fechada) *
                       </label>
-                      <select
+                      <SumiosSelect
                         value={discardReason}
-                        onChange={(e) => setDiscardReason(e.target.value)}
-                        className="w-full bg-white border border-red-200 rounded-xl px-3.5 py-2 text-xs font-bold outline-none"
-                      >
-                        <option value="">Selecione o motivo...</option>
-                        {DISCARD_REASONS.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setDiscardReason(val)}
+                        placeholder="Selecione o motivo..."
+                        options={[
+                          { label: "Selecione o motivo...", value: "" },
+                          ...DISCARD_REASONS.map((r) => ({ label: r, value: r })),
+                        ]}
+                      />
                     </div>
                   )}
 
@@ -1260,113 +1323,19 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                     <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
                       Observações Gerais
                     </label>
-                    <textarea
-                      rows={2}
+                    <AutoResizeTextarea
+                      minRows={2}
+                      placeholder="Anotações e contexto adicional do lead..."
                       value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      className="w-full bg-white border border-[#eef0f6] rounded-xl px-3 py-2 text-xs outline-none resize-none"
+                      onChange={setNotes}
+                      className="w-full bg-white border border-[#eef0f6] focus:border-[#6c63ff] rounded-xl px-3 py-2 text-xs outline-none"
                     />
                   </div>
                 </div>
               )}
 
-              {/* PASSO 5: GOVERNANÇA E LGPD */}
+              {/* PASSO 5: CLASSIFICAÇÃO E CAMPOS PERSONALIZADOS */}
               {step === 5 && (
-                <div className="space-y-3">
-                  <div
-                    className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-                      commStatus.allowed
-                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                        : "bg-red-50 border-red-200 text-red-700"
-                    }`}
-                  >
-                    {commStatus.allowed ? (
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>
-                      {commStatus.allowed
-                        ? "Disparos de e-mail, cadências e automações liberados (Opt-in ativo)."
-                        : commStatus.reason}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="bg-white border border-[#eef0f6] rounded-xl p-3 flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-[#18181b]">Opt-in de Comunicação</p>
-                        <p className="text-[11px] text-[#64748b]">Autorizou contato ativo</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !optIn;
-                          setOptIn(next);
-                          if (next && !consentAt) {
-                            setConsentAt(new Date().toISOString().slice(0, 10));
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                          optIn ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {optIn ? "Sim" : "Não"}
-                      </button>
-                    </div>
-
-                    <div className="bg-white border border-[#eef0f6] rounded-xl p-3 flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-[#18181b]">Não perturbe (DNC)</p>
-                        <p className="text-[11px] text-[#64748b]">Bloqueia automações</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setDoNotDisturb((v) => !v)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                          doNotDisturb ? "bg-red-600 text-white" : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {doNotDisturb ? "Ativo (Bloq.)" : "Inativo"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
-                        Base Legal / Origem do Consentimento
-                      </label>
-                      <select
-                        value={legalBasis}
-                        onChange={(e) => setLegalBasis(e.target.value)}
-                        className="w-full bg-white border border-[#eef0f6] rounded-xl px-3.5 py-2 text-xs outline-none"
-                      >
-                        <option value="">Selecionar...</option>
-                        {LEGAL_BASES.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
-                        Data do Aceite
-                      </label>
-                      <input
-                        type="date"
-                        value={consentAt}
-                        onChange={(e) => setConsentAt(e.target.value)}
-                        className="w-full bg-white border border-[#eef0f6] rounded-xl px-3.5 py-2 text-xs outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PASSO 6: CLASSIFICAÇÃO E CAMPOS PERSONALIZADOS */}
-              {step === 6 && (
                 <div className="space-y-4">
                   <div>
                     <label className="block text-[11px] font-bold text-[#64748b] uppercase mb-1">
@@ -1439,18 +1408,18 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                             onChange={(e) => setNewFieldLabel(e.target.value)}
                             className="bg-[#f8f9fc] border border-[#eef0f6] rounded-lg px-2.5 py-1.5 text-xs outline-none"
                           />
-                          <select
+                          <SumiosSelect
                             value={newFieldType}
-                            onChange={(e) => setNewFieldType(e.target.value as CustomFieldType)}
-                            className="bg-[#f8f9fc] border border-[#eef0f6] rounded-lg px-2.5 py-1.5 text-xs outline-none"
-                          >
-                            <option value="text">Texto</option>
-                            <option value="number">Número</option>
-                            <option value="currency">Moeda (R$)</option>
-                            <option value="date">Data</option>
-                            <option value="single_select">Seleção única</option>
-                            <option value="multi_select">Seleção múltipla</option>
-                          </select>
+                            onChange={(val) => setNewFieldType(val as CustomFieldType)}
+                            options={[
+                              { label: "Texto", value: "text" },
+                              { label: "Número", value: "number" },
+                              { label: "Moeda (R$)", value: "currency" },
+                              { label: "Data", value: "date" },
+                              { label: "Seleção única", value: "single_select" },
+                              { label: "Seleção múltipla", value: "multi_select" },
+                            ]}
+                          />
                         </div>
                         {(newFieldType === "single_select" || newFieldType === "multi_select") && (
                           <input
@@ -1479,20 +1448,17 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                             {def.label}
                           </label>
                           {def.type === "single_select" ? (
-                            <select
+                            <SumiosSelect
                               value={String(val || "")}
-                              onChange={(e) =>
-                                setCustomFields((prev) => ({ ...prev, [def.id]: e.target.value }))
+                              onChange={(v) =>
+                                setCustomFields((prev) => ({ ...prev, [def.id]: v }))
                               }
-                              className="w-full bg-white border border-[#eef0f6] rounded-xl px-3 py-1.5 text-xs outline-none"
-                            >
-                              <option value="">Selecionar...</option>
-                              {(def.options || []).map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
+                              placeholder="Selecionar..."
+                              options={[
+                                { label: "Selecionar...", value: "" },
+                                ...(def.options || []).map((opt) => ({ label: opt, value: opt })),
+                              ]}
+                            />
                           ) : def.type === "multi_select" ? (
                             <div className="flex flex-wrap gap-1.5">
                               {(def.options || []).map((opt) => {
@@ -1580,10 +1546,10 @@ export const LeadModal: React.FC<LeadModalProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                {step < 6 && (
+                {step < 5 && (
                   <button
                     type="button"
-                    onClick={() => setStep((s) => Math.min(6, s + 1))}
+                    onClick={() => setStep((s) => Math.min(5, s + 1))}
                     className="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-[#f1effe] hover:bg-[#e5e0fd] text-xs font-bold text-[#6c63ff] cursor-pointer"
                   >
                     <span>Próximo passo</span>
@@ -1603,6 +1569,8 @@ export const LeadModal: React.FC<LeadModalProps> = ({
               leadId={leadToEdit?.id}
               companyId={companyId || leadToEdit?.companyId}
               ownerName={ownerName}
+              clientName={clientName || leadToEdit?.clientName}
+              leadTitle={title || leadToEdit?.title}
             />
           </div>
         </div>

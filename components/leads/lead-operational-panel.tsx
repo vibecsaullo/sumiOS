@@ -34,6 +34,8 @@ interface LeadOperationalPanelProps {
   leadId?: string;
   companyId?: string;
   ownerName?: string;
+  clientName?: string;
+  leadTitle?: string;
 }
 
 type OpTab = "activity" | "timeline" | "deals";
@@ -50,6 +52,8 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
   leadId,
   companyId,
   ownerName,
+  clientName,
+  leadTitle,
 }) => {
   const [tab, setTab] = useState<OpTab>("activity");
   const [activities, setActivities] = useState<CrmActivity[]>([]);
@@ -128,14 +132,17 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
   const handleAddActivity = () => {
     if (!actDate || !actTime) return;
     const label = ACTIVITY_LABELS[actType].label;
-    upsertCrmActivity({
-      leadId,
-      type: actType,
-      title: actTitle.trim() || `${label} agendada`,
-      dueDate: actDate,
-      dueTime: actTime,
-      status: "pending",
-    });
+    upsertCrmActivity(
+      {
+        leadId,
+        type: actType,
+        title: actTitle.trim() || `${label} agendada`,
+        dueDate: actDate,
+        dueTime: actTime,
+        status: "pending",
+      },
+      { clientName, leadTitle }
+    );
     appendCrmTimelineEvent({
       leadId,
       type: "system",
@@ -147,11 +154,14 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
   };
 
   const handleCompleteActivity = (act: CrmActivity) => {
-    upsertCrmActivity({
-      ...act,
-      status: "completed",
-      completedAt: new Date().toISOString(),
-    });
+    upsertCrmActivity(
+      {
+        ...act,
+        status: "completed",
+        completedAt: new Date().toISOString(),
+      },
+      { clientName, leadTitle }
+    );
     appendCrmTimelineEvent({
       leadId,
       type:
