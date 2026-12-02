@@ -1829,7 +1829,7 @@ export default function WhatsAppPage() {
                 ...l,
                 ...payload,
                 whatsappChatId: activeChatId || l.whatsappChatId,
-                phone: l.phone || contactPhone,
+                phone: payload.phone || l.phone || contactPhone,
                 updatedAt: todayStr,
               }
             : l
@@ -1841,7 +1841,7 @@ export default function WhatsAppPage() {
           id: `lead-${Date.now()}`,
           updatedAt: todayStr,
           whatsappChatId: activeChatId || undefined,
-          phone: contactPhone || undefined,
+          phone: payload.phone || contactPhone || undefined,
         };
         persistLeads([newLead, ...leadsData]);
       }

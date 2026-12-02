@@ -321,13 +321,8 @@ export default function LeadsPage() {
       } catch {}
     } else {
       const newLead: Lead = {
+        ...leadData,
         id: `lead-${Date.now()}`,
-        title: leadData.title,
-        clientName: leadData.clientName,
-        value: leadData.value,
-        columnId: leadData.columnId,
-        source: leadData.source,
-        notes: leadData.notes,
         updatedAt: "Agora",
       };
       setLeads((prev) => [newLead, ...prev]);
