@@ -96,6 +96,36 @@ const COMPANY_SIZES = [
   "Grande / Demais (250+ func.)",
 ];
 
+interface WaDirectoryEntry {
+  id: string;
+  name: string;
+  digits: string;
+}
+
+function normalizeContactName(raw?: string): string {
+  return (raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function splitDdiAndLocalPhone(
+  rawPhone?: string | null,
+  fallbackDdi = "+55"
+): { ddi: string; local: string } {
+  const clean = (rawPhone || "").replace(/\D/g, "");
+  if (!clean) return { ddi: fallbackDdi, local: "" };
+  const sortedDdis = [...DDI_OPTIONS].sort((a, b) => b.length - a.length);
+  for (const d of sortedDdis) {
+    const dDigits = d.replace(/\D/g, "");
+    if (clean.startsWith(dDigits) && clean.length >= dDigits.length + 8) {
+      return { ddi: d, local: clean.slice(dDigits.length) };
+    }
+  }
+  return { ddi: fallbackDdi, local: clean };
+}
+
 export const LeadModal: React.FC<LeadModalProps> = ({
   isOpen,
   onClose,
@@ -116,6 +146,10 @@ export const LeadModal: React.FC<LeadModalProps> = ({
   const [email, setEmail] = useState("");
   const [phoneDdi, setPhoneDdi] = useState("+55");
   const [phone, setPhone] = useState("");
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [matchedWaChatId, setMatchedWaChatId] = useState<string>("");
+  const [waDirectory, setWaDirectory] = useState<WaDirectoryEntry[]>([]);
+  const [waDirectoryLoaded, setWaDirectoryLoaded] = useState(false);
   const [roleTitle, setRoleTitle] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
 
@@ -179,17 +213,52 @@ export const LeadModal: React.FC<LeadModalProps> = ({
     setStep(1);
     setFormError(null);
     setCnpjFeedback(null);
+    setPhoneTouched(false);
 
     const loadedCompanies = loadCrmCompanies();
     setCompanies(loadedCompanies);
     setCustomFieldDefs(loadCustomFieldDefinitions());
 
+    // Carregar diretório real do WhatsApp (contatos + conversas) para reconhecimento automático
+    let cancelled = false;
+    setWaDirectoryLoaded(false);
+    Promise.all([
+      fetch("/api/whatsapp/chats").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch("/api/whatsapp/contacts").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([chatsData, contactsData]) => {
+      if (cancelled) return;
+      const rawChats: any[] = Array.isArray(chatsData) ? chatsData : chatsData?.chats || [];
+      const rawContacts: any[] = Array.isArray(contactsData) ? contactsData : [];
+      const byDigits = new Map<string, WaDirectoryEntry>();
+      for (const item of [...rawChats, ...rawContacts]) {
+        const id = String(item?.id || "");
+        if (!id || id.endsWith("@g.us") || id.endsWith("@lid")) continue;
+        const digits = String(item?.number || id.split("@")[0] || "").replace(/\D/g, "");
+        const name = String(item?.name || "").trim();
+        if (digits.length < 8) continue;
+        const key = digits.slice(-8);
+        const existing = byDigits.get(key);
+        if (!existing || (/^\d+$/.test(existing.name) && name && !/^\d+$/.test(name))) {
+          byDigits.set(key, { id, name: name || digits, digits });
+        }
+      }
+      setWaDirectory(Array.from(byDigits.values()));
+      setWaDirectoryLoaded(true);
+    });
+
     if (leadToEdit) {
       setTitle(leadToEdit.title || "");
       setClientName(leadToEdit.clientName || "");
       setEmail(leadToEdit.email || "");
-      setPhoneDdi(leadToEdit.phoneDdi || "+55");
-      setPhone(leadToEdit.phone || "");
+      const rawPhoneOrJid =
+        leadToEdit.phone ||
+        (leadToEdit.whatsappChatId && !leadToEdit.whatsappChatId.endsWith("@lid")
+          ? leadToEdit.whatsappChatId.split("@")[0]
+          : "");
+      const parsedPhone = splitDdiAndLocalPhone(rawPhoneOrJid, leadToEdit.phoneDdi || "+55");
+      setPhoneDdi(parsedPhone.ddi);
+      setPhone(parsedPhone.local);
+      setMatchedWaChatId(leadToEdit.whatsappChatId || "");
       setRoleTitle(leadToEdit.roleTitle || "");
       setLinkedinUrl(leadToEdit.linkedinUrl || "");
 
@@ -237,6 +306,7 @@ export const LeadModal: React.FC<LeadModalProps> = ({
       setEmail("");
       setPhoneDdi("+55");
       setPhone("");
+      setMatchedWaChatId("");
       setRoleTitle("");
       setLinkedinUrl("");
 
@@ -288,7 +358,34 @@ export const LeadModal: React.FC<LeadModalProps> = ({
       setTags([]);
       setCustomFields({});
     }
+    return () => {
+      cancelled = true;
+    };
   }, [leadToEdit, defaultColumnId, defaultClientName, columns, isOpen]);
+
+  // Preenchimento automático do WhatsApp quando o nome do contato corresponde exatamente a 1 contato existente no WhatsApp
+  useEffect(() => {
+    if (!isOpen || !waDirectoryLoaded || phoneTouched || phone.trim()) return;
+    const normClient = normalizeContactName(clientName);
+    if (normClient.length < 3) return;
+    const matches = waDirectory.filter((w) => normalizeContactName(w.name) === normClient);
+    if (matches.length === 1) {
+      const m = matches[0];
+      const parsed = splitDdiAndLocalPhone(m.digits, "+55");
+      setPhoneDdi(parsed.ddi);
+      setPhone(parsed.local);
+      setMatchedWaChatId(m.id);
+    }
+  }, [isOpen, waDirectoryLoaded, waDirectory, clientName, phoneTouched, phone]);
+
+  // Reconhecimento em tempo real se o telefone/contato existe na lista do WhatsApp
+  const waMatchInfo = useMemo(() => {
+    const cleanDigits = phone.replace(/\D/g, "");
+    if (!waDirectoryLoaded || cleanDigits.length < 8) return null;
+    const suffix = cleanDigits.slice(-8);
+    const found = waDirectory.find((w) => w.digits.slice(-8) === suffix);
+    return found ? { exists: true as const, entry: found } : { exists: false as const };
+  }, [waDirectoryLoaded, waDirectory, phone]);
 
   // Deduplicação em tempo real por e-mail/telefone
   const duplicateLead = useMemo(() => {
@@ -464,6 +561,13 @@ export const LeadModal: React.FC<LeadModalProps> = ({
     }
 
     const parsedValue = parseFloat(value.replace(/\D/g, "")) || 0;
+    const rawLocalDigits = phone.replace(/\D/g, "");
+    const ddiDigits = phoneDdi.replace(/\D/g, "");
+    const fullPhoneDigits = rawLocalDigits
+      ? rawLocalDigits.startsWith(ddiDigits) && rawLocalDigits.length >= ddiDigits.length + 8
+        ? rawLocalDigits
+        : `${ddiDigits}${rawLocalDigits}`
+      : "";
 
     onSave({
       id: leadToEdit?.id,
@@ -473,8 +577,11 @@ export const LeadModal: React.FC<LeadModalProps> = ({
       columnId: columnId || columns[0]?.id || "",
       source: attributionChannel || "Orgânico",
       notes: notes.trim(),
-      whatsappChatId: leadToEdit?.whatsappChatId,
-      phone: phone.trim(),
+      whatsappChatId:
+        (waMatchInfo?.exists ? waMatchInfo.entry.id : "") ||
+        matchedWaChatId ||
+        leadToEdit?.whatsappChatId,
+      phone: fullPhoneDigits || phone.trim(),
       email: email.trim(),
       phoneDdi,
       roleTitle: roleTitle.trim(),
@@ -653,10 +760,31 @@ export const LeadModal: React.FC<LeadModalProps> = ({
                           type="tel"
                           placeholder="(11) 99999-9999"
                           value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
+                          onChange={(e) => {
+                            setPhoneTouched(true);
+                            setPhone(e.target.value);
+                          }}
                           className="flex-1 min-w-0 bg-white border border-[#eef0f6] focus:border-[#6c63ff] rounded-xl px-3 py-2 text-sm outline-none"
                         />
                       </div>
+                      {waMatchInfo && (
+                        <p
+                          className={`text-[10.5px] font-semibold mt-1 flex items-center gap-1 ${
+                            waMatchInfo.exists ? "text-emerald-600" : "text-[#64748b]"
+                          }`}
+                        >
+                          {waMatchInfo.exists ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              <span>
+                                Encontrado no WhatsApp ({waMatchInfo.entry.name})
+                              </span>
+                            </>
+                          ) : (
+                            <span>Não encontrado na lista de contatos do WhatsApp</span>
+                          )}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
