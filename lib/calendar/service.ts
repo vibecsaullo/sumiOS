@@ -441,7 +441,7 @@ export async function updateCalendarEvent(
     nextOwnerId !== existing.owner_id ||
     (existing.status !== nextStatus && nextStatus !== "cancelled" && nextStatus !== "no_show");
 
-  if (timeOrOwnerChanged && nextStatus !== "cancelled" && nextStatus !== "no_show") {
+  if (nextKind !== "task" && timeOrOwnerChanged && nextStatus !== "cancelled" && nextStatus !== "no_show") {
     const conflictCheck = await checkCalendarConflict(ctx, {
       ownerId: nextOwnerId,
       startAt: nextStartIso,

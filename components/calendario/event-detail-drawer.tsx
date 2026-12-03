@@ -21,7 +21,9 @@ import type { Lead } from "@/components/leads/types";
 import { getEventLocalRange } from "@/lib/calendar/layout";
 import {
   CALENDAR_STATUS_LIST,
+  CALENDAR_TASK_PHASE_META,
   getCalendarStatusMeta,
+  getCalendarTaskPhase,
 } from "./status-config";
 
 interface EventDetailDrawerProps {
@@ -46,6 +48,9 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   if (!event) return null;
 
   const isBlock = event.kind === "block";
+  const isTask = event.kind === "task";
+  const taskPhase = isTask ? getCalendarTaskPhase(event) : null;
+  const taskPhaseMeta = taskPhase ? CALENDAR_TASK_PHASE_META[taskPhase] : null;
   const range = getEventLocalRange(event);
   const currentStatusMeta = getCalendarStatusMeta(event.status, event.completed);
   const currentStatus = currentStatusMeta.value;
@@ -85,12 +90,20 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                   {isBlock ? <Ban className="w-3 h-3" /> : <CalendarIcon className="w-3 h-3" />}
                   <span>{isBlock ? "Bloqueio de Horário" : event.category || "Compromisso"}</span>
                 </span>
-                {!isBlock && (
+                {!isBlock && !isTask && (
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${currentStatusMeta.badgeClass}`}
                   >
                     <CurrentStatusIcon className="w-3 h-3" />
                     <span>{currentStatusMeta.label}</span>
+                  </span>
+                )}
+                {isTask && taskPhaseMeta && (
+                  <span
+                    style={{ backgroundColor: taskPhaseMeta.bg, color: taskPhaseMeta.text }}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold"
+                  >
+                    <span>{taskPhaseMeta.label}</span>
                   </span>
                 )}
               </div>
@@ -144,8 +157,41 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
             )}
           </div>
 
+          {/* Ação rápida de fase para Tarefa */}
+          {isTask && taskPhaseMeta && (
+            <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-2xl p-4 space-y-3">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                Fase da Tarefa
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onStatusChange(event, "scheduled")}
+                  className={`py-2.5 px-3 rounded-full text-xs font-bold border cursor-pointer transition-all ${
+                    taskPhase !== "completed"
+                      ? "bg-[#fafa33] text-[#787100] border-[#e5e515]"
+                      : "bg-white text-[#64748b] border-[#eef0f6]"
+                  }`}
+                >
+                  Em andamento
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStatusChange(event, "completed")}
+                  className={`py-2.5 px-3 rounded-full text-xs font-bold border cursor-pointer transition-all ${
+                    taskPhase === "completed"
+                      ? "bg-[#5ee67e] text-[#14532d] border-[#34d399]"
+                      : "bg-white text-[#64748b] border-[#eef0f6]"
+                  }`}
+                >
+                  Concluído
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Troca Rápida de Status */}
-          {!isBlock && (
+          {!isBlock && !isTask && (
             <div className="space-y-2">
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">
                 Troca Rápida de Status

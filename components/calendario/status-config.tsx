@@ -20,11 +20,13 @@ import {
 } from "lucide-react";
 import type { CalendarEvent, CalendarEventStatus, CalendarTaskPhase } from "./types";
 
-export function getCalendarTaskPhase(ev: Pick<CalendarEvent, "completed" | "status" | "end_at" | "start_at" | "date" | "time">): CalendarTaskPhase {
+export function getCalendarTaskPhase(ev: Pick<CalendarEvent, "completed" | "status" | "end_at" | "start_at" | "date" | "time" | "all_day">): CalendarTaskPhase {
   if (ev.completed || ev.status === "completed") {
     return "completed";
   }
-  const deadlineIso = ev.end_at || ev.start_at || (ev.date ? `${ev.date}T${ev.time || "23:59"}:00` : "");
+  const deadlineIso = ev.all_day
+    ? ev.end_at || (ev.date ? `${ev.date}T23:59:59` : "")
+    : ev.start_at || ev.end_at || (ev.date ? `${ev.date}T${ev.time || "23:59"}:00` : "");
   if (deadlineIso) {
     const deadlineMs = new Date(deadlineIso).getTime();
     if (Number.isFinite(deadlineMs) && deadlineMs < Date.now()) {

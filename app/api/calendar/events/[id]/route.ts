@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(
   request: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> | { id: string } }
 ) {
   const auth = await requireOrgContext(["owner", "admin", "member"]);
   if (!auth.ok) {
@@ -14,8 +14,9 @@ export async function PATCH(
   }
 
   try {
+    const { id } = await Promise.resolve(context.params);
     const body = await request.json();
-    const res = await updateCalendarEvent(auth.ctx, context.params.id, body);
+    const res = await updateCalendarEvent(auth.ctx, id, body);
     if (!res.ok) {
       return NextResponse.json(
         {
@@ -42,7 +43,7 @@ export async function PATCH(
 
 export async function DELETE(
   _request: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> | { id: string } }
 ) {
   const auth = await requireOrgContext(["owner", "admin", "member"]);
   if (!auth.ok) {
@@ -50,7 +51,8 @@ export async function DELETE(
   }
 
   try {
-    const res = await deleteCalendarEvent(auth.ctx, context.params.id);
+    const { id } = await Promise.resolve(context.params);
+    const res = await deleteCalendarEvent(auth.ctx, id);
     if (!res.ok) {
       return NextResponse.json({ success: false, error: res.error }, { status: 500 });
     }
