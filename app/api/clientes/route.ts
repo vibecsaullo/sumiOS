@@ -1,0 +1,88 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import {
+  createOrUpdateClientInDb,
+  queryClientsServerSideInDb,
+} from "@/lib/clients/repository";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  try {
+    const userId = (await getAuthenticatedUserId()) || "anon";
+    const { searchParams } = new URL(req.url);
+
+    const tagsParam = searchParams.get("tags") || "";
+    const result = await queryClientsServerSideInDb(userId, {
+      page: Number(searchParams.get("page") || 1),
+      pageSize: Number(searchParams.get("pageSize") || 25),
+      q: searchParams.get("q") || "",
+      status: searchParams.get("status") || "todos",
+      ownerId: searchParams.get("ownerId") || "",
+      originChannel: searchParams.get("originChannel") || "all",
+      tags: tagsParam ? tagsParam.split(",").map((s) => s.trim()).filter(Boolean) : [],
+      tagMode: searchParams.get("tagMode") === "all" ? "all" : "any",
+      hasWhatsapp: (searchParams.get("hasWhatsapp") as any) || "all",
+      hasEmail: (searchParams.get("hasEmail") as any) || "all",
+      inactiveDays: Number(searchParams.get("inactiveDays") || 0),
+      periodFrom: searchParams.get("periodFrom") || undefined,
+      periodTo: searchParams.get("periodTo") || undefined,
+      sortBy: (searchParams.get("sortBy") as any) || "created_at",
+      sortDir: searchParams.get("sortDir") === "asc" ? "asc" : "desc",
+      trash: searchParams.get("trash") === "1",
+      allMatchingIdsOnly: searchParams.get("allIds") === "1",
+    });
+
+    return NextResponse.json(result);
+  } catch (err: any) {
+    return NextResponse.json(
+      { clients: [], totalActive: 0, filteredTotal: 0, newInPeriod: 0, error: err?.message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const userId = (await getAuthenticatedUserId()) || "anon";
+    const body = await req.json();
+    const res = await createOrUpdateClientInDb(userId, body);
+    if (!res.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: res.error,
+          duplicateConflict: res.duplicateConflict,
+        },
+        { status: res.status }
+      );
+    }
+    return NextResponse.json({ success: true, client: res.client }, { status: res.status });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err?.message }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const userId = (await getAuthenticatedUserId()) || "anon";
+    const body = await req.json();
+    if (!body.id) {
+      return NextResponse.json({ error: "id obrigatório" }, { status: 400 });
+    }
+    const res = await createOrUpdateClientInDb(userId, body);
+    if (!res.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: res.error,
+          duplicateConflict: res.duplicateConflict,
+        },
+        { status: res.status }
+      );
+    }
+    return NextResponse.json({ success: true, client: res.client });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, error: err?.message }, { status: 500 });
+  }
+}

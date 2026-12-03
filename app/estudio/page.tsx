@@ -20,6 +20,11 @@ import {
   ChevronRight,
   MoreVertical,
   Paperclip,
+  Download,
+  RotateCcw,
+  Flag,
+  Info,
+  Briefcase,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -52,7 +57,8 @@ export default function EstudioPage() {
   const [projects, setProjects] = useState<StudioProject[]>(() => buildDefaultProjects());
   const [hasLoaded, setHasLoaded] = useState(false);
 
-  const [viewMode, setViewMode] = useState<"quadro" | "lista" | "linha">("quadro");
+  const [viewMode, setViewMode] = useState<"cards" | "quadro" | "lista" | "linha">("cards");
+  const [activeStageTab, setActiveStageTab] = useState<"all" | StudioColumnId>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState("todos");
   const [filterPayment, setFilterPayment] = useState("todos");
@@ -73,7 +79,47 @@ export default function EstudioPage() {
   const [dragOverColumnId, setDragOverColumnId] = useState<StudioColumnId | null>(null);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [clientToast, setClientToast] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
   const confirm = useConfirm();
+
+  const isUuid = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
+
+  const loadServerProjects = async (trashMode = showTrash) => {
+    try {
+      const qs = new URLSearchParams();
+      if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+      if (trashMode) qs.set("trash", "1");
+      const res = await fetch(`/api/projetos?${qs.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.projects) && (data.projects.length > 0 || trashMode)) {
+        const mapped: StudioProject[] = data.projects.map((p: any) => ({
+          id: p.id,
+          sourceLeadId: p.sourceLeadId || undefined,
+          title: p.title,
+          clientName: p.clientName || "",
+          columnId: (p.stageId || p.columnId || "iniciacao") as StudioColumnId,
+          projectType: p.projectType || "other",
+          amount: Number(p.amount || 0),
+          paidAmount: Number(p.paidAmount || 0),
+          paymentStatus: p.paymentStatus || "pendente",
+          startDate: p.startDate || getLocalDateStr(0),
+          dueDate: p.dueDate || getLocalDateStr(14),
+          priorityTag:
+            p.priority === "urgent"
+              ? "Urgente"
+              : p.healthStatus === "at_risk" || p.healthStatus === "overdue"
+              ? "Atenção"
+              : "Em dia",
+          deliverables: [],
+          notes: p.notes || "",
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+        }));
+        setProjects(mapped);
+      }
+    } catch {}
+  };
 
   const toggleProjectSelection = (id: string) => {
     setSelectedProjectIds((prev) =>
@@ -81,14 +127,30 @@ export default function EstudioPage() {
     );
   };
 
-  const handleBulkMoveProjects = (columnId: StudioColumnId) => {
+  const handleBulkMoveProjects = async (columnId: StudioColumnId) => {
+    const prevSnapshot = projects;
     const now = new Date().toISOString();
+    const targetIds = [...selectedProjectIds];
     setProjects((prev) =>
       prev.map((p) =>
-        selectedProjectIds.includes(p.id) ? { ...p, columnId, updatedAt: now } : p
+        targetIds.includes(p.id) ? { ...p, columnId, updatedAt: now } : p
       )
     );
     setSelectedProjectIds([]);
+
+    const dbIds = targetIds.filter(isUuid);
+    if (dbIds.length > 0) {
+      try {
+        const res = await fetch("/api/projetos/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectIds: dbIds, action: { type: "move_stage", stageId: columnId } }),
+        });
+        if (!res.ok) setProjects(prevSnapshot);
+      } catch {
+        setProjects(prevSnapshot);
+      }
+    }
   };
 
   const handleBulkPaymentProjects = (paymentStatus: "pago" | "pendente") => {
@@ -110,13 +172,48 @@ export default function EstudioPage() {
 
   const handleBulkDeleteProjects = async () => {
     const ok = await confirm({
-      title: "Tem certeza?",
-      description: `Deseja excluir ${selectedProjectIds.length} projeto(s) selecionado(s)?`,
-      confirmLabel: "Sim, excluir",
+      title: showTrash ? "Excluir permanentemente?" : "Mover para a Lixeira?",
+      description: `Deseja mover ${selectedProjectIds.length} projeto(s) selecionado(s) para a Lixeira? O cliente e a venda original serão preservados.`,
+      confirmLabel: "Sim, mover para Lixeira",
     });
     if (!ok) return;
-    setProjects((prev) => prev.filter((p) => !selectedProjectIds.includes(p.id)));
+    const prevSnapshot = projects;
+    const targetIds = [...selectedProjectIds];
+    setProjects((prev) => prev.filter((p) => !targetIds.includes(p.id)));
     setSelectedProjectIds([]);
+
+    const dbIds = targetIds.filter(isUuid);
+    if (dbIds.length > 0) {
+      try {
+        const res = await fetch("/api/projetos/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectIds: dbIds, action: { type: "soft_delete" } }),
+        });
+        if (!res.ok) setProjects(prevSnapshot);
+      } catch {
+        setProjects(prevSnapshot);
+      }
+    }
+  };
+
+  const handleBulkRestoreProjects = async () => {
+    const dbIds = selectedProjectIds.filter(isUuid);
+    if (dbIds.length === 0) return;
+    await fetch("/api/projetos/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectIds: dbIds, action: { type: "restore" } }),
+    });
+    setSelectedProjectIds([]);
+    loadServerProjects(true);
+  };
+
+  const handleExportCsv = () => {
+    const qs = new URLSearchParams();
+    if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+    if (selectedProjectIds.length > 0) qs.set("ids", selectedProjectIds.join(","));
+    window.open(`/api/projetos/export?${qs.toString()}`, "_blank");
   };
 
   const ensureClientExistsForProject = (project: {
@@ -166,9 +263,23 @@ export default function EstudioPage() {
     } catch {}
   };
 
-  // Load persisted data
+  // Load persisted data & URL filters
   useEffect(() => {
     try {
+      const sp = new URLSearchParams(window.location.search);
+      const qParam = sp.get("q");
+      const viewParam = sp.get("view");
+      const typeParam = sp.get("type");
+      const payParam = sp.get("payment");
+      const sortParam = sp.get("sort");
+      const trashParam = sp.get("trash") === "1";
+      if (qParam) setSearchQuery(qParam);
+      if (viewParam === "cards" || viewParam === "quadro" || viewParam === "lista" || viewParam === "linha") setViewMode(viewParam);
+      if (typeParam) setFilterType(typeParam);
+      if (payParam) setFilterPayment(payParam);
+      if (sortParam) setSortBy(sortParam);
+      if (trashParam) setShowTrash(true);
+
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -188,9 +299,24 @@ export default function EstudioPage() {
         const num = parseInt(savedGoal, 10);
         if (!isNaN(num) && num > 0) setMonthlyGoal(num);
       }
+      loadServerProjects(trashParam);
     } catch {}
     setHasLoaded(true);
   }, []);
+
+  // Sincronizar filtros na URL
+  useEffect(() => {
+    if (!hasLoaded || typeof window === "undefined") return;
+    const sp = new URLSearchParams();
+    if (searchQuery.trim()) sp.set("q", searchQuery.trim());
+    if (viewMode !== "cards") sp.set("view", viewMode);
+    if (filterType !== "todos") sp.set("type", filterType);
+    if (filterPayment !== "todos") sp.set("payment", filterPayment);
+    if (sortBy !== "padrao") sp.set("sort", sortBy);
+    if (showTrash) sp.set("trash", "1");
+    const nextUrl = sp.toString() ? `${window.location.pathname}?${sp.toString()}` : window.location.pathname;
+    window.history.replaceState(null, "", nextUrl);
+  }, [searchQuery, viewMode, filterType, filterPayment, sortBy, showTrash, hasLoaded]);
 
   useEffect(() => {
     if (!hasLoaded) return;
@@ -299,7 +425,7 @@ export default function EstudioPage() {
     setIsProjectModalOpen(true);
   };
 
-  const handleSaveProject = (
+  const handleSaveProject = async (
     data: Omit<StudioProject, "id" | "createdAt" | "updatedAt">
   ) => {
     const nowIso = new Date().toISOString();
@@ -311,6 +437,20 @@ export default function EstudioPage() {
             : p
         )
       );
+      if (isUuid(editingProject.id)) {
+        fetch(`/api/projetos/${editingProject.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: data.title,
+            clientName: data.clientName,
+            stageId: data.columnId,
+            dueDate: data.dueDate,
+            startDate: data.startDate,
+            notes: data.notes,
+          }),
+        }).catch(() => null);
+      }
 
       // Sincroniza alterações com a aba Leads (@sumios:leads-data-v2) se o card existir lá
       try {
@@ -343,13 +483,37 @@ export default function EstudioPage() {
         }
       } catch {}
     } else {
+      const tempId = `p-${Date.now()}`;
       const newProj: StudioProject = {
         ...data,
-        id: `p-${Date.now()}`,
+        id: tempId,
         createdAt: nowIso,
         updatedAt: nowIso,
       };
       setProjects((prev) => [newProj, ...prev]);
+      fetch("/api/projetos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: data.title,
+          clientName: data.clientName,
+          stageId: data.columnId,
+          projectType: data.projectType,
+          amount: data.amount,
+          startDate: data.startDate,
+          dueDate: data.dueDate,
+          notes: data.notes,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (res?.project?.id) {
+            setProjects((prev) =>
+              prev.map((p) => (p.id === tempId ? { ...p, id: res.project.id } : p))
+            );
+          }
+        })
+        .catch(() => null);
     }
 
     if (data.columnId === "finalizado") {
@@ -385,7 +549,8 @@ export default function EstudioPage() {
     setIsProjectModalOpen(true);
   };
 
-  const handleMoveColumn = (projectId: string, targetColumnId: StudioColumnId) => {
+  const handleMoveColumn = async (projectId: string, targetColumnId: StudioColumnId) => {
+    const prevSnapshot = projects;
     const nowIso = new Date().toISOString();
     const targetProject = projects.find((p) => p.id === projectId);
     setProjects((prev) =>
@@ -395,6 +560,18 @@ export default function EstudioPage() {
     );
     if (targetColumnId === "finalizado" && targetProject) {
       ensureClientExistsForProject(targetProject);
+    }
+    if (isUuid(projectId)) {
+      try {
+        const res = await fetch(`/api/projetos/${projectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stageId: targetColumnId }),
+        });
+        if (!res.ok) setProjects(prevSnapshot);
+      } catch {
+        setProjects(prevSnapshot);
+      }
     }
   };
 
@@ -414,10 +591,20 @@ export default function EstudioPage() {
     );
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteConfirm) return;
-    setProjects((prev) => prev.filter((p) => p.id !== deleteConfirm.id));
+    const idToDelete = deleteConfirm.id;
+    const prevSnapshot = projects;
+    setProjects((prev) => prev.filter((p) => p.id !== idToDelete));
     setDeleteConfirm(null);
+    if (isUuid(idToDelete)) {
+      try {
+        const res = await fetch(`/api/projetos/${idToDelete}`, { method: "DELETE" });
+        if (!res.ok) setProjects(prevSnapshot);
+      } catch {
+        setProjects(prevSnapshot);
+      }
+    }
   };
 
   const getTagBadgeClass = (tag?: StudioProject["priorityTag"]) => {
@@ -488,6 +675,19 @@ export default function EstudioPage() {
 
           {/* View Switcher Capsule */}
           <div className="flex items-center gap-1 bg-white border border-[#eef0f6] rounded-full p-1 ml-1 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setViewMode("cards")}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                viewMode === "cards"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+              }`}
+            >
+              <Briefcase className="w-3.5 h-3.5" strokeWidth={1.8} />
+              <span>Cards</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setViewMode("quadro")}
@@ -587,6 +787,32 @@ export default function EstudioPage() {
               { label: "Prazo mais próximo", value: "prazo" },
             ]}
           />
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !showTrash;
+              setShowTrash(next);
+              loadServerProjects(next);
+            }}
+            className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              showTrash
+                ? "bg-[#18181b] text-white border-[#18181b]"
+                : "bg-white text-[#475569] border-[#e2e8f0] hover:bg-[#f8f9fc]"
+            }`}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{showTrash ? "Sair da Lixeira" : "Lixeira"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="px-3.5 py-2 rounded-full border border-[#e2e8f0] bg-white text-[#475569] hover:bg-[#f8f9fc] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Exportar CSV</span>
+          </button>
         </div>
       </div>
 
@@ -674,6 +900,209 @@ export default function EstudioPage() {
           className="border border-[#eef0f6]"
         />
       </section>
+
+      {/* VIEW 0: CARDS (CLONE DO DESIGN OFFERS COM PALETA SUMIOS) */}
+      {viewMode === "cards" && (() => {
+        const tabProjects =
+          activeStageTab === "all"
+            ? filteredProjects
+            : filteredProjects.filter((p) => p.columnId === activeStageTab);
+
+        const stageTabs: Array<{
+          id: "all" | StudioColumnId;
+          label: string;
+          count: number;
+        }> = [
+          { id: "all", label: "Todos os projetos", count: filteredProjects.length },
+          ...STUDIO_COLUMNS.map((col) => ({
+            id: col.id,
+            label: col.title,
+            count: filteredProjects.filter((p) => p.columnId === col.id).length,
+          })),
+        ];
+
+        return (
+          <section className="space-y-0">
+            {/* Folder-style Pill Tabs */}
+            <div className="flex flex-wrap items-center gap-2 px-1 pb-3">
+              {stageTabs.map((tab) => {
+                const isActive = activeStageTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveStageTab(tab.id)}
+                    className={`flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-full border text-xs font-bold transition-all cursor-pointer ${
+                      isActive
+                        ? "bg-white border-[#eef0f6] text-[#18181b]"
+                        : "bg-[#f4f5f9] border-transparent text-[#64748b] hover:bg-white hover:text-[#18181b]"
+                    }`}
+                  >
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                        isActive ? "bg-[#6c63ff] text-white" : "bg-white text-[#64748b]"
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                    </span>
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                        isActive
+                          ? "bg-[#f1effe] text-[#6c63ff]"
+                          : "bg-white text-[#475569]"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Soft Container + 3-Column Card Grid */}
+            <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-[28px] p-4 sm:p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-extrabold text-[#18181b] tracking-tight">
+                  {stageTabs.find((t) => t.id === activeStageTab)?.label || "Todos os projetos"}
+                </h2>
+                <span className="text-xs font-semibold text-[#64748b]">
+                  {tabProjects.length} {tabProjects.length === 1 ? "projeto" : "projetos"}
+                </span>
+              </div>
+
+              {tabProjects.length === 0 ? (
+                <div className="bg-white border border-[#eef0f6] rounded-[24px] py-14 text-center">
+                  <p className="text-sm font-bold text-[#18181b]">Nenhum projeto nesta etapa</p>
+                  <p className="text-xs text-[#64748b] mt-1">
+                    Crie um novo projeto ou ajuste os filtros acima.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {tabProjects.map((project) => {
+                    const isSelected = selectedProjectIds.includes(project.id);
+                    const isFinalized = project.columnId === "finalizado";
+                    const priorityBadge =
+                      project.priorityTag === "Urgente"
+                        ? { label: "Urgente", cls: "bg-[#ffdcd5] text-[#7f1d1d]" }
+                        : project.priorityTag === "Atenção"
+                        ? { label: "Atenção", cls: "bg-[#ffe9a8] text-[#78350f]" }
+                        : isFinalized
+                        ? { label: "Entregue", cls: "bg-[#d8f3e5] text-[#14532d]" }
+                        : { label: "Em dia", cls: "bg-[#f1effe] text-[#6c63ff]" };
+
+                    const initials = (project.clientName || project.title || "PR")
+                      .split(" ")
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((w) => w[0]?.toUpperCase())
+                      .join("");
+
+                    return (
+                      <div
+                        key={project.id}
+                        className={`bg-white rounded-[24px] border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                          isSelected ? "border-[#6c63ff] ring-2 ring-[#6c63ff]/15" : "border-[#eef0f6]"
+                        }`}
+                      >
+                        {/* Card Header: Client Avatar + Name + Priority Flag Pill */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleProjectSelection(project.id)}
+                              className="w-4 h-4 rounded border-[#cbd5e1] accent-[#6c63ff] cursor-pointer shrink-0"
+                            />
+                            <div className="w-8 h-8 rounded-full bg-[#18181b] text-white flex items-center justify-center text-[11px] font-extrabold shrink-0">
+                              {initials || "PR"}
+                            </div>
+                            <span className="text-sm font-bold text-[#18181b] truncate">
+                              {project.clientName || "Cliente não informado"}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0 ${priorityBadge.cls}`}
+                          >
+                            <Flag className="w-3 h-3" />
+                            <span>{priorityBadge.label}</span>
+                          </span>
+                        </div>
+
+                        {/* 2-Column Metadata Boxes */}
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-2xl px-3 py-2.5">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#64748b]">
+                              <Briefcase className="w-3 h-3" />
+                              <span>Tipo · Valor</span>
+                            </div>
+                            <p className="text-xs font-extrabold text-[#18181b] mt-1 truncate">
+                              {PROJECT_TYPE_LABELS[project.projectType]} · {formatBRL(project.amount)}
+                            </p>
+                          </div>
+                          <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-2xl px-3 py-2.5">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#64748b]">
+                              <CalendarDays className="w-3 h-3" />
+                              <span>Prazo</span>
+                            </div>
+                            <p className="text-xs font-extrabold text-[#18181b] mt-1 truncate">
+                              {formatShortDate(project.dueDate)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Title + 2-Line Description */}
+                        <div>
+                          <h3 className="text-[15px] font-extrabold text-[#18181b] leading-snug line-clamp-1">
+                            {project.title}
+                          </h3>
+                          <p className="text-xs text-[#64748b] mt-1 leading-relaxed line-clamp-2 min-h-[36px]">
+                            {project.notes?.trim() ||
+                              `Etapa atual: ${
+                                STUDIO_COLUMNS.find((c) => c.id === project.columnId)?.title ||
+                                "Iniciação"
+                              }.`}
+                          </p>
+                        </div>
+
+                        {/* Bottom 2-Button Pill Row */}
+                        <div className="grid grid-cols-2 gap-2.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(project)}
+                            className="rounded-full bg-[#f4f5f9] hover:bg-[#eef0f6] text-[#18181b] text-xs font-bold py-2.5 px-3 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Info className="w-3.5 h-3.5" />
+                            <span>Ver detalhes</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleMoveColumn(
+                                project.id,
+                                isFinalized ? "desenvolvimento" : "finalizado"
+                              )
+                            }
+                            className={`rounded-full text-xs font-bold py-2.5 px-3 flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                              isFinalized
+                                ? "bg-[#d8f3e5] hover:bg-[#bbf7d0] text-[#14532d]"
+                                : "bg-[#18181b] hover:bg-[#27272a] text-white"
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{isFinalized ? "Reabrir" : "Finalizar"}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* VIEW 1: QUADRO (KANBAN + DRAG & DROP — MESMO DESIGN DE LEADS) */}
       {viewMode === "quadro" && (
@@ -1264,31 +1693,52 @@ export default function EstudioPage() {
         onSelectAll={() => setSelectedProjectIds(filteredProjects.map((p) => p.id))}
         onClear={() => setSelectedProjectIds([])}
       >
-        {STUDIO_COLUMNS.map((col) => (
+        {showTrash ? (
           <button
-            key={col.id}
             type="button"
-            onClick={() => handleBulkMoveProjects(col.id)}
-            className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            onClick={handleBulkRestoreProjects}
+            className="px-3 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            {col.title}
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Restaurar</span>
           </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => handleBulkPaymentProjects("pago")}
-          className="px-3 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-        >
-          Pago
-        </button>
-        <button
-          type="button"
-          onClick={handleBulkDeleteProjects}
-          className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-          <span>Excluir</span>
-        </button>
+        ) : (
+          <>
+            {STUDIO_COLUMNS.map((col) => (
+              <button
+                key={col.id}
+                type="button"
+                onClick={() => handleBulkMoveProjects(col.id)}
+                className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                {col.title}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => handleBulkPaymentProjects("pago")}
+              className="px-3 py-1.5 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              Pago
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleBulkDeleteProjects}
+              className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Excluir</span>
+            </button>
+          </>
+        )}
       </BulkActionBar>
     </div>
   );

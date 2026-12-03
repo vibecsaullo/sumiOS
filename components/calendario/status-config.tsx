@@ -18,7 +18,45 @@ import {
   Ban,
   type LucideIcon,
 } from "lucide-react";
-import type { CalendarEventStatus } from "./types";
+import type { CalendarEvent, CalendarEventStatus, CalendarTaskPhase } from "./types";
+
+export function getCalendarTaskPhase(ev: Pick<CalendarEvent, "completed" | "status" | "end_at" | "start_at" | "date" | "time">): CalendarTaskPhase {
+  if (ev.completed || ev.status === "completed") {
+    return "completed";
+  }
+  const deadlineIso = ev.end_at || ev.start_at || (ev.date ? `${ev.date}T${ev.time || "23:59"}:00` : "");
+  if (deadlineIso) {
+    const deadlineMs = new Date(deadlineIso).getTime();
+    if (Number.isFinite(deadlineMs) && deadlineMs < Date.now()) {
+      return "overdue";
+    }
+  }
+  return "waiting";
+}
+
+export const CALENDAR_TASK_PHASE_META: Record<
+  CalendarTaskPhase,
+  { label: string; bg: string; text: string; border: string }
+> = {
+  waiting: {
+    label: "Aguardando",
+    bg: "#fafa33",
+    text: "#787100",
+    border: "#e5e515",
+  },
+  completed: {
+    label: "Concluído",
+    bg: "#5ee67e",
+    text: "#14532d",
+    border: "#34d399",
+  },
+  overdue: {
+    label: "Passou da hora",
+    bg: "#e0312d",
+    text: "#450a0a",
+    border: "#dc2626",
+  },
+};
 
 export interface CalendarStatusMeta {
   value: CalendarEventStatus;

@@ -1,5 +1,6 @@
 export type CalendarViewMode = "day" | "week" | "month";
-export type CalendarEventKind = "appointment" | "block";
+export type CalendarEventKind = "appointment" | "block" | "task";
+export type CalendarTaskPhase = "waiting" | "completed" | "overdue";
 export type CalendarEventStatus =
   | "scheduled"
   | "confirmed"

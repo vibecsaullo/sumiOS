@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { handoffDealToProjectInDb } from "@/lib/projects/repository";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  try {
+    const userId = (await getAuthenticatedUserId()) || "anon";
+    const body = await req.json();
+    const res = await handoffDealToProjectInDb(userId, body);
+    if (!res.ok) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: res.error,
+          existingProject: res.existingProject,
+        },
+        { status: res.status }
+      );
+    }
+    return NextResponse.json({ success: true, project: res.project }, { status: res.status });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || "Erro no handoff do negócio para projeto." },
+      { status: 500 }
+    );
+  }
+}

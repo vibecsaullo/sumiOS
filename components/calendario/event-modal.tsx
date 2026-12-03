@@ -11,6 +11,7 @@ import {
   Clock,
   ChevronDown,
   Repeat,
+  CheckCircle2,
 } from "lucide-react";
 import type {
   CalendarEvent,
@@ -232,14 +233,25 @@ export const EventModal: React.FC<EventModalProps> = ({
     if (kind === "appointment" && !clientName.trim()) return;
 
     const sTime = allDay ? "00:00" : startTime || "10:00";
-    const eTime = allDay ? "23:59" : endTime > sTime ? endTime : addMinutesHm(sTime, 30);
+    const eTime = allDay
+      ? "23:59"
+      : kind === "task"
+      ? addMinutesHm(sTime, 30)
+      : endTime > sTime
+      ? endTime
+      : addMinutesHm(sTime, 30);
     const startLocal = new Date(`${date}T${sTime}:00`);
     const endLocal = new Date(`${date}T${eTime}:00`);
 
     onSave({
       id: eventToEdit?.id,
       title: title.trim(),
-      clientName: kind === "block" ? "Bloqueio de Agenda" : clientName.trim(),
+      clientName:
+        kind === "block"
+          ? "Bloqueio de Agenda"
+          : kind === "task"
+          ? clientName.trim() || "Tarefa"
+          : clientName.trim(),
       type: "meeting",
       date,
       time: sTime,
@@ -247,7 +259,7 @@ export const EventModal: React.FC<EventModalProps> = ({
       end_at: endLocal.toISOString(),
       kind,
       status: eventToEdit?.status || "scheduled",
-      category: kind === "block" ? "Bloqueio" : category,
+      category: kind === "block" ? "Bloqueio" : kind === "task" ? "Tarefa" : category,
       owner_name: ownerName.trim(),
       lead_id: kind === "appointment" && leadId ? leadId : null,
       all_day: allDay,
@@ -290,6 +302,8 @@ export const EventModal: React.FC<EventModalProps> = ({
                 ? "Editar evento"
                 : kind === "block"
                 ? "Bloquear horário"
+                : kind === "task"
+                ? "Nova tarefa"
                 : "Novo compromisso"}
             </h3>
             <p className="text-xs text-[#64748b] mt-0.5">
@@ -307,7 +321,7 @@ export const EventModal: React.FC<EventModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4 pt-4">
           {!eventToEdit && (
-            <div className="grid grid-cols-2 gap-2 bg-[#f4f5f9] p-1 rounded-full border border-[#eef0f6]">
+            <div className="grid grid-cols-3 gap-1.5 bg-[#f4f5f9] p-1 rounded-full border border-[#eef0f6]">
               <button
                 type="button"
                 onClick={() => {
@@ -326,6 +340,21 @@ export const EventModal: React.FC<EventModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setKind("task");
+                  if (title === "Horário Bloqueado") setTitle("");
+                }}
+                className={`py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  kind === "task"
+                    ? "bg-[#5ee67e] text-[#14532d] shadow-sm"
+                    : "text-[#64748b]"
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Tarefa</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setKind("block");
                   if (!title.trim()) setTitle("Horário Bloqueado");
                 }}
@@ -336,7 +365,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                 }`}
               >
                 <Ban className="w-3.5 h-3.5" />
-                <span>Bloqueio de Horário</span>
+                <span>Bloqueio</span>
               </button>
             </div>
           )}
@@ -344,7 +373,11 @@ export const EventModal: React.FC<EventModalProps> = ({
           {/* Título */}
           <div>
             <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
-              {kind === "block" ? "Motivo do Bloqueio *" : "Título do Compromisso *"}
+              {kind === "block"
+                ? "Motivo do Bloqueio *"
+                : kind === "task"
+                ? "Nome da Tarefa *"
+                : "Título do Compromisso *"}
             </label>
             <input
               type="text"
@@ -352,6 +385,8 @@ export const EventModal: React.FC<EventModalProps> = ({
               placeholder={
                 kind === "block"
                   ? "ex: Almoço, Foco, Indisponível"
+                  : kind === "task"
+                  ? "ex: Enviar proposta, Revisar contrato"
                   : "ex: Demonstração SumiOS, Reunião de Alinhamento"
               }
               value={title}
@@ -468,22 +503,31 @@ export const EventModal: React.FC<EventModalProps> = ({
             </button>
           </div>
 
-          {/* Horário de Início e Fim (Design System SumiOS) */}
+          {/* Horário de Início e Fim / Hora limite da Tarefa */}
           {!allDay && (
-            <div className="grid grid-cols-2 gap-3">
+            kind === "task" ? (
               <div>
                 <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
-                  Início
+                  Deve estar pronta às (Horário limite) *
                 </label>
                 <SumiosTimePicker value={startTime} onChange={handleStartTimeChange} />
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
-                  Fim
-                </label>
-                <SumiosTimePicker value={endTime} onChange={setEndTime} />
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                    Início
+                  </label>
+                  <SumiosTimePicker value={startTime} onChange={handleStartTimeChange} />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                    Fim
+                  </label>
+                  <SumiosTimePicker value={endTime} onChange={setEndTime} />
+                </div>
               </div>
-            </div>
+            )
           )}
 
           {/* Recorrência estilo Google Calendar */}

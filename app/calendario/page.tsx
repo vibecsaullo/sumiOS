@@ -24,7 +24,9 @@ import { EventModal } from "@/components/calendario/event-modal";
 import { EventDetailDrawer } from "@/components/calendario/event-detail-drawer";
 import { WaitlistDrawer } from "@/components/calendario/waitlist-drawer";
 import {
+  CALENDAR_TASK_PHASE_META,
   getCalendarStatusMeta,
+  getCalendarTaskPhase,
   getCategoryIcon,
   getFlatCardTheme,
 } from "@/components/calendario/status-config";
@@ -1209,6 +1211,49 @@ export default function CalendarioPage() {
                       </div>
                       <div className="space-y-1">
                         {dayEvents.slice(0, 3).map((ev) => {
+                          if (ev.kind === "task") {
+                            const phase = getCalendarTaskPhase(ev);
+                            const meta = CALENDAR_TASK_PHASE_META[phase];
+                            return (
+                              <div
+                                key={ev.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDetailEvent(ev);
+                                }}
+                                title={`${ev.title} · ${meta.label}${ev.time ? ` (${ev.time})` : ""}`}
+                                style={{
+                                  backgroundColor: meta.bg,
+                                  color: meta.text,
+                                }}
+                                className="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
+                              >
+                                <span className="truncate">
+                                  {ev.title}
+                                  {ev.time ? ` · ${ev.time}` : ""}
+                                </span>
+                                <button
+                                  type="button"
+                                  title={phase === "completed" ? "Reabrir tarefa" : "Marcar como concluída"}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleStatusChange(
+                                      ev,
+                                      phase === "completed" ? "scheduled" : "completed"
+                                    );
+                                  }}
+                                  className="shrink-0 cursor-pointer hover:scale-110 transition-transform"
+                                >
+                                  {phase === "overdue" ? (
+                                    <X className="w-3.5 h-3.5" strokeWidth={3} />
+                                  ) : (
+                                    <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          }
+
                           const st = getCalendarStatusMeta(ev.status, ev.completed);
                           const isBlock = ev.kind === "block";
                           const CategoryIcon = getCategoryIcon(ev.category, isBlock);
@@ -1457,9 +1502,6 @@ export default function CalendarioPage() {
                         {/* Cards posicionados matematicamente com Colisão Visual + Drag & Drop + Resize */}
                         {positioned.map((pos) => {
                           const ev = pos.event;
-                          const isBlock = ev.kind === "block";
-                          const st = getCalendarStatusMeta(ev.status, ev.completed);
-                          const CategoryIcon = getCategoryIcon(ev.category, isBlock);
                           const widthPct = 100 / pos.totalColumns;
                           const leftPct = pos.columnIndex * widthPct;
                           const localRange = getEventLocalRange(ev);
@@ -1467,6 +1509,63 @@ export default function CalendarioPage() {
                             2,
                             "0"
                           )}:${String(localRange.start.getMinutes()).padStart(2, "0")}`;
+
+                          if (ev.kind === "task") {
+                            const phase = getCalendarTaskPhase(ev);
+                            const meta = CALENDAR_TASK_PHASE_META[phase];
+                            return (
+                              <div
+                                key={ev.id}
+                                draggable
+                                onDragStart={() => {
+                                  draggedEventIdRef.current = ev.id;
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDetailEvent(ev);
+                                }}
+                                title={`${ev.title} · ${meta.label} (${timeLabel})`}
+                                style={{
+                                  top: `${pos.topPx + 3}px`,
+                                  height: `${Math.max(32, Math.min(44, pos.heightPx - 6))}px`,
+                                  left: `calc(${leftPct}% + 5px)`,
+                                  width: `calc(${widthPct}% - 10px)`,
+                                  backgroundColor: meta.bg,
+                                  color: meta.text,
+                                }}
+                                className="group absolute rounded-full px-3.5 py-1.5 flex items-center justify-between gap-2 overflow-hidden cursor-grab active:cursor-grabbing z-10 font-bold text-xs transition-opacity hover:opacity-95"
+                              >
+                                <span className="truncate">
+                                  {ev.title}
+                                  <span className="ml-1.5 opacity-75 font-semibold text-[11px]">
+                                    {timeLabel}
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  title={phase === "completed" ? "Reabrir tarefa" : "Marcar como concluída"}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleStatusChange(
+                                      ev,
+                                      phase === "completed" ? "scheduled" : "completed"
+                                    );
+                                  }}
+                                  className="shrink-0 cursor-pointer hover:scale-110 transition-transform"
+                                >
+                                  {phase === "overdue" ? (
+                                    <X className="w-4 h-4" strokeWidth={3} />
+                                  ) : (
+                                    <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} />
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          }
+
+                          const isBlock = ev.kind === "block";
+                          const st = getCalendarStatusMeta(ev.status, ev.completed);
+                          const CategoryIcon = getCategoryIcon(ev.category, isBlock);
 
                           const cardTheme = !isBlock
                             ? getFlatCardTheme(ev.color, ev.category)

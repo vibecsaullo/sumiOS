@@ -1,12 +1,30 @@
-export type ClientStatus = "ativo" | "negociacao" | "pausado" | "inativo";
+export type ClientStatus =
+  | "ativo"
+  | "negociacao"
+  | "pausado"
+  | "inativo"
+  | "arquivado"
+  | "bloqueado";
 
 export interface ClientItem {
   id: string;
   name: string; // Empresa ou nome do cliente
+  crmName?: string; // Nome editado manualmente no CRM (prioridade absoluta)
   contact: string; // Contato principal
   email: string;
   phone: string;
   document?: string; // CNPJ ou CPF
+  phoneCanonical?: string | null;
+  emailCanonical?: string | null;
+  documentCanonical?: string | null;
+  originChannel?: string;
+  ownerId?: string | null;
+  ownerName?: string;
+  tags?: string[];
+  isArchived?: boolean;
+  isBlocked?: boolean;
+  lastInteractionAt?: string | null;
+  deletedAt?: string | null;
   segment: string;
   status: ClientStatus;
   manualBilled?: number;
@@ -23,6 +41,8 @@ export const CLIENT_STATUS_META: Record<
   negociacao: { label: "Em negociação", badgeClass: "bg-[#ece8fd] text-[#4c1d95]" },
   pausado: { label: "Pausado", badgeClass: "bg-[#ffe9a8] text-[#78350f]" },
   inativo: { label: "Inativo", badgeClass: "bg-[#f4f5f9] text-[#64748b]" },
+  arquivado: { label: "Arquivado", badgeClass: "bg-[#f1f5f9] text-[#475569]" },
+  bloqueado: { label: "Bloqueado", badgeClass: "bg-[#ffdcd5] text-[#991b1b]" },
 };
 
 export const CLIENT_SEGMENTS = [

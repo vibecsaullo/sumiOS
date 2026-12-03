@@ -385,7 +385,7 @@ export default function LeadsPage() {
     setColumns(updated);
   };
 
-  const handleSendLeadToStudio = (lead: Lead) => {
+  const handleSendLeadToStudio = async (lead: Lead) => {
     const lowerTitle = (lead.title || "").toLowerCase();
     let projectType: ProjectType = "design";
     if (lowerTitle.includes("brand") || lowerTitle.includes("identidade") || lowerTitle.includes("logo")) {
@@ -400,6 +400,31 @@ export default function LeadsPage() {
       projectType = "dev";
     }
 
+    // Trava anti-duplicação no servidor (quando lead.id for UUID) ou no localStorage
+    let createdServerId: string | null = null;
+    if (/^[0-9a-f-]{36}$/i.test(lead.id)) {
+      try {
+        const res = await fetch("/api/projetos/handoff", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            leadId: lead.id,
+            title: lead.title,
+            projectType,
+          }),
+        });
+        if (res.status === 409) {
+          setStudioToast(`"${lead.title}" já possui projeto ativo vinculado em Projetos.`);
+          setSentToStudioIds((prev) => (prev.includes(lead.id) ? prev : [...prev, lead.id]));
+          return;
+        }
+        if (res.ok) {
+          const payload = await res.json();
+          createdServerId = payload?.project?.id || null;
+        }
+      } catch {}
+    }
+
     const nowIso = new Date().toISOString();
     const extraNotes = [
       lead.notes?.trim(),
@@ -410,7 +435,7 @@ export default function LeadsPage() {
       .join("\n");
 
     const newProject: StudioProject = {
-      id: `p-${Date.now()}`,
+      id: createdServerId || `p-${Date.now()}`,
       sourceLeadId: lead.id,
       title: lead.title,
       clientName: lead.clientName,

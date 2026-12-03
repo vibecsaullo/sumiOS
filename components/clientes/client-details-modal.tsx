@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,6 +14,9 @@ import {
   FolderKanban,
   FileText,
   ArrowRight,
+  Calendar,
+  Clock,
+  Briefcase,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SelectPill } from "@/components/ui/select-pill";
@@ -47,10 +50,34 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
   totalBilled,
 }) => {
   const router = useRouter();
+  const [timeline, setTimeline] = useState<
+    { id: string; kind: string; title: string; description: string; timestamp: string }[]
+  >([]);
+  const [timelineFilter, setTimelineFilter] = useState<string>("all");
+  const [summary360, setSummary360] = useState<{
+    totalWon: number;
+    openPipeline: number;
+    dealsCount: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!client?.id) return;
+    setTimeline([]);
+    setSummary360(null);
+    fetch(`/api/clientes/${encodeURIComponent(client.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.timeline) setTimeline(d.timeline);
+        if (d?.financialSummary) setSummary360(d.financialSummary);
+      })
+      .catch(() => {});
+  }, [client?.id]);
 
   if (!client) return null;
 
-  const statusMeta = CLIENT_STATUS_META[client.status];
+  const statusMeta = CLIENT_STATUS_META[client.status] || CLIENT_STATUS_META.ativo;
+  const filteredTimeline =
+    timelineFilter === "all" ? timeline : timeline.filter((t) => t.kind === timelineFilter);
 
   const handleOpenWhatsApp = () => {
     try {
@@ -60,7 +87,21 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
       );
     } catch {}
     onClose();
-    router.push("/whatsapp");
+    const digits = (client.phoneCanonical || client.phone || "").replace(/\D/g, "");
+    router.push(
+      digits
+        ? `/whatsapp?phone=${encodeURIComponent(digits)}&name=${encodeURIComponent(client.name)}`
+        : "/whatsapp"
+    );
+  };
+
+  const handleOpenEmail = () => {
+    onClose();
+    router.push(
+      client.email
+        ? `/email?compose=1&to=${encodeURIComponent(client.email)}`
+        : "/email"
+    );
   };
 
   return (
@@ -222,9 +263,77 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
           </div>
         )}
 
-        {/* Footer Actions */}
+        {/* Ficha 360°: Resumo Financeiro CRM + Timeline Unificada */}
+        {summary360 && (
+          <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
+            <div className="p-3 rounded-2xl bg-[#d8f3e5] text-[#14532d]">
+              <p className="text-[10px] font-bold uppercase">Total Ganho</p>
+              <p className="text-sm font-extrabold tabular-nums">{formatClientBRL(summary360.totalWon)}</p>
+            </div>
+            <div className="p-3 rounded-2xl bg-[#ece8fd] text-[#4c1d95]">
+              <p className="text-[10px] font-bold uppercase">Pipeline Aberto</p>
+              <p className="text-sm font-extrabold tabular-nums">{formatClientBRL(summary360.openPipeline)}</p>
+            </div>
+            <div className="p-3 rounded-2xl bg-[#f8f9fc] border border-[#eef0f6] text-[#18181b]">
+              <p className="text-[10px] font-bold uppercase text-[#64748b]">Negócios</p>
+              <p className="text-sm font-extrabold">{summary360.dealsCount}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#64748b] flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-[#6c63ff]" />
+              <span>Timeline Unificada ({filteredTimeline.length})</span>
+            </h4>
+            <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+              {[
+                ["all", "Tudo"],
+                ["whatsapp", "WhatsApp"],
+                ["email", "E-mail"],
+                ["calendar", "Agenda"],
+                ["deal", "Funil"],
+                ["audit", "Log"],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTimelineFilter(k)}
+                  className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                    timelineFilter === k ? "bg-[#6c63ff] text-white" : "bg-[#f4f5f9] text-[#64748b]"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
+            {filteredTimeline.length === 0 ? (
+              <p className="text-xs text-[#64748b] bg-[#f8f9fc] p-3 rounded-2xl text-center">
+                Nenhum evento registrado na timeline ainda.
+              </p>
+            ) : (
+              filteredTimeline.map((ev) => (
+                <div key={ev.id} className="p-3 rounded-2xl bg-[#f8f9fc] border border-[#eef0f6] text-xs space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#18181b] truncate">{ev.title}</span>
+                    <span className="text-[10px] text-[#94a3b8] shrink-0">
+                      {new Date(ev.timestamp).toLocaleDateString("pt-BR")}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#64748b] line-clamp-2">{ev.description}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Footer Actions + Atalhos Cross-Módulo */}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#eef0f6]">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Button
               variant="ghost"
               size="sm"
@@ -245,6 +354,28 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
             >
               Editar
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleOpenEmail}
+              icon={<Mail className="w-3.5 h-3.5 text-[#6c63ff]" />}
+            >
+              E-mail
+            </Button>
+            <Link
+              href="/calendario"
+              className="px-3 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-bold text-[#18181b] inline-flex items-center gap-1"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#6c63ff]" />
+              <span>Agendar</span>
+            </Link>
+            <Link
+              href="/leads"
+              className="px-3 py-1.5 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-xs font-bold text-[#18181b] inline-flex items-center gap-1"
+            >
+              <Briefcase className="w-3.5 h-3.5 text-[#6c63ff]" />
+              <span>Funil</span>
+            </Link>
           </div>
 
           <Button

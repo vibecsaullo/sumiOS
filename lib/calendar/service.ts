@@ -1,6 +1,6 @@
 import type { OrgContext } from "@/lib/supabase/org";
 
-export type CalendarEventKind = "appointment" | "block";
+export type CalendarEventKind = "appointment" | "block" | "task";
 export type CalendarEventStatus =
   | "scheduled"
   | "confirmed"
@@ -214,6 +214,7 @@ export async function checkCalendarConflict(
     .from("calendar_events")
     .select("*")
     .eq("organization_id", ctx.organizationId)
+    .neq("kind", "task")
     .lt("start_at", params.endAt)
     .gt("end_at", params.startAt)
     .not("status", "in", '("cancelled","no_show")');
@@ -276,7 +277,8 @@ export async function createCalendarEvent(
   const startAtUtc = new Date(startMs).toISOString();
   const endAtUtc = new Date(endMs).toISOString();
   const ownerId = input.owner_id === undefined ? ctx.userId : input.owner_id;
-  const kind: CalendarEventKind = input.kind === "block" ? "block" : "appointment";
+  const kind: CalendarEventKind =
+    input.kind === "block" ? "block" : input.kind === "task" ? "task" : "appointment";
   const status: CalendarEventStatus = input.status || "scheduled";
 
   const recType = input.recurrence || (input.total_sessions && input.total_sessions > 1 ? "weekly" : "none");
@@ -285,12 +287,13 @@ export async function createCalendarEvent(
       ? input.recurrence_count || input.total_sessions || (recType === "daily" ? 5 : 4)
       : 1;
   const totalSessions =
-    kind === "appointment" && recType !== "none" && requestedCount > 1
+    kind !== "block" && recType !== "none" && requestedCount > 1
       ? Math.min(24, Math.floor(requestedCount))
       : 1;
   const seriesId = totalSessions > 1 ? input.series_id || crypto.randomUUID() : input.series_id || null;
   const durationMs = endMs - startMs;
-  const category = input.category || (kind === "block" ? "Bloqueio" : "Reunião");
+  const category =
+    input.category || (kind === "block" ? "Bloqueio" : kind === "task" ? "Tarefa" : "Reunião");
 
   const advanceOccurrence = (baseMs: number, index: number): number => {
     if (index === 0) return baseMs;
@@ -309,7 +312,7 @@ export async function createCalendarEvent(
     const occStartUtc = new Date(occStartMs).toISOString();
     const occEndUtc = new Date(occEndMs).toISOString();
 
-    if (status !== "cancelled" && status !== "no_show") {
+    if (kind !== "task" && status !== "cancelled" && status !== "no_show") {
       const conflictCheck = await checkCalendarConflict(ctx, {
         ownerId,
         startAt: occStartUtc,
