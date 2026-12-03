@@ -49,6 +49,7 @@ function formatRelativePin(start: Date, end: Date, now: Date): string {
   const nowMs = now.getTime();
   const startMs = start.getTime();
   const endMs = end.getTime();
+  if (nowMs >= endMs) return "atrasado";
   if (nowMs >= startMs && nowMs < endMs) return "agora";
   const diffMin = Math.max(0, Math.round((startMs - nowMs) / 60000));
   if (diffMin < 60) return `em ${diffMin}min`;

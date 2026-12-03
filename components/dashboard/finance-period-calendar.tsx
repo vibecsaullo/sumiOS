@@ -88,7 +88,13 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
     else onChangeMonth(viewYear, viewMonth - 1);
   };
 
+  const nowDate = new Date();
+  const isNextMonthBlocked =
+    viewYear > nowDate.getFullYear() ||
+    (viewYear === nowDate.getFullYear() && viewMonth >= nowDate.getMonth());
+
   const handleNextMonth = () => {
+    if (isNextMonthBlocked) return;
     if (viewMonth === 11) onChangeMonth(viewYear + 1, 0);
     else onChangeMonth(viewYear, viewMonth + 1);
   };
@@ -166,8 +172,10 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
           <button
             type="button"
             onClick={handleNextMonth}
+            disabled={isNextMonthBlocked}
             aria-label="Próximo mês"
-            className="w-6 h-6 rounded-full bg-[#f4f5f9] hover:bg-[#ece8fd] text-[#475569] hover:text-[#6c63ff] flex items-center justify-center transition-colors cursor-pointer"
+            title={isNextMonthBlocked ? "Bloqueado para meses futuros no caixa realizado" : "Próximo mês"}
+            className="w-6 h-6 rounded-full bg-[#f4f5f9] hover:bg-[#ece8fd] text-[#475569] hover:text-[#6c63ff] disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>

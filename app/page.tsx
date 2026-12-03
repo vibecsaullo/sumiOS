@@ -39,13 +39,15 @@ import {
 } from "@/lib/finance/sync";
 import { subscribeDataSync } from "@/lib/sync-events";
 import { LeadsPerformanceChart } from "@/components/dashboard/leads-performance-chart";
+import { AttentionBox } from "@/components/dashboard/attention-box";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { FinanceWhiteChart } from "@/components/dashboard/finance-white-chart";
 import {
   FinancePeriodCalendar,
   type DateRange,
 } from "@/components/dashboard/finance-period-calendar";
 
-type LeadsPeriod = "all" | "7d" | "15d" | "30d" | "custom";
+type LeadsPeriod = "all" | "month" | "7d" | "15d" | "30d" | "custom";
 
 const DEFAULT_LEAD_COLUMNS: Column[] = [
   { id: "chegou", title: "Chegou", subtitle: "Alguém te procurou", dotColor: "#6c63ff", order: 0 },
@@ -184,6 +186,7 @@ export default function HomePage() {
   const studioLabel = profile?.studio_name?.trim() || "Ambiente Principal";
 
   const [ambient, setAmbient] = useState("principal");
+  const [selectedOwnerId, setSelectedOwnerId] = useState<string>("all");
   const [projectSearch, setProjectSearch] = useState("");
   const [leadsPeriod, setLeadsPeriod] = useState<LeadsPeriod>("all");
   const [customStartDate, setCustomStartDate] = useState<string>(() => addDaysYMD(-14));
@@ -193,6 +196,8 @@ export default function HomePage() {
   const [financeRange, setFinanceRange] = useState<DateRange | null>(null);
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
   const [animateBars, setAnimateBars] = useState(false);
+  const [summaryData, setSummaryData] = useState<any>(null);
+  const [loadingSummary, setLoadingSummary] = useState(true);
 
   const [projects, setProjects] = useState<StudioProject[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -232,21 +237,91 @@ export default function HomePage() {
     } catch {}
   };
 
+  const targetYearMonth = `${financeCalYear}-${String(financeCalMonth + 1).padStart(2, "0")}`;
+
+  const fetchServerSummary = async () => {
+    try {
+      const qs = new URLSearchParams({
+        period: leadsPeriod,
+        month: targetYearMonth,
+        ownerId: selectedOwnerId,
+      });
+      if (leadsPeriod === "month") {
+      const prefix = targetYearMonth;
+      return leads.filter((lead) => {
+        const d = parseLeadDate(lead as Lead & { createdAt?: string });
+        return d.toISOString().slice(0, 7) === prefix;
+      });
+    } else if (leadsPeriod === "custom") {
+        qs.set("customStart", customStartDate);
+        qs.set("customEnd", customEndDate);
+      }
+      const res = await fetch(`/api/dashboard/summary?${qs.toString()}`, { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok) setSummaryData(json);
+      }
+    } catch {
+      // fallback local permanece ativo
+    } finally {
+      setLoadingSummary(false);
+    }
+  };
+
   useEffect(() => {
     refreshDashboardData();
+    fetchServerSummary();
     const raf = requestAnimationFrame(() => setAnimateBars(true));
     const unsubscribe = subscribeDataSync(() => {
       refreshDashboardData();
+      fetchServerSummary();
     });
+
+    // Realtime com debounce para manter os 5 blocos vivos
+    let rtTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (rtTimer) clearTimeout(rtTimer);
+      rtTimer = setTimeout(() => {
+        fetchServerSummary();
+      }, 600);
+    };
+
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      ? supabase
+          .channel("dashboard-realtime-ssot")
+          .on("postgres_changes", { event: "*", schema: "public", table: "calendar_events" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "whatsapp_chats" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "email_threads" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "crm_deals" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "project_tasks" }, scheduleRefresh)
+          .subscribe()
+      : null;
+
     return () => {
       cancelAnimationFrame(raf);
       unsubscribe();
+      if (rtTimer) clearTimeout(rtTimer);
+      if (channel && supabase) supabase.removeChannel(channel);
     };
-  }, []);
+  }, [leadsPeriod, targetYearMonth, selectedOwnerId, customStartDate, customEndDate]);
 
-  const handleSaveGoalFromHome = (goal: number | null) => {
+  const handleSaveGoalFromHome = async (goal: number | null) => {
     saveMonthlyGoal(goal);
+    try {
+      await fetch("/api/dashboard/goal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          yearMonth: targetYearMonth,
+          targetCents: Math.max(0, Math.round((goal || 0) * 100)),
+          ownerId: selectedOwnerId !== "all" ? selectedOwnerId : null,
+        }),
+      });
+    } catch {}
     refreshDashboardData();
+    fetchServerSummary();
   };
 
   // Filtered projects for the left column
@@ -287,7 +362,13 @@ export default function HomePage() {
     let startDate: Date;
     let endDate: Date = endOfToday;
 
-    if (leadsPeriod === "custom") {
+    if (leadsPeriod === "month") {
+      const prefix = targetYearMonth;
+      return leads.filter((lead) => {
+        const d = parseLeadDate(lead as Lead & { createdAt?: string });
+        return d.toISOString().slice(0, 7) === prefix;
+      });
+    } else if (leadsPeriod === "custom") {
       const [sy, sm, sd] = (customStartDate || addDaysYMD(-14)).split("-").map(Number);
       const [ey, em, ed] = (customEndDate || getLocalTodayStr()).split("-").map(Number);
       startDate = new Date(sy, sm - 1, sd, 0, 0, 0);
@@ -315,11 +396,12 @@ export default function HomePage() {
     }
     const sorted = [...leadColumns].sort((a, b) => a.order - b.order);
     const firstColId = sorted[0]?.id || "chegou";
-    const lastColId = sorted[sorted.length - 1]?.id || "fechou";
+    const closedCol =
+      sorted.find((c) => c.id === "fechou" || /fechad|ganh/i.test(c.title)) ||
+      sorted[sorted.length - 1];
+    const closedColId = closedCol?.id || "fechou";
 
-    const closedCount = filteredLeads.filter(
-      (l) => l.columnId === "fechou" || l.columnId === lastColId
-    ).length;
+    const closedCount = filteredLeads.filter((l) => l.columnId === closedColId).length;
     const stalledCount = filteredLeads.filter((l) => l.columnId === firstColId).length;
     const convPct = Math.round((closedCount / total) * 100);
 
@@ -487,7 +569,21 @@ export default function HomePage() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <PillDropdown
+            label="Todos os usuários"
+            value={selectedOwnerId}
+            onChange={setSelectedOwnerId}
+            options={[
+              { label: "Todos os usuários", value: "all" },
+              ...(Array.isArray(summaryData?.members)
+                ? summaryData.members.map((m: { id: string; name: string }) => ({
+                    label: m.name,
+                    value: m.id,
+                  }))
+                : []),
+            ]}
+          />
           <PillDropdown
             label="Ambiente"
             value={ambient}
@@ -511,16 +607,44 @@ export default function HomePage() {
                   Projetos
                 </h2>
                 <p className="text-xs text-[#64748b] font-medium mt-0.5">
-                  {activeProjectsCount} ativo(s) · {doneProjectsCount} concluído(s)
+                  Saúde das entregas em tempo real
                 </p>
               </div>
               <Link
                 href="/estudio"
-                title="Abrir Estúdio completo"
+                title="Ver projetos"
                 className="w-9 h-9 rounded-full border border-[#eef0f6] bg-[#f8f9fc] hover:bg-[#18181b] text-[#475569] hover:text-white flex items-center justify-center transition-colors shrink-0"
               >
                 <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
               </Link>
+            </div>
+
+            {/* 4 Contadores Operacionais de Projetos */}
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+              <div className="rounded-2xl bg-[#f8f9fc] border border-[#eef0f6] px-2 py-2">
+                <p className="text-sm font-extrabold text-[#18181b] tabular-nums">
+                  {summaryData?.projectsSummary?.activeCount ?? activeProjectsCount}
+                </p>
+                <p className="text-[10px] font-bold text-[#64748b]">Ativos</p>
+              </div>
+              <div className="rounded-2xl bg-[#ffdcd5]/50 border border-[#fecaca] px-2 py-2">
+                <p className="text-sm font-extrabold text-[#991b1b] tabular-nums">
+                  {summaryData?.projectsSummary?.atRiskOrOverdueCount ?? 0}
+                </p>
+                <p className="text-[10px] font-bold text-[#991b1b]">Risco/Atraso</p>
+              </div>
+              <div className="rounded-2xl bg-[#ffe9a8]/60 border border-[#fde68a] px-2 py-2">
+                <p className="text-sm font-extrabold text-[#78350f] tabular-nums">
+                  {summaryData?.projectsSummary?.waitingClientCount ?? 0}
+                </p>
+                <p className="text-[10px] font-bold text-[#78350f]">Aguardando</p>
+              </div>
+              <div className="rounded-2xl bg-[#d8f3e5]/60 border border-[#bbf7d0] px-2 py-2">
+                <p className="text-sm font-extrabold text-[#14532d] tabular-nums">
+                  {summaryData?.projectsSummary?.completedThisMonthCount ?? doneProjectsCount}
+                </p>
+                <p className="text-[10px] font-bold text-[#14532d]">Concluídos</p>
+              </div>
             </div>
 
             {/* Search Pill */}
@@ -608,7 +732,7 @@ export default function HomePage() {
                   <p className="text-xs text-[#64748b] mt-1">
                     {projectSearch
                       ? "Tente buscar por outro nome ou cliente."
-                      : "Crie seu primeiro projeto no Estúdio para acompanhar prazos aqui."}
+                      : "Crie seu primeiro projeto para acompanhar prazos aqui."}
                   </p>
                   {!projectSearch && (
                     <Link
@@ -616,7 +740,7 @@ export default function HomePage() {
                       className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#18181b] text-white text-xs font-bold hover:bg-[#6c63ff] transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Ir para o Estúdio</span>
+                      <span>Novo projeto</span>
                     </Link>
                   )}
                 </div>
@@ -660,6 +784,7 @@ export default function HomePage() {
                   {(
                     [
                       { id: "all", label: "Todos" },
+                      { id: "month", label: "Mês atual" },
                       { id: "7d", label: "7 dias" },
                       { id: "15d", label: "15 dias" },
                       { id: "30d", label: "30 dias" },
@@ -718,6 +843,41 @@ export default function HomePage() {
             )}
 
             <LeadsPerformanceChart columns={leadColumns} leads={filteredLeads} />
+
+            {/* Top Canais de Origem + Gargalos Comerciais (SLA) */}
+            <div className="mt-3 pt-3 border-t border-[#eef0f6] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] mr-1">
+                  Canais:
+                </span>
+                {(summaryData?.leadsFunnel?.topChannels?.length > 0
+                  ? summaryData.leadsFunnel.topChannels
+                  : [{ channel: "Orgânico", count: filteredLeads.length }]
+                ).map((ch: { channel: string; count: number }) => (
+                  <span
+                    key={ch.channel}
+                    className="px-2.5 py-0.5 rounded-full bg-[#f4f5f9] text-[#475569] text-[11px] font-bold"
+                  >
+                    {ch.channel} · {ch.count}
+                  </span>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/leads?filter=no_contact"
+                  className="px-2.5 py-1 rounded-full bg-[#fff4d6] text-[#92400e] hover:bg-[#ffe9a8] text-[11px] font-bold transition-colors"
+                >
+                  Sem 1º contato: {summaryData?.leadsFunnel?.bottlenecks?.noFirstContactCount ?? 0}
+                </Link>
+                <Link
+                  href="/leads?filter=stalled"
+                  className="px-2.5 py-1 rounded-full bg-[#ffdcd5] text-[#991b1b] hover:bg-[#fecaca] text-[11px] font-bold transition-colors"
+                >
+                  Parados +3d: {summaryData?.leadsFunnel?.bottlenecks?.stalledHotCount ?? 0}
+                </Link>
+              </div>
+            </div>
           </div>
 
           {/* BOTTOM RIGHT: FINANCEIRO (Fundo Roxo #6c63ff + Gráficos Brancos) */}
@@ -743,6 +903,32 @@ export default function HomePage() {
                 <p className="text-xs text-white/75 font-medium mt-0.5 capitalize">
                   Evolução de caixa · {currentMonthName} e últimos 6 meses
                 </p>
+                {financeMetrics.monthlyGoal && financeMetrics.monthlyGoal > 0 ? (() => {
+                  const goalVal = financeMetrics.monthlyGoal;
+                  const received = financeMetrics.receivedThisMonth || 0;
+                  const pct = Math.min(100, Math.round((received / goalVal) * 100));
+                  const missing = Math.max(0, goalVal - received);
+                  return (
+                    <div className="mt-2.5 bg-white/10 border border-white/15 rounded-2xl px-3 py-2 max-w-md">
+                      <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-white">
+                        <span>Meta: {formatShortBRL(goalVal)} ({pct}%)</span>
+                        <span className="text-white/85">
+                          {missing > 0 ? `Falta ${formatShortBRL(missing)}` : "Meta batida!"}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-white transition-all duration-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <p className="text-[11px] text-white/70 font-medium mt-1">
+                    Nenhuma meta definida para {currentMonthName}. Clique em Editar meta.
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -760,6 +946,51 @@ export default function HomePage() {
                 >
                   <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
                 </Link>
+              </div>
+            </div>
+
+            {/* 4 Métricas Essenciais do Pulso Financeiro */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
+              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75">
+                    Fechado no mês
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold text-white">
+                    {summaryData?.finance?.closedDelta?.label || "—"}
+                  </span>
+                </div>
+                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
+                  {formatShortBRL(
+                    summaryData?.finance
+                      ? summaryData.finance.closedRevenueCents / 100
+                      : financeMetrics.receivedThisMonth
+                  )}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75 block">
+                  Pipeline Aberto
+                </span>
+                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
+                  {formatShortBRL((summaryData?.finance?.openPipelineCents || 0) / 100)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75 block">
+                  Previsão (Forecast)
+                </span>
+                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
+                  {formatShortBRL((summaryData?.finance?.weightedForecastCents || 0) / 100)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75 block">
+                  A Receber (Projetos)
+                </span>
+                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
+                  {formatShortBRL((summaryData?.finance?.receivablesThisMonthCents || 0) / 100)}
+                </p>
               </div>
             </div>
 
@@ -799,136 +1030,24 @@ export default function HomePage() {
         onSaveGoal={handleSaveGoalFromHome}
       />
 
-      {/* "Suas ferramentas" Section */}
-      <section className="space-y-4 pt-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-[#18181b] tracking-tight">
-              Suas ferramentas
-            </h2>
-          </div>
-          <span className="text-xs sm:text-[13px] text-[#64748b] font-semibold">
-            Para criar, atender e apresentar
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-          {/* Quadros */}
-          <div className="rounded-[24px] p-5 bg-[#00b8e6] text-white flex flex-col justify-between min-h-[180px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-                <GitFork className="w-5 h-5 text-white" strokeWidth={2} />
-              </div>
-              <Link
-                href="/quadros"
-                className="bg-white text-[#00b8e6] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
-              >
-                Criar
-              </Link>
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                Quadros
-              </h3>
-              <p className="text-xs text-white/85 mt-1 leading-snug">
-                A tela sem fim pra pensar antes de decidir.
-              </p>
-            </div>
-          </div>
-
-          {/* Formulários */}
-          <div className="rounded-[24px] p-5 bg-[#10b981] text-white flex flex-col justify-between min-h-[180px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-                <FileText className="w-5 h-5 text-white" strokeWidth={2} />
-              </div>
-              <Link
-                href="/formularios"
-                className="bg-white text-[#10b981] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
-              >
-                Atender
-              </Link>
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                Formulários
-              </h3>
-              <p className="text-xs text-white/85 mt-1 leading-snug">
-                Briefing que o cliente responde sem reclamar.
-              </p>
-            </div>
-          </div>
-
-          {/* Contratos */}
-          <div className="rounded-[24px] p-5 bg-[#6c63ff] text-white flex flex-col justify-between min-h-[180px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-                <Edit3 className="w-5 h-5 text-white" strokeWidth={2} />
-              </div>
-              <Link
-                href="/contratos"
-                className="bg-white text-[#6c63ff] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
-              >
-                Atender
-              </Link>
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                Contratos
-              </h3>
-              <p className="text-xs text-white/85 mt-1 leading-snug">
-                Contrato assinado sem imprimir nada.
-              </p>
-            </div>
-          </div>
-
-          {/* MotionBox */}
-          <div className="rounded-[24px] p-5 bg-[#ff6b3d] text-white flex flex-col justify-between min-h-[180px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-                <Film className="w-5 h-5 text-white" strokeWidth={2} />
-              </div>
-              <Link
-                href="/motionbox"
-                className="bg-white text-[#ff6b3d] hover:bg-neutral-100 text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
-              >
-                Criar
-              </Link>
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                MotionBox
-              </h3>
-              <p className="text-xs text-white/85 mt-1 leading-snug">
-                Animação pronta esperando as suas fotos. Sai em MP4.
-              </p>
-            </div>
-          </div>
-
-          {/* Grid */}
-          <div className="rounded-[24px] p-5 bg-[#ffe9a8] text-[#78350f] flex flex-col justify-between min-h-[180px] shadow-sm hover:-translate-y-0.5 transition-transform duration-200">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-full bg-[#78350f]/10 flex items-center justify-center">
-                <Layers className="w-5 h-5 text-[#78350f]" strokeWidth={2} />
-              </div>
-              <Link
-                href="/estudio"
-                className="bg-[#18181b] text-white hover:bg-black text-xs font-bold px-3.5 py-1.5 rounded-full shadow-2xs"
-              >
-                Criar
-              </Link>
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-[#78350f] tracking-tight">
-                Grid
-              </h3>
-              <p className="text-xs text-[#78350f]/80 mt-1 leading-snug">
-                Seu logo em SVG vira vídeo animado.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* BLOCO 4: CAIXA DE ATENÇÃO (ocupa a área reorganizada) */}
+      <AttentionBox
+        whatsapp={
+          summaryData?.attentionBox?.whatsapp || {
+            unreadChatsCount: 0,
+            oldestChat: null,
+          }
+        }
+        email={
+          summaryData?.attentionBox?.email || {
+            unreadInboxCount: 0,
+            followUpDueCount: 0,
+            snoozeWokenCount: 0,
+          }
+        }
+        tasks={summaryData?.attentionBox?.tasks || []}
+        loading={loadingSummary}
+      />
     </div>
   );
 }
