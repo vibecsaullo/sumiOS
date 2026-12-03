@@ -274,23 +274,28 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         window.dispatchEvent(new Event("storage"));
       }
 
-      if (
-        !resolvedProfile.onboarding_done &&
-        !pathname?.startsWith("/onboarding") &&
-        !pathname?.startsWith("/login") &&
-        !pathname?.startsWith("/cadastro") &&
-        !pathname?.startsWith("/recuperar-senha")
-      ) {
-        router.push("/onboarding");
-      }
     } catch {}
     hasHydratedOnceRef.current = true;
     setLoading(false);
-  }, [pathname, router]);
+  }, []);
 
   useEffect(() => {
     loadUserAndWorkspace();
   }, [loadUserAndWorkspace]);
+
+  useEffect(() => {
+    if (loading || !profile) return;
+    if (
+      !profile.onboarding_done &&
+      !pathname?.startsWith("/onboarding") &&
+      !pathname?.startsWith("/login") &&
+      !pathname?.startsWith("/cadastro") &&
+      !pathname?.startsWith("/recuperar-senha") &&
+      !pathname?.startsWith("/convite")
+    ) {
+      router.push("/onboarding");
+    }
+  }, [loading, profile, pathname, router]);
 
   const switchWorkspace = useCallback(
     async (organizationId: string): Promise<boolean> => {

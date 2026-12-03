@@ -125,12 +125,23 @@ export default function LeadsPage() {
       day: "2-digit",
       month: "short",
     });
+    const movingIds = [...selectedLeadIds];
     setLeads((prev) =>
       prev.map((l) =>
-        selectedLeadIds.includes(l.id) ? { ...l, columnId, updatedAt: todayStr } : l
+        movingIds.includes(l.id) ? { ...l, columnId, updatedAt: todayStr } : l
       )
     );
     setSelectedLeadIds([]);
+    const colObj = columns.find((c) => c.id === columnId);
+    void fetch("/api/leads", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        leadIds: movingIds,
+        columnId,
+        columnTitle: colObj?.title,
+      }),
+    });
   };
 
   const handleBulkDeleteLeads = async () => {
@@ -140,8 +151,14 @@ export default function LeadsPage() {
       confirmLabel: "Sim, excluir",
     });
     if (!ok) return;
-    setLeads((prev) => prev.filter((l) => !selectedLeadIds.includes(l.id)));
+    const deletingIds = [...selectedLeadIds];
+    setLeads((prev) => prev.filter((l) => !deletingIds.includes(l.id)));
     setSelectedLeadIds([]);
+    void fetch("/api/leads", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leadIds: deletingIds }),
+    });
   };
 
   // Load from localStorage + relational fallback (/api/leads) and listen for workspace hydration
@@ -206,7 +223,11 @@ export default function LeadsPage() {
       void hydrateFromServer();
     }
 
-    const onSync = () => readFromLocal();
+    const onSync = (ev?: Event) => {
+      const detail = (ev as CustomEvent | undefined)?.detail;
+      if (detail?.source === "leads-page") return;
+      readFromLocal();
+    };
     window.addEventListener("storage", onSync);
     window.addEventListener("sumios:data-sync", onSync);
     return () => {
@@ -221,7 +242,9 @@ export default function LeadsPage() {
     if (!hasLoaded) return;
     try {
       localStorage.setItem("@sumios:leads-columns-v2", JSON.stringify(columns));
-      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
+      window.dispatchEvent(
+        new CustomEvent("sumios:data-sync", { detail: { scope: "leads", source: "leads-page" } })
+      );
       if (typeof BroadcastChannel !== "undefined") {
         const ch = new BroadcastChannel("sumios-data-sync");
         ch.postMessage({ scope: "leads", ts: Date.now() });
@@ -236,7 +259,9 @@ export default function LeadsPage() {
     if (!hasLoaded) return;
     try {
       localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(leads));
-      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
+      window.dispatchEvent(
+        new CustomEvent("sumios:data-sync", { detail: { scope: "leads", source: "leads-page" } })
+      );
       if (typeof BroadcastChannel !== "undefined") {
         const ch = new BroadcastChannel("sumios-data-sync");
         ch.postMessage({ scope: "leads", ts: Date.now() });
@@ -397,11 +422,23 @@ export default function LeadsPage() {
 
   const handleDeleteLead = (leadId: string) => {
     setLeads((prev) => prev.filter((l) => l.id !== leadId));
+    void fetch("/api/leads", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leadIds: [leadId] }),
+    });
   };
 
   // Column CRUD handlers
   const handleSaveColumn = (colData: Omit<Column, "id" | "order"> & { id?: string }) => {
     if (colData.id) {
+      const updatedCol: Column = {
+        id: colData.id,
+        title: colData.title,
+        subtitle: colData.subtitle,
+        dotColor: colData.dotColor,
+        order: columns.find((c) => c.id === colData.id)?.order ?? 0,
+      };
       setColumns((prev) =>
         prev.map((c) =>
           c.id === colData.id
@@ -409,6 +446,11 @@ export default function LeadsPage() {
             : c
         )
       );
+      void fetch("/api/leads", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_column", column: updatedCol }),
+      });
     } else {
       const newCol: Column = {
         id: `col-${Date.now()}`,
@@ -418,12 +460,25 @@ export default function LeadsPage() {
         order: columns.length,
       };
       setColumns((prev) => [...prev, newCol]);
+      void fetch("/api/leads", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_column", column: newCol }),
+      });
     }
   };
 
   const handleDeleteColumn = (colId: string) => {
+    const removingLeadIds = leads.filter((l) => l.columnId === colId).map((l) => l.id);
     setColumns((prev) => prev.filter((c) => c.id !== colId));
     setLeads((prev) => prev.filter((l) => l.columnId !== colId));
+    if (removingLeadIds.length > 0) {
+      void fetch("/api/leads", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadIds: removingLeadIds }),
+      });
+    }
   };
 
   const handleMoveColumn = (colId: string, direction: "left" | "right") => {
@@ -439,6 +494,11 @@ export default function LeadsPage() {
 
     const updated = reordered.map((c, i) => ({ ...c, order: i }));
     setColumns(updated);
+    void fetch("/api/leads", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reorder_columns", columns: updated }),
+    });
   };
 
   const handleSendLeadToStudio = async (lead: Lead) => {

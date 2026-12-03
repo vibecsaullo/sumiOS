@@ -63,6 +63,7 @@ import {
   RotateCcw,
   Calendar,
   UserCheck,
+  Link2,
 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -100,11 +101,12 @@ function findLeadForChat(
   chat: { id: string; number?: string; name?: string },
   leads: Lead[]
 ): Lead | null {
+  const byJid = leads.find((l) => l.whatsappChatId === chat.id);
+  if (byJid) return byJid;
   const cleanNum = (chat.number || chat.id.split("@")[0]).replace(/\D/g, "");
   return (
     leads.find(
       (l) =>
-        l.whatsappChatId === chat.id ||
         (cleanNum.length >= 8 &&
           l.phone &&
           l.phone.replace(/\D/g, "").slice(-8) === cleanNum.slice(-8)) ||
@@ -1877,6 +1879,9 @@ export default function WhatsAppPage() {
   const [leadsColumns, setLeadsColumns] = useState<Column[]>(DEFAULT_LEADS_COLUMNS);
   const [leadsData, setLeadsData] = useState<Lead[]>([]);
   const [showLeadModal, setShowLeadModal] = useState(false);
+  const [showAssignLeadPicker, setShowAssignLeadPicker] = useState(false);
+  const [assignLeadSearch, setAssignLeadSearch] = useState("");
+  const [assigningLeadId, setAssigningLeadId] = useState<string | null>(null);
   const [ownerDraft, setOwnerDraft] = useState("");
   const [savingOwner, setSavingOwner] = useState(false);
   const [showScheduleForm, setShowScheduleForm] = useState(false);
@@ -1938,15 +1943,42 @@ export default function WhatsAppPage() {
     } catch {}
   }, []);
 
+  const loadLeadsFromServer = useCallback(async () => {
+    try {
+      const res = await fetch("/api/leads", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json?.ok && Array.isArray(json.leads)) {
+        setLeadsData(json.leads);
+        try {
+          localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(json.leads));
+        } catch {}
+        if (Array.isArray(json.columns) && json.columns.length > 0) {
+          const sorted = [...json.columns].sort((a: Column, b: Column) => (a.order ?? 0) - (b.order ?? 0));
+          setLeadsColumns(sorted);
+          try {
+            localStorage.setItem("@sumios:leads-columns-v2", JSON.stringify(sorted));
+          } catch {}
+        }
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
     loadLeadsFromStorage();
+    void loadLeadsFromServer();
     window.addEventListener("focus", loadLeadsFromStorage);
     window.addEventListener("storage", loadLeadsFromStorage);
     return () => {
       window.removeEventListener("focus", loadLeadsFromStorage);
       window.removeEventListener("storage", loadLeadsFromStorage);
     };
-  }, [loadLeadsFromStorage]);
+  }, [loadLeadsFromStorage, loadLeadsFromServer]);
+
+  useEffect(() => {
+    setShowAssignLeadPicker(false);
+    setAssignLeadSearch("");
+  }, [activeChatId]);
 
   const activeChatLead = useMemo(() => {
     if (!activeChatId) return null;
@@ -1986,6 +2018,7 @@ export default function WhatsAppPage() {
       const contactName = currentChat?.name || activeChatId.split("@")[0];
       const contactPhone = currentChat?.number || activeChatId.split("@")[0];
       const todayStr = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+      const colObj = leadsColumns.find((c) => c.id === columnId);
 
       if (activeChatLead) {
         const updated = leadsData.map((l) =>
@@ -2000,6 +2033,15 @@ export default function WhatsAppPage() {
             : l
         );
         persistLeads(updated);
+        fetch("/api/leads", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            leadId: activeChatLead.id,
+            columnId,
+            columnTitle: colObj?.title || columnId,
+          }),
+        }).catch(() => {});
       } else {
         const newLead: Lead = {
           id: `lead-${Date.now()}`,
@@ -2013,7 +2055,81 @@ export default function WhatsAppPage() {
           phone: contactPhone,
         };
         persistLeads([newLead, ...leadsData]);
+        fetch("/api/leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lead: newLead,
+            columnTitle: colObj?.title || columnId,
+          }),
+        }).catch(() => {});
       }
+    },
+    [activeChatId, activeChatLead, chats, leadsColumns, leadsData, persistLeads]
+  );
+
+  const handleAssignContactToLeadCard = useCallback(
+    async (targetLeadId: string | null) => {
+      if (!activeChatId) return;
+      const currentChat = chats.find((c) => c.id === activeChatId);
+      const contactPhone = currentChat?.number || activeChatId.split("@")[0];
+      const todayStr = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+
+      if (!targetLeadId) {
+        if (!activeChatLead) return;
+        const previousId = activeChatLead.id;
+        setAssigningLeadId(previousId);
+        const updated = leadsData.map((l) =>
+          l.id === previousId ? { ...l, whatsappChatId: undefined, updatedAt: todayStr } : l
+        );
+        persistLeads(updated);
+        try {
+          await fetch("/api/leads", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "link_whatsapp",
+              leadId: previousId,
+              whatsappChatId: null,
+            }),
+          });
+        } catch {}
+        setAssigningLeadId(null);
+        return;
+      }
+
+      setAssigningLeadId(targetLeadId);
+      const updated = leadsData.map((l) => {
+        if (l.id === targetLeadId) {
+          return {
+            ...l,
+            whatsappChatId: activeChatId,
+            phone: l.phone || contactPhone,
+            updatedAt: todayStr,
+          };
+        }
+        if (l.whatsappChatId === activeChatId) {
+          return { ...l, whatsappChatId: undefined };
+        }
+        return l;
+      });
+      persistLeads(updated);
+      setShowAssignLeadPicker(false);
+      setAssignLeadSearch("");
+
+      try {
+        await fetch("/api/leads", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "link_whatsapp",
+            leadId: targetLeadId,
+            whatsappChatId: activeChatId,
+            phone: contactPhone,
+          }),
+        });
+      } catch {}
+      setAssigningLeadId(null);
     },
     [activeChatId, activeChatLead, chats, leadsData, persistLeads]
   );
@@ -2023,20 +2139,34 @@ export default function WhatsAppPage() {
       const currentChat = chats.find((c) => c.id === activeChatId);
       const contactPhone = currentChat?.number || (activeChatId ? activeChatId.split("@")[0] : "");
       const todayStr = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+      const colObj = leadsColumns.find((c) => c.id === payload.columnId);
 
       if (payload.id) {
-        const updated = leadsData.map((l) =>
-          l.id === payload.id
-            ? {
-                ...l,
-                ...payload,
-                whatsappChatId: activeChatId || l.whatsappChatId,
-                phone: payload.phone || l.phone || contactPhone,
-                updatedAt: todayStr,
-              }
-            : l
-        );
+        let savedLead: Lead | null = null;
+        const updated = leadsData.map((l) => {
+          if (l.id === payload.id) {
+            savedLead = {
+              ...l,
+              ...payload,
+              whatsappChatId: activeChatId || l.whatsappChatId,
+              phone: payload.phone || l.phone || contactPhone,
+              updatedAt: todayStr,
+            };
+            return savedLead;
+          }
+          return l;
+        });
         persistLeads(updated);
+        if (savedLead) {
+          fetch("/api/leads", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              lead: savedLead,
+              columnTitle: colObj?.title || payload.columnId,
+            }),
+          }).catch(() => {});
+        }
       } else {
         const newLead: Lead = {
           ...payload,
@@ -2046,15 +2176,24 @@ export default function WhatsAppPage() {
           phone: payload.phone || contactPhone || undefined,
         };
         persistLeads([newLead, ...leadsData]);
+        fetch("/api/leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lead: newLead,
+            columnTitle: colObj?.title || payload.columnId,
+          }),
+        }).catch(() => {});
       }
     },
-    [activeChatId, chats, leadsData, persistLeads]
+    [activeChatId, chats, leadsColumns, leadsData, persistLeads]
   );
 
   const handleDeleteLeadFromWhatsApp = useCallback(
     (id: string) => {
       persistLeads(leadsData.filter((l) => l.id !== id));
       setShowLeadModal(false);
+      fetch(`/api/leads?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
     },
     [leadsData, persistLeads]
   );
@@ -5569,6 +5708,7 @@ export default function WhatsAppPage() {
                       type="button"
                       onClick={() => {
                         loadLeadsFromStorage();
+                        void loadLeadsFromServer();
                         setShowLeadModal(true);
                       }}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-[#1e1b4b] transition-colors cursor-pointer shadow-2xs"
@@ -5585,6 +5725,136 @@ export default function WhatsAppPage() {
                         </span>
                       )}
                     </button>
+
+                    {/* Atribuir contato a um card existente da aba Leads */}
+                    <div className="rounded-xl bg-white/80 p-2.5 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!showAssignLeadPicker) {
+                              loadLeadsFromStorage();
+                              void loadLeadsFromServer();
+                            }
+                            setShowAssignLeadPicker((prev) => !prev);
+                          }}
+                          className="flex-1 min-w-0 flex items-center justify-between text-left cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <Link2 className="w-3.5 h-3.5 text-[#6c63ff] shrink-0" />
+                            <span className="text-[12px] font-bold text-[#1e1b4b] truncate">
+                              {activeChatLead
+                                ? activeChatLead.title
+                                : "Atribuir a um card (Leads)"}
+                            </span>
+                          </span>
+                          <span className="text-[10px] font-extrabold text-[#6c63ff] shrink-0 ml-1">
+                            {showAssignLeadPicker
+                              ? "Fechar"
+                              : activeChatLead
+                              ? "Trocar"
+                              : "Selecionar"}
+                          </span>
+                        </button>
+                        {activeChatLead && (
+                          <button
+                            type="button"
+                            onClick={() => void handleAssignContactToLeadCard(null)}
+                            disabled={assigningLeadId === activeChatLead.id}
+                            title="Desvincular card"
+                            className="p-1 rounded-lg text-[#64748b] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {activeChatLead && !showAssignLeadPicker && (
+                        <div className="flex items-center justify-between text-[10.5px] text-[#475569] px-0.5">
+                          <span className="truncate font-semibold">
+                            {activeChatLead.clientName || "Sem cliente"}
+                          </span>
+                          <span className="shrink-0 font-bold text-[#6c63ff]">
+                            {leadsColumns.find((c) => c.id === activeChatLead.columnId)?.title ||
+                              "Funil"}
+                          </span>
+                        </div>
+                      )}
+
+                      {showAssignLeadPicker && (
+                        <div className="pt-1 border-t border-[#e2e8f0]/80 space-y-1.5">
+                          <div className="relative">
+                            <Search className="w-3 h-3 text-[#94a3b8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={assignLeadSearch}
+                              onChange={(e) => setAssignLeadSearch(e.target.value)}
+                              placeholder="Buscar card em Leads..."
+                              className="w-full h-7 pl-7 pr-2.5 rounded-lg bg-[#f4f5f9] text-[11px] font-medium text-[#18181b] placeholder:text-[#94a3b8] focus:outline-none focus:ring-2 focus:ring-[#6c63ff]/30"
+                            />
+                          </div>
+                          <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
+                            {leadsData
+                              .filter((lead) => {
+                                const q = assignLeadSearch.trim().toLowerCase();
+                                if (!q) return true;
+                                const colTitle =
+                                  leadsColumns.find((c) => c.id === lead.columnId)?.title || "";
+                                return (
+                                  lead.title.toLowerCase().includes(q) ||
+                                  (lead.clientName || "").toLowerCase().includes(q) ||
+                                  colTitle.toLowerCase().includes(q)
+                                );
+                              })
+                              .map((lead) => {
+                                const col = leadsColumns.find((c) => c.id === lead.columnId);
+                                const isLinked = activeChatLead?.id === lead.id;
+                                return (
+                                  <button
+                                    key={lead.id}
+                                    type="button"
+                                    onClick={() => void handleAssignContactToLeadCard(lead.id)}
+                                    disabled={assigningLeadId === lead.id}
+                                    className={`w-full text-left px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                      isLinked
+                                        ? "bg-[#6c63ff]/12 border border-[#6c63ff]/30"
+                                        : "hover:bg-[#f4f5f9]"
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="text-[11.5px] font-bold text-[#18181b] truncate">
+                                        {lead.title}
+                                      </p>
+                                      <p className="text-[10px] text-[#64748b] truncate flex items-center gap-1">
+                                        <span
+                                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                                          style={{ backgroundColor: col?.dotColor || "#6c63ff" }}
+                                        />
+                                        <span>{col?.title || "Etapa"}</span>
+                                        {lead.clientName ? ` · ${lead.clientName}` : ""}
+                                      </p>
+                                    </div>
+                                    <span className="text-[10px] font-extrabold text-[#18181b] shrink-0">
+                                      {isLinked ? (
+                                        <Check className="w-3.5 h-3.5 text-[#6c63ff]" />
+                                      ) : lead.value > 0 ? (
+                                        `R$ ${lead.value.toLocaleString("pt-BR")}`
+                                      ) : (
+                                        "Vincular"
+                                      )}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            {leadsData.length === 0 && (
+                              <p className="text-[11px] text-[#64748b] text-center py-2">
+                                Nenhum card encontrado na aba Leads.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
                     <button
                       type="button"

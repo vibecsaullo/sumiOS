@@ -178,6 +178,7 @@ export async function POST(request: Request) {
     amount_cents: Math.round(valueNum * 100),
     source: String(lead.source || "WhatsApp"),
     phone: String(lead.phone || ""),
+    whatsapp_chat_jid: lead.whatsappChatId || null,
     notes: String(lead.notes || ""),
     updated_label: String(lead.updatedAt || "Agora"),
     email: lead.email || null,
@@ -227,9 +228,115 @@ export async function PATCH(request: Request) {
   }
   const { ctx } = auth;
   const body = await request.json().catch(() => ({}));
-  const leadId = String(body.leadId || "").trim();
+
+  // Ações em colunas do funil
+  if (body.action === "save_column" && body.column) {
+    const col = body.column as Column;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      String(col.id || "")
+    );
+    const colPayload = {
+      organization_id: ctx.organizationId,
+      title: col.title,
+      subtitle: col.subtitle || "",
+      dot_color: col.dotColor || "#6c63ff",
+      sort_order: typeof col.order === "number" ? col.order : 0,
+      updated_at: new Date().toISOString(),
+    };
+    if (isUuid) {
+      await ctx.admin
+        .from("lead_columns")
+        .update(colPayload)
+        .eq("id", col.id)
+        .eq("organization_id", ctx.organizationId);
+    } else {
+      await ctx.admin
+        .from("lead_columns")
+        .upsert(
+          { ...colPayload, external_id: col.id },
+          { onConflict: "organization_id,external_id" }
+        );
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "reorder_columns" && Array.isArray(body.columns)) {
+    for (const col of body.columns as Column[]) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        String(col.id || "")
+      );
+      let q = ctx.admin
+        .from("lead_columns")
+        .update({ sort_order: col.order, updated_at: new Date().toISOString() })
+        .eq("organization_id", ctx.organizationId);
+      q = isUuid ? q.eq("id", col.id) : q.eq("external_id", col.id);
+      await q;
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "link_whatsapp") {
+    const leadId = String(body.leadId || "").trim();
+    const whatsappChatId =
+      body.whatsappChatId === null || body.whatsappChatId === ""
+        ? null
+        : String(body.whatsappChatId).trim();
+    const phone = String(body.phone || "").trim();
+
+    if (!leadId) {
+      return NextResponse.json({ ok: false, error: "leadId inválido" }, { status: 400 });
+    }
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const isUuid = uuidRegex.test(leadId);
+
+    if (whatsappChatId) {
+      await ctx.admin
+        .from("leads")
+        .update({ whatsapp_chat_jid: null, updated_at: new Date().toISOString() })
+        .eq("organization_id", ctx.organizationId)
+        .eq("whatsapp_chat_jid", whatsappChatId);
+    }
+
+    const { data: currentLead } = await ctx.admin
+      .from("leads")
+      .select("id, phone")
+      .eq("organization_id", ctx.organizationId)
+      .eq(isUuid ? "id" : "external_id", leadId)
+      .maybeSingle();
+
+    if (!currentLead?.id) {
+      return NextResponse.json({ ok: false, error: "Card de lead não encontrado" }, { status: 404 });
+    }
+
+    const updateFields: Record<string, any> = {
+      whatsapp_chat_jid: whatsappChatId,
+      updated_label: "Agora",
+      updated_at: new Date().toISOString(),
+    };
+    if (phone && !currentLead.phone) {
+      updateFields.phone = phone;
+    }
+
+    const { error } = await ctx.admin
+      .from("leads")
+      .update(updateFields)
+      .eq("id", currentLead.id)
+      .eq("organization_id", ctx.organizationId);
+
+    if (error) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  const leadIds: string[] = Array.isArray(body.leadIds)
+    ? body.leadIds.map((id: any) => String(id).trim()).filter(Boolean)
+    : body.leadId
+    ? [String(body.leadId).trim()]
+    : [];
   const targetColumnId = String(body.columnId || "").trim();
-  if (!leadId || !targetColumnId) {
+  if (leadIds.length === 0 || !targetColumnId) {
     return NextResponse.json({ ok: false, error: "Parâmetros inválidos" }, { status: 400 });
   }
 
@@ -238,22 +345,81 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: false, error: "Etapa não encontrada" }, { status: 404 });
   }
 
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    leadId
-  );
-  let q = ctx.admin
-    .from("leads")
-    .update({
-      column_id: colUuid,
-      updated_label: "Agora",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("organization_id", ctx.organizationId);
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const uuidIds = leadIds.filter((id) => uuidRegex.test(id));
+  const extIds = leadIds.filter((id) => !uuidRegex.test(id));
+  const updatePayload = {
+    column_id: colUuid,
+    updated_label: "Agora",
+    updated_at: new Date().toISOString(),
+  };
 
-  q = isUuid ? q.eq("id", leadId) : q.eq("external_id", leadId);
-  const { error } = await q;
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  if (uuidIds.length > 0) {
+    const { error } = await ctx.admin
+      .from("leads")
+      .update(updatePayload)
+      .eq("organization_id", ctx.organizationId)
+      .in("id", uuidIds);
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   }
+
+  if (extIds.length > 0) {
+    const { error } = await ctx.admin
+      .from("leads")
+      .update(updatePayload)
+      .eq("organization_id", ctx.organizationId)
+      .in("external_id", extIds);
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(request: Request) {
+  const auth = await requireOrgContext();
+  if (!auth.ok) {
+    return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+  }
+  const { ctx } = auth;
+
+  const body = await request.json().catch(() => ({}));
+  const { searchParams } = new URL(request.url);
+  const queryId = searchParams.get("id");
+  const leadIds: string[] = Array.isArray(body.leadIds)
+    ? body.leadIds.map((id: any) => String(id).trim()).filter(Boolean)
+    : queryId
+    ? [queryId.trim()]
+    : [];
+
+  if (leadIds.length === 0) {
+    return NextResponse.json({ ok: false, error: "Informe leadIds" }, { status: 400 });
+  }
+
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const uuidIds = leadIds.filter((id) => uuidRegex.test(id));
+  const extIds = leadIds.filter((id) => !uuidRegex.test(id));
+  const softDeletePayload = {
+    deleted_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  if (uuidIds.length > 0) {
+    const { error } = await ctx.admin
+      .from("leads")
+      .update(softDeletePayload)
+      .eq("organization_id", ctx.organizationId)
+      .in("id", uuidIds);
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  }
+
+  if (extIds.length > 0) {
+    const { error } = await ctx.admin
+      .from("leads")
+      .update(softDeletePayload)
+      .eq("organization_id", ctx.organizationId)
+      .in("external_id", extIds);
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  }
+
   return NextResponse.json({ ok: true });
 }
