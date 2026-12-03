@@ -247,7 +247,7 @@ export const DynamicCalendarPill: React.FC = () => {
 
   return (
     <div
-      className="hidden lg:flex items-center gap-3 bg-[#14151a] border border-white/10 rounded-full pl-5 pr-2 py-1.5 max-w-[calc(100vw-380px)] overflow-hidden"
+      className="flex items-center gap-2 sm:gap-3 bg-[#14151a] border border-white/10 rounded-full pl-3.5 sm:pl-5 pr-2 py-1.5 w-full lg:w-auto lg:max-w-[calc(100vw-380px)] overflow-x-auto no-scrollbar"
       aria-label="Resumo dinâmico de eventos"
     >
       {currentEvent ? (

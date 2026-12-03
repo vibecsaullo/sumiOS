@@ -62,7 +62,9 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
         </div>
 
         {/* Center (Desktop lg:): Dynamic Island de Eventos */}
-        <DynamicCalendarPill />
+        <div className="hidden lg:flex justify-center min-w-0 flex-1">
+          <DynamicCalendarPill />
+        </div>
 
         {/* Right: Global Actions */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -115,6 +117,11 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Row 2 (Mobile < lg): Dynamic Island visível no mobile */}
+      <div className="px-4 pb-3 lg:hidden">
+        <DynamicCalendarPill />
       </div>
     </header>
   );

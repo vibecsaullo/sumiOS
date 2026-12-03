@@ -653,253 +653,126 @@ export default function EstudioPage() {
   }, [filteredProjects, todayStr, nextWeekStr]);
 
   return (
-    <div className="space-y-8 pb-12">
-      {/* Top Controls Row */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="primary"
-            icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
-            onClick={() => openCreateModal("iniciacao")}
-          >
-            Novo projeto
-          </Button>
-
-          <Button
-            variant="secondary"
-            icon={<BookOpen className="w-4 h-4 text-[#475569]" strokeWidth={1.8} />}
-            onClick={() => setIsTemplatesOpen(true)}
-          >
-            Modelos
-          </Button>
-
-          {/* View Switcher Capsule */}
-          <div className="flex items-center gap-1 bg-white border border-[#eef0f6] rounded-full p-1 ml-1 shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setViewMode("cards")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === "cards"
-                  ? "bg-[#6c63ff] text-white shadow-sm"
-                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-              }`}
-            >
-              <Briefcase className="w-3.5 h-3.5" strokeWidth={1.8} />
-              <span>Cards</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode("quadro")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === "quadro"
-                  ? "bg-[#6c63ff] text-white shadow-sm"
-                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.8} />
-              <span>Quadro</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode("lista")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === "lista"
-                  ? "bg-[#6c63ff] text-white shadow-sm"
-                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-              }`}
-            >
-              <List className="w-3.5 h-3.5" strokeWidth={1.8} />
-              <span>Lista</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode("linha")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                viewMode === "linha"
-                  ? "bg-[#6c63ff] text-white shadow-sm"
-                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-              }`}
-            >
-              <CalendarDays className="w-3.5 h-3.5" strokeWidth={1.8} />
-              <span>Linha do tempo</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Right Search & Filters */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="primary"
-            icon={<Send className="w-4 h-4 text-white" strokeWidth={1.8} />}
-            onClick={() => {
-              setSendProjectId(null);
-              setIsSendModalOpen(true);
-            }}
-          >
-            Enviar para o cliente
-          </Button>
-
-          <div className="w-full sm:w-56">
-            <Input
-              isSearch
-              placeholder="Buscar projeto ou cliente"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          <PillDropdown
-            label="Todos os tipos"
-            value={filterType}
-            onChange={setFilterType}
-            options={[
-              { label: "Todos os tipos", value: "todos" },
-              { label: "Design UI/UX", value: "design" },
-              { label: "Desenvolvimento", value: "dev" },
-              { label: "Branding", value: "branding" },
-              { label: "Outro", value: "other" },
-            ]}
-          />
-
-          <PillDropdown
-            label="Pagamento"
-            value={filterPayment}
-            onChange={setFilterPayment}
-            options={[
-              { label: "Pagamento", value: "todos" },
-              { label: "Pago", value: "pago" },
-              { label: "Pendente", value: "pendente" },
-              { label: "Parcelado", value: "parcelado" },
-            ]}
-          />
-
-          <PillDropdown
-            label="Ordem padrão"
-            value={sortBy}
-            onChange={setSortBy}
-            options={[
-              { label: "Ordem padrão", value: "padrao" },
-              { label: "Mais recentes", value: "recentes" },
-              { label: "Maior valor", value: "valor" },
-              { label: "Prazo mais próximo", value: "prazo" },
-            ]}
-          />
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !showTrash;
-              setShowTrash(next);
-              loadServerProjects(next);
-            }}
-            className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              showTrash
-                ? "bg-[#18181b] text-white border-[#18181b]"
-                : "bg-white text-[#475569] border-[#e2e8f0] hover:bg-[#f8f9fc]"
-            }`}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>{showTrash ? "Sair da Lixeira" : "Lixeira"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="px-3.5 py-2 rounded-full border border-[#e2e8f0] bg-white text-[#475569] hover:bg-[#f8f9fc] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exportar CSV</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Section Title */}
-      <div>
-        <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
-          {currentMonthUpper}
-        </span>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#18181b] tracking-tight mt-0.5">
-          Projetos
-        </h1>
-        <p className="text-xs sm:text-[13.5px] text-[#64748b] mt-1 font-medium">
-          {metrics.activeCount} em andamento · {metrics.deliveriesThisWeekCount}{" "}
-          {metrics.deliveriesThisWeekCount === 1 ? "entrega nesta semana" : "entregas nesta semana"}
-        </p>
-      </div>
-
-      {/* Metric Cards Row */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        <div className="rounded-card p-5 bg-white border border-[#eef0f6] text-[#18181b] flex flex-col justify-between min-h-[160px] shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
-              Saúde do estúdio
-            </span>
-            <span className="text-sm font-bold text-[#6c63ff]">
-              {metrics.overdueCount > 0 ? "(•_•)" : "(•‿•)"}
+    <div className="space-y-4 pb-12">
+      {/* Frame Principal Estilo Offers (SumiOS DS, sem sombras) */}
+      <div className="bg-white border border-[#eef0f6] rounded-[28px] p-4 sm:p-6 space-y-5">
+        {/* Header Row: Título à esquerda + Ações & Busca à direita */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#18181b] tracking-tight">
+              Projetos
+            </h1>
+            <span className="px-2.5 py-1 rounded-full bg-[#f4f5f9] text-[#64748b] text-xs font-bold">
+              {metrics.activeCount} ativo(s)
             </span>
           </div>
-          <div>
-            <h4 className="text-base font-extrabold text-[#18181b]">
-              {metrics.overdueCount > 0
-                ? `${metrics.overdueCount} prazo(s) atrasado(s)`
-                : metrics.activeCount === 0
-                ? "Vamos começar?"
-                : "Tudo nos trilhos"}
-            </h4>
-            <p className="text-[11px] text-[#64748b] mt-0.5 leading-snug">
-              {metrics.overdueCount > 0
-                ? "Revise as entregas pendentes na linha do tempo."
-                : "Prazos e entregas sob controle."}
-            </p>
-          </div>
-          <div className="text-[11px] font-semibold text-[#64748b] pt-2 border-t border-[#eef0f6]">
-            {metrics.totalCount} {metrics.totalCount === 1 ? "projeto no estúdio" : "projetos no estúdio"}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-full sm:w-52">
+              <Input
+                isSearch
+                placeholder="Buscar projeto ou cliente"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="flex items-center gap-1 bg-[#f4f5f9] border border-[#eef0f6] rounded-full p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === "cards"
+                    ? "bg-white text-[#18181b]"
+                    : "text-[#64748b] hover:text-[#18181b]"
+                }`}
+              >
+                <Briefcase className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Cards</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("quadro")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === "quadro"
+                    ? "bg-white text-[#18181b]"
+                    : "text-[#64748b] hover:text-[#18181b]"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Quadro</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("lista")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === "lista"
+                    ? "bg-white text-[#18181b]"
+                    : "text-[#64748b] hover:text-[#18181b]"
+                }`}
+              >
+                <List className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Lista</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("linha")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  viewMode === "linha"
+                    ? "bg-white text-[#18181b]"
+                    : "text-[#64748b] hover:text-[#18181b]"
+                }`}
+              >
+                <CalendarDays className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Linha</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsTemplatesOpen(true)}
+              className="px-3.5 py-2 rounded-full border border-[#eef0f6] bg-white hover:bg-[#f8f9fc] text-[#475569] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Modelos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showTrash;
+                setShowTrash(next);
+                loadServerProjects(next);
+              }}
+              className={`px-3.5 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                showTrash
+                  ? "bg-[#18181b] text-white border-[#18181b]"
+                  : "bg-white text-[#475569] border-[#eef0f6] hover:bg-[#f8f9fc]"
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{showTrash ? "Sair Lixeira" : "Lixeira"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="px-3.5 py-2 rounded-full border border-[#eef0f6] bg-white hover:bg-[#f8f9fc] text-[#475569] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openCreateModal("iniciacao")}
+              className="px-4 py-2 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
+              <span>Novo projeto</span>
+            </button>
           </div>
         </div>
-
-        <PastelCard
-          variant="lavender"
-          label="Em andamento"
-          badge={`de ${metrics.totalCount}`}
-          value={metrics.activeCount.toString()}
-          footerText={
-            metrics.overdueCount > 0
-              ? `${metrics.overdueCount} atrasado(s)`
-              : "Nenhum atrasado"
-          }
-        />
-
-        <PastelCard
-          variant="mint"
-          label={`Recebido em ${currentMonthShort}`}
-          badge={`meta ${formatBRL(monthlyGoal)}`}
-          value={formatBRL(metrics.receivedTotal)}
-          progressPercent={metrics.goalPercent}
-          footerText={`${metrics.goalPercent}% da meta`}
-        />
-
-        <PastelCard
-          variant="ice"
-          label="A receber"
-          value={formatBRL(metrics.receivableTotal)}
-          footerText={`${metrics.receivableCount} ${metrics.receivableCount === 1 ? "projeto com saldo" : "projetos com saldo"}`}
-        />
-
-        <PastelCard
-          variant="white"
-          label="Finalizados"
-          value={formatBRL(metrics.finalizedTotal)}
-          footerText={
-            metrics.finalizedCount > 0
-              ? `${metrics.finalizedCount} ${metrics.finalizedCount === 1 ? "projeto entregue" : "projetos entregues"}`
-              : "Nenhum fechado ainda"
-          }
-          className="border border-[#eef0f6]"
-        />
-      </section>
 
       {/* VIEW 0: CARDS (CLONE DO DESIGN OFFERS COM PALETA SUMIOS) */}
       {viewMode === "cards" && (() => {
@@ -923,45 +796,54 @@ export default function EstudioPage() {
 
         return (
           <section className="space-y-0">
-            {/* Folder-style Pill Tabs */}
-            <div className="flex flex-wrap items-center gap-2 px-1 pb-3">
-              {stageTabs.map((tab) => {
-                const isActive = activeStageTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveStageTab(tab.id)}
-                    className={`flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-full border text-xs font-bold transition-all cursor-pointer ${
-                      isActive
-                        ? "bg-white border-[#eef0f6] text-[#18181b]"
-                        : "bg-[#f4f5f9] border-transparent text-[#64748b] hover:bg-white hover:text-[#18181b]"
-                    }`}
-                  >
-                    <span
-                      className={`w-6 h-6 rounded-full flex items-center justify-center ${
-                        isActive ? "bg-[#6c63ff] text-white" : "bg-white text-[#64748b]"
-                      }`}
-                    >
-                      <Briefcase className="w-3.5 h-3.5" />
-                    </span>
-                    <span>{tab.label}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+            {/* Folder-style Pill Tabs conectadas ao container */}
+            <div className="flex flex-wrap items-end justify-between gap-2 px-1">
+              <div className="flex flex-wrap items-end gap-1.5">
+                {stageTabs.map((tab) => {
+                  const isActive = activeStageTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveStageTab(tab.id)}
+                      className={`flex items-center gap-2 pl-2.5 pr-3.5 py-2 border text-xs font-bold transition-colors cursor-pointer ${
                         isActive
-                          ? "bg-[#f1effe] text-[#6c63ff]"
-                          : "bg-white text-[#475569]"
+                          ? "bg-[#f8f9fc] border-[#eef0f6] border-b-[#f8f9fc] rounded-t-[20px] -mb-[1px] z-10 text-[#18181b]"
+                          : "bg-white border-transparent text-[#64748b] hover:text-[#18181b] rounded-full mb-1.5"
                       }`}
                     >
-                      {tab.count}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span
+                        className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                          isActive ? "bg-[#6c63ff] text-white" : "bg-[#f4f5f9] text-[#64748b]"
+                        }`}
+                      >
+                        <Briefcase className="w-3.5 h-3.5" />
+                      </span>
+                      <span>{tab.label}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                          isActive
+                            ? "bg-[#f1effe] text-[#6c63ff]"
+                            : "bg-[#f4f5f9] text-[#475569]"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {clientToast && (
+                <div className="mb-2 px-3 py-1.5 rounded-full bg-[#d8f3e5] text-[#14532d] text-xs font-bold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{clientToast}</span>
+                </div>
+              )}
             </div>
 
             {/* Soft Container + 3-Column Card Grid */}
-            <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-[28px] p-4 sm:p-6">
+            <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-[24px] rounded-tl-none p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-extrabold text-[#18181b] tracking-tight">
                   {stageTabs.find((t) => t.id === activeStageTab)?.label || "Todos os projetos"}
@@ -1740,6 +1622,7 @@ export default function EstudioPage() {
           </>
         )}
       </BulkActionBar>
+      </div>
     </div>
   );
 }
