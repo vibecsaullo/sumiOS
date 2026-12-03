@@ -28,6 +28,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
+import { ScrollReveal } from "@/components/motion";
+import { AnimatedNumber } from "@/components/ui/animated-number";
+import { SlidingSegmentedControl } from "@/components/motion";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
@@ -662,8 +665,8 @@ export default function EstudioPage() {
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#18181b] tracking-tight">
               Projetos
             </h1>
-            <span className="px-2.5 py-1 rounded-full bg-[#f4f5f9] text-[#64748b] text-xs font-bold">
-              {metrics.activeCount} ativo(s)
+            <span className="px-2.5 py-1 rounded-full bg-[#f4f5f9] text-[#64748b] text-xs font-bold tabular-nums">
+              <AnimatedNumber value={metrics.activeCount} format={(v) => `${Math.round(v)} ativo(s)`} />
             </span>
           </div>
 
@@ -677,56 +680,19 @@ export default function EstudioPage() {
               />
             </div>
 
-            <div className="flex items-center gap-1 bg-[#f4f5f9] border border-[#eef0f6] rounded-full p-1">
-              <button
-                type="button"
-                onClick={() => setViewMode("cards")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  viewMode === "cards"
-                    ? "bg-white text-[#18181b]"
-                    : "text-[#64748b] hover:text-[#18181b]"
-                }`}
-              >
-                <Briefcase className="w-3.5 h-3.5" strokeWidth={1.8} />
-                <span>Cards</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("quadro")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  viewMode === "quadro"
-                    ? "bg-white text-[#18181b]"
-                    : "text-[#64748b] hover:text-[#18181b]"
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.8} />
-                <span>Quadro</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("lista")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  viewMode === "lista"
-                    ? "bg-white text-[#18181b]"
-                    : "text-[#64748b] hover:text-[#18181b]"
-                }`}
-              >
-                <List className="w-3.5 h-3.5" strokeWidth={1.8} />
-                <span>Lista</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("linha")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  viewMode === "linha"
-                    ? "bg-white text-[#18181b]"
-                    : "text-[#64748b] hover:text-[#18181b]"
-                }`}
-              >
-                <CalendarDays className="w-3.5 h-3.5" strokeWidth={1.8} />
-                <span>Linha</span>
-              </button>
-            </div>
+            <SlidingSegmentedControl
+              layoutId="estudio-view-pill"
+              value={viewMode}
+              onChange={setViewMode}
+              activeClassName="bg-white"
+              activeTextClassName="text-[#18181b]"
+              options={[
+                { id: "cards", label: "Cards", icon: <Briefcase className="w-3.5 h-3.5" strokeWidth={1.8} /> },
+                { id: "quadro", label: "Quadro", icon: <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.8} /> },
+                { id: "lista", label: "Lista", icon: <List className="w-3.5 h-3.5" strokeWidth={1.8} /> },
+                { id: "linha", label: "Linha", icon: <CalendarDays className="w-3.5 h-3.5" strokeWidth={1.8} /> },
+              ]}
+            />
 
             <button
               type="button"
@@ -843,7 +809,8 @@ export default function EstudioPage() {
             </div>
 
             {/* Soft Container + 3-Column Card Grid */}
-            <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-[24px] rounded-tl-none p-4 sm:p-6">
+            <ScrollReveal>
+              <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-[24px] rounded-tl-none p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-extrabold text-[#18181b] tracking-tight">
                   {stageTabs.find((t) => t.id === activeStageTab)?.label || "Todos os projetos"}
@@ -982,6 +949,7 @@ export default function EstudioPage() {
                 </div>
               )}
             </div>
+            </ScrollReveal>
           </section>
         );
       })()}

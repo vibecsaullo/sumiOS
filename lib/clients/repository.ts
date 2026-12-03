@@ -46,11 +46,34 @@ export async function resolveClientOrgContext(userId: string): Promise<{
   if (!admin) return { organizationId: null, userId: null };
   const validUuid = /^[0-9a-f-]{36}$/i.test(userId) ? userId : null;
 
+  let requestedOrgId: string | null = null;
+  try {
+    const { cookies, headers } = await import("next/headers");
+    requestedOrgId =
+      headers().get("x-sumios-org-id") ||
+      cookies().get("sumios_org_id")?.value ||
+      null;
+  } catch {}
+
   if (validUuid) {
+    if (requestedOrgId) {
+      const { data: activeMember } = await admin
+        .from("organization_members")
+        .select("organization_id")
+        .eq("user_id", validUuid)
+        .eq("organization_id", requestedOrgId)
+        .limit(1)
+        .maybeSingle();
+      if (activeMember?.organization_id) {
+        return { organizationId: activeMember.organization_id, userId: validUuid };
+      }
+    }
+
     const { data: member } = await admin
       .from("organization_members")
       .select("organization_id")
       .eq("user_id", validUuid)
+      .order("created_at", { ascending: true })
       .limit(1)
       .maybeSingle();
     if (member?.organization_id) {
@@ -61,6 +84,7 @@ export async function resolveClientOrgContext(userId: string): Promise<{
   const { data: fallbackOrg } = await admin
     .from("organizations")
     .select("id")
+    .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
 

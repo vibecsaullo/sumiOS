@@ -20,6 +20,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudio/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,8 @@ import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Lead, Column } from "@/components/leads/types";
 import { LeadModal } from "@/components/leads/lead-modal";
+import { ScrollReveal } from "@/components/motion";
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import { ColumnModal } from "@/components/leads/column-modal";
 import { SendClientModal } from "@/components/leads/send-client-modal";
 import { CrmReportsView } from "@/components/leads/crm-reports-view";
@@ -73,7 +76,7 @@ const DEFAULT_COLUMNS: Column[] = [
 const DEFAULT_LEADS: Lead[] = [];
 
 export default function LeadsPage() {
-  const { profile } = useAuthProfile();
+  const { profile, loading: authLoading, activeOrganizationId } = useAuthProfile();
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);
   const [leads, setLeads] = useState<Lead[]>(DEFAULT_LEADS);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -141,34 +144,77 @@ export default function LeadsPage() {
     setSelectedLeadIds([]);
   };
 
-  // Load from localStorage on mount
+  // Load from localStorage + relational fallback (/api/leads) and listen for workspace hydration
   useEffect(() => {
-    try {
-      const savedCols = localStorage.getItem("@sumios:leads-columns-v2");
-      const savedLeads = localStorage.getItem("@sumios:leads-data-v2");
-      if (savedCols) {
-        setColumns(JSON.parse(savedCols));
-      }
-      if (savedLeads) {
-        setLeads(JSON.parse(savedLeads));
-      }
-      const savedStudio = localStorage.getItem("@sumios:studio-projects-v2");
-      if (savedStudio) {
-        const parsedStudio: StudioProject[] = JSON.parse(savedStudio);
-        if (Array.isArray(parsedStudio)) {
-          setSentToStudioIds(
-            parsedStudio
-              .map((p) => p.sourceLeadId)
-              .filter((id): id is string => typeof id === "string")
-          );
+    let cancelled = false;
+
+    const readFromLocal = () => {
+      try {
+        const savedCols = localStorage.getItem("@sumios:leads-columns-v2");
+        const savedLeads = localStorage.getItem("@sumios:leads-data-v2");
+        if (savedCols) {
+          const parsedCols = JSON.parse(savedCols);
+          if (Array.isArray(parsedCols) && parsedCols.length > 0) {
+            setColumns(parsedCols);
+          }
         }
+        if (savedLeads) {
+          const parsedLeads = JSON.parse(savedLeads);
+          if (Array.isArray(parsedLeads)) {
+            setLeads(parsedLeads);
+          }
+        }
+        const savedStudio = localStorage.getItem("@sumios:studio-projects-v2");
+        if (savedStudio) {
+          const parsedStudio: StudioProject[] = JSON.parse(savedStudio);
+          if (Array.isArray(parsedStudio)) {
+            setSentToStudioIds(
+              parsedStudio
+                .map((p) => p.sourceLeadId)
+                .filter((id): id is string => typeof id === "string")
+            );
+          }
+        }
+      } catch (e) {
+        console.error("Erro ao carregar dados locais do pipeline:", e);
       }
-    } catch (e) {
-      console.error("Erro ao carregar dados locais do pipeline:", e);
-    } finally {
-      setHasLoaded(true);
+    };
+
+    const hydrateFromServer = async () => {
+      setLeads([]);
+      try {
+        const res = await fetch("/api/leads", { cache: "no-store" });
+        if (res.ok && !cancelled) {
+          const json = await res.json();
+          if (json?.ok && Array.isArray(json.leads)) {
+            setLeads(json.leads);
+            if (Array.isArray(json.columns) && json.columns.length > 0) {
+              setColumns(json.columns);
+            }
+            if (!cancelled) setHasLoaded(true);
+            return;
+          }
+        }
+      } catch {}
+      if (!cancelled) {
+        readFromLocal();
+        setHasLoaded(true);
+      }
+    };
+
+    if (!authLoading) {
+      void hydrateFromServer();
     }
-  }, []);
+
+    const onSync = () => readFromLocal();
+    window.addEventListener("storage", onSync);
+    window.addEventListener("sumios:data-sync", onSync);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("storage", onSync);
+      window.removeEventListener("sumios:data-sync", onSync);
+    };
+  }, [authLoading, activeOrganizationId]);
 
   // Save to localStorage when state changes
   useEffect(() => {
@@ -281,6 +327,7 @@ export default function LeadsPage() {
   }, [leads, closedColumn]);
 
   // Currency Formatter
+  const { maskCurrency } = usePrivacy();
   const formatBRL = (val: number) => {
     return new Intl.NumberFormat("pt-BR", {
       style: "currency",
@@ -291,18 +338,22 @@ export default function LeadsPage() {
 
   // Lead CRUD handlers
   const handleSaveLead = (leadData: Omit<Lead, "id" | "updatedAt"> & { id?: string }) => {
+    const colObj = columns.find((c) => c.id === leadData.columnId);
     if (leadData.id) {
+      const updatedLead = {
+        ...leadData,
+        updatedAt: "Atualizado agora",
+      };
       setLeads((prev) =>
         prev.map((l) =>
-          l.id === leadData.id
-            ? {
-                ...l,
-                ...leadData,
-                updatedAt: "Atualizado agora",
-              }
-            : l
+          l.id === leadData.id ? { ...l, ...updatedLead } : l
         )
       );
+      void fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lead: updatedLead, columnTitle: colObj?.title }),
+      });
 
       // Sincroniza alterações com a aba Projetos (Estúdio) caso já tenha sido enviado
       try {
@@ -336,6 +387,11 @@ export default function LeadsPage() {
         updatedAt: "Agora",
       };
       setLeads((prev) => [newLead, ...prev]);
+      void fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lead: newLead, columnTitle: colObj?.title }),
+      });
     }
   };
 
@@ -472,7 +528,9 @@ export default function LeadsPage() {
   // Drag and Drop handlers
   const handleDragStart = (e: React.DragEvent, leadId: string) => {
     e.stopPropagation();
+    e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", leadId);
+    e.dataTransfer.setData("application/x-sumios-lead", leadId);
     setDraggingLeadId(leadId);
     setDraggingColumnId(null);
   };
@@ -486,17 +544,20 @@ export default function LeadsPage() {
 
   const handleDragOver = (e: React.DragEvent, colId: string) => {
     e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
     if (dragOverColId !== colId) {
       setDragOverColId(colId);
     }
   };
 
-  const handleDragLeave = () => {
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
     setDragOverColId(null);
   };
 
-  const handleDrop = (e: React.DragEvent, targetColId: string) => {
+  const handleDrop = (e: React.DragEvent, targetColId: string, targetLeadId?: string) => {
     e.preventDefault();
+    e.stopPropagation();
     const draggedCol =
       e.dataTransfer.getData("application/x-sumios-col") || draggingColumnId;
     if (draggedCol) {
@@ -515,15 +576,39 @@ export default function LeadsPage() {
       return;
     }
 
-    const leadId = e.dataTransfer.getData("text/plain") || draggingLeadId;
+    const leadId =
+      e.dataTransfer.getData("application/x-sumios-lead") ||
+      e.dataTransfer.getData("text/plain") ||
+      draggingLeadId;
     if (leadId) {
-      setLeads((prev) =>
-        prev.map((l) =>
-          l.id === leadId
-            ? { ...l, columnId: targetColId, updatedAt: "Agora" }
-            : l
-        )
-      );
+      setLeads((prev) => {
+        const dragged = prev.find((l) => l.id === leadId);
+        if (!dragged) return prev;
+        const updatedLead: Lead = {
+          ...dragged,
+          columnId: targetColId,
+          updatedAt: "Agora",
+        };
+        const remaining = prev.filter((l) => l.id !== leadId);
+        if (targetLeadId && targetLeadId !== leadId) {
+          const targetIdx = remaining.findIndex((l) => l.id === targetLeadId);
+          if (targetIdx >= 0) {
+            remaining.splice(targetIdx, 0, updatedLead);
+            return remaining;
+          }
+        }
+        return [updatedLead, ...remaining];
+      });
+      const colObj = columns.find((c) => c.id === targetColId);
+      void fetch("/api/leads", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId,
+          columnId: targetColId,
+          columnTitle: colObj?.title,
+        }),
+      });
     }
     setDraggingLeadId(null);
     setDragOverColId(null);
@@ -574,7 +659,8 @@ export default function LeadsPage() {
   return (
     <div className="space-y-4 pb-12 select-none">
       {/* 1. Barra Superior Unificada — Valores, Temperatura e Ações */}
-      <div className="bg-white border border-[#eef0f6] rounded-[24px] px-4 sm:px-6 py-3.5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <ScrollReveal>
+        <div className="bg-white border border-[#eef0f6] rounded-[24px] px-4 sm:px-6 py-3.5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         {/* Esquerda: Título + Valores e Temperatura */}
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
           <div className="pr-2">
@@ -591,8 +677,8 @@ export default function LeadsPage() {
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
                 Em jogo
               </p>
-              <p className="text-base sm:text-lg font-extrabold text-[#18181b] leading-tight">
-                {formatBRL(metrics.emJogoSum)}
+              <p className="text-base sm:text-lg font-extrabold text-[#18181b] leading-tight tabular-nums">
+                <AnimatedNumber value={metrics.emJogoSum} format={(v) => formatBRL(Math.round(v))} />
               </p>
             </div>
 
@@ -600,8 +686,8 @@ export default function LeadsPage() {
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
                 Fechou no mês
               </p>
-              <p className="text-base sm:text-lg font-extrabold text-[#16a34a] leading-tight">
-                {formatBRL(metrics.fechouSum)}
+              <p className="text-base sm:text-lg font-extrabold text-[#16a34a] leading-tight tabular-nums">
+                <AnimatedNumber value={metrics.fechouSum} format={(v) => formatBRL(Math.round(v))} />
               </p>
             </div>
 
@@ -609,8 +695,15 @@ export default function LeadsPage() {
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
                 Conversão
               </p>
-              <p className="text-base sm:text-lg font-extrabold text-[#6c63ff] leading-tight">
-                {metrics.taxaFechamento}
+              <p className="text-base sm:text-lg font-extrabold text-[#6c63ff] leading-tight tabular-nums">
+                {metrics.taxaFechamento === "—" ? (
+                  "—"
+                ) : (
+                  <AnimatedNumber
+                    value={parseInt(metrics.taxaFechamento, 10) || 0}
+                    format={(v) => `${Math.round(v)}%`}
+                  />
+                )}
               </p>
             </div>
 
@@ -708,6 +801,7 @@ export default function LeadsPage() {
           </button>
         </div>
       </div>
+      </ScrollReveal>
 
       {activeTab === "reports" ? (
         <CrmReportsView leads={leads} columns={sortedColumns} />
@@ -902,8 +996,8 @@ export default function LeadsPage() {
               <div className="flex items-center justify-between px-1 pb-3 text-[12px] text-[#64748b]">
                 <p className="truncate">{column.subtitle}</p>
                 {colTotalValue > 0 && (
-                  <span className="font-bold text-[11px] text-[#475569] shrink-0 ml-1">
-                    {formatBRL(colTotalValue)}
+                  <span className="font-bold text-[11px] text-[#475569] shrink-0 ml-1 tabular-nums">
+                    {maskCurrency(formatBRL(colTotalValue))}
                   </span>
                 )}
               </div>
@@ -942,6 +1036,15 @@ export default function LeadsPage() {
                       key={lead.id}
                       draggable
                       onDragStart={(e) => handleDragStart(e, lead.id)}
+                      onDragEnd={() => {
+                        setDraggingLeadId(null);
+                        setDragOverColId(null);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                      }}
+                      onDrop={(e) => handleDrop(e, column.id, lead.id)}
                       onClick={() => {
                         setEditingLead(lead);
                         setTargetColumnId(column.id);
@@ -1036,9 +1139,9 @@ export default function LeadsPage() {
                             <MessageSquare className="w-3 h-3" />
                             <span>{lead.updatedAt}</span>
                           </span>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/85 text-[#14532d] font-extrabold">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/85 text-[#14532d] font-extrabold tabular-nums">
                             <Paperclip className="w-3 h-3" />
-                            <span>{formatBRL(lead.value)}</span>
+                            <span>{maskCurrency(formatBRL(lead.value))}</span>
                           </span>
                         </div>
                       </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X, Target, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -69,8 +70,8 @@ export const GoalModal: React.FC<GoalModalProps> = ({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 overflow-y-auto select-none animate-fade-in">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
@@ -78,7 +79,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
       />
 
       {/* Modal Dialog */}
-      <div className="relative w-[calc(100vw-24px)] max-w-md max-h-[90dvh] overflow-y-auto no-scrollbar bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in text-[#18181b]">
+      <div className="relative my-auto w-full max-w-md max-h-[90dvh] overflow-y-auto no-scrollbar bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in text-[#18181b]">
         {/* Header */}
         <div className="flex items-center justify-between pb-5 border-b border-[#eef0f6]">
           <div className="flex items-center gap-3">
@@ -184,6 +185,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -53,8 +53,9 @@ const config: Config = {
         container: "32px",
       },
       fontFamily: {
-        sans: ["var(--font-plus-jakarta)", "Plus Jakarta Sans", "sans-serif"],
-        display: ["var(--font-archivo)", "sans-serif"],
+        sans: ["var(--font-sans)", "DM Sans", "sans-serif"],
+        display: ["var(--font-display)", "Plus Jakarta Sans", "sans-serif"],
+        mono: ["var(--font-mono)", "Geist Mono", "ui-monospace", "monospace"],
         hand: ["var(--font-caveat)", "cursive"],
       },
       boxShadow: {

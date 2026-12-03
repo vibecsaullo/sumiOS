@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import type { ModulePermissions } from "@/lib/auth/rbac";
 
 export interface UserProfile {
   id: string;
@@ -16,9 +17,25 @@ export interface UserProfile {
   onboarding_done: boolean;
 }
 
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+  plan?: string | null;
+  monthly_goal?: number | null;
+  created_at?: string;
+}
+
 interface AuthWorkspaceContextValue {
   profile: UserProfile | null;
   loading: boolean;
+  organizations: WorkspaceSummary[];
+  activeOrganizationId: string | null;
+  activeRole: string | null;
+  allowedModules: ModulePermissions | null;
+  switchWorkspace: (organizationId: string) => Promise<boolean>;
+  createWorkspace: (name: string) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -26,6 +43,12 @@ interface AuthWorkspaceContextValue {
 const AuthWorkspaceContext = createContext<AuthWorkspaceContextValue>({
   profile: null,
   loading: false,
+  organizations: [],
+  activeOrganizationId: null,
+  activeRole: null,
+  allowedModules: null,
+  switchWorkspace: async () => false,
+  createWorkspace: async () => ({ ok: false }),
   signOut: async () => {},
   refreshProfile: async () => {},
 });
@@ -35,14 +58,16 @@ export function useAuthProfile() {
 }
 
 const SYNCED_PREFIX = "@sumios:";
+const PRESERVED_KEYS = new Set(["@sumios:hide-values"]);
 const ACTIVE_USER_KEY = "__sumios_active_user_id";
+const ACTIVE_ORG_KEY = "__sumios_active_org_id";
 
 function clearSumiosLocalStorage() {
   if (typeof window === "undefined") return;
   const toRemove: string[] = [];
   for (let i = 0; i < window.localStorage.length; i++) {
     const k = window.localStorage.key(i);
-    if (k && k.startsWith(SYNCED_PREFIX)) {
+    if (k && k.startsWith(SYNCED_PREFIX) && !PRESERVED_KEYS.has(k)) {
       toRemove.push(k);
     }
   }
@@ -56,17 +81,25 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
   const router = useRouter();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [organizations, setOrganizations] = useState<WorkspaceSummary[]>([]);
+  const [activeOrganizationId, setActiveOrganizationId] = useState<string | null>(null);
+  const [activeRole, setActiveRole] = useState<string | null>(null);
+  const [allowedModules, setAllowedModules] = useState<ModulePermissions | null>(null);
 
   const pendingKeysRef = useRef<Set<string>>(new Set());
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
+  const activeOrgIdRef = useRef<string | null>(null);
   const isHydratingRef = useRef(false);
+  const hasHydratedOnceRef = useRef(false);
 
   const flushPendingSync = useCallback(async () => {
     const userId = activeUserIdRef.current;
+    const orgId = activeOrgIdRef.current;
     if (!userId || pendingKeysRef.current.size === 0) return;
-    const keys = Array.from(pendingKeysRef.current);
+    const keys = Array.from(pendingKeysRef.current).filter((k) => !PRESERVED_KEYS.has(k));
     pendingKeysRef.current.clear();
+    if (keys.length === 0) return;
 
     try {
       const supabase = createSupabaseBrowserClient();
@@ -80,21 +113,29 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         return {
           user_id: userId,
+          ...(orgId ? { organization_id: orgId } : {}),
           storage_key: key,
           data: parsed,
           updated_at: new Date().toISOString(),
         };
       });
 
-      await supabase.from("workspace_kv").upsert(rows, {
-        onConflict: "user_id,storage_key",
+      const { error } = await supabase.from("workspace_kv").upsert(rows, {
+        onConflict: orgId ? "organization_id,user_id,storage_key" : "user_id,storage_key",
       });
+      if (error && orgId) {
+        // Fallback caso migration 014 ainda não tenha sido aplicada
+        await supabase.from("workspace_kv").upsert(
+          rows.map(({ organization_id: _o, ...rest }) => rest),
+          { onConflict: "user_id,storage_key" }
+        );
+      }
     } catch {}
   }, []);
 
   const scheduleSyncKey = useCallback(
     (key: string) => {
-      if (isHydratingRef.current || !activeUserIdRef.current) return;
+      if (isHydratingRef.current || !hasHydratedOnceRef.current || !activeUserIdRef.current) return;
       if (!key.startsWith(SYNCED_PREFIX)) return;
       pendingKeysRef.current.add(key);
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
@@ -134,6 +175,9 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!user) {
         activeUserIdRef.current = null;
         setProfile(null);
+        setOrganizations([]);
+        setActiveOrganizationId(null);
+        setActiveRole(null);
         setLoading(false);
         return;
       }
@@ -167,11 +211,51 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       };
       setProfile(resolvedProfile);
 
-      // Hydrate workspace_kv into localStorage
-      const { data: kvRows } = await supabase
-        .from("workspace_kv")
-        .select("storage_key, data")
-        .eq("user_id", user.id);
+      // Load real workspaces from /api/organizations
+      let resolvedOrgId: string | null = null;
+      try {
+        const orgRes = await fetch("/api/organizations", { cache: "no-store" });
+        if (orgRes.ok) {
+          const orgJson = await orgRes.json();
+          if (Array.isArray(orgJson.organizations)) {
+            setOrganizations(orgJson.organizations);
+          }
+          resolvedOrgId = orgJson.activeOrganizationId || null;
+          activeOrgIdRef.current = resolvedOrgId;
+          setActiveOrganizationId(resolvedOrgId);
+          setActiveRole(orgJson.activeRole || null);
+          setAllowedModules(orgJson.allowedModules || null);
+        }
+      } catch {}
+
+      // Isolate localStorage per organization (workspace)
+      if (resolvedOrgId) {
+        const prevOrg = window.localStorage.getItem(ACTIVE_ORG_KEY);
+        if (prevOrg && prevOrg !== resolvedOrgId) {
+          clearSumiosLocalStorage();
+        }
+        window.localStorage.setItem(ACTIVE_ORG_KEY, resolvedOrgId);
+      }
+
+      // Hydrate workspace_kv into localStorage scoped by active organization
+      let kvRows: any[] | null = null;
+      if (resolvedOrgId) {
+        const kvByOrg = await supabase
+          .from("workspace_kv")
+          .select("storage_key, data")
+          .eq("user_id", user.id)
+          .eq("organization_id", resolvedOrgId);
+        if (!kvByOrg.error) {
+          kvRows = kvByOrg.data;
+        }
+      }
+      if (kvRows === null && !resolvedOrgId) {
+        const kvLegacy = await supabase
+          .from("workspace_kv")
+          .select("storage_key, data")
+          .eq("user_id", user.id);
+        kvRows = kvLegacy.data;
+      }
 
       if (Array.isArray(kvRows) && kvRows.length > 0) {
         isHydratingRef.current = true;
@@ -185,6 +269,9 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         } finally {
           isHydratingRef.current = false;
         }
+      } else if (resolvedOrgId) {
+        clearSumiosLocalStorage();
+        window.dispatchEvent(new Event("storage"));
       }
 
       if (
@@ -197,12 +284,71 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         router.push("/onboarding");
       }
     } catch {}
+    hasHydratedOnceRef.current = true;
     setLoading(false);
   }, [pathname, router]);
 
   useEffect(() => {
     loadUserAndWorkspace();
   }, [loadUserAndWorkspace]);
+
+  const switchWorkspace = useCallback(
+    async (organizationId: string): Promise<boolean> => {
+      try {
+        await flushPendingSync();
+        const res = await fetch("/api/organizations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "switch", organizationId }),
+        });
+        if (!res.ok) return false;
+        const json = await res.json();
+        const nextOrgId = json.activeOrganizationId || organizationId;
+        clearSumiosLocalStorage();
+        window.localStorage.setItem(ACTIVE_ORG_KEY, nextOrgId);
+        activeOrgIdRef.current = nextOrgId;
+        setActiveOrganizationId(nextOrgId);
+        setActiveRole(json.role || null);
+        window.dispatchEvent(new Event("sumios:data-sync"));
+        window.location.reload();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [flushPendingSync]
+  );
+
+  const createWorkspace = useCallback(
+    async (name: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        await flushPendingSync();
+        const res = await fetch("/api/organizations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: json.error || "Erro ao criar workspace" };
+        }
+        if (json.organization) {
+          clearSumiosLocalStorage();
+          window.localStorage.setItem(ACTIVE_ORG_KEY, json.organization.id);
+          activeOrgIdRef.current = json.organization.id;
+          setOrganizations((prev) => [...prev, json.organization]);
+          setActiveOrganizationId(json.organization.id);
+          setActiveRole(json.organization.role || "owner");
+        }
+        window.dispatchEvent(new Event("sumios:data-sync"));
+        window.location.reload();
+        return { ok: true };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || "Erro ao criar workspace" };
+      }
+    },
+    [flushPendingSync]
+  );
 
   const signOut = useCallback(async () => {
     try {
@@ -214,6 +360,9 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
     clearSumiosLocalStorage();
     window.localStorage.removeItem(ACTIVE_USER_KEY);
     setProfile(null);
+    setOrganizations([]);
+    setActiveOrganizationId(null);
+    setActiveRole(null);
     router.push("/login");
     router.refresh();
   }, [flushPendingSync, router]);
@@ -223,6 +372,12 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       value={{
         profile,
         loading,
+        organizations,
+        activeOrganizationId,
+        activeRole,
+        allowedModules,
+        switchWorkspace,
+        createWorkspace,
         signOut,
         refreshProfile: loadUserAndWorkspace,
       }}

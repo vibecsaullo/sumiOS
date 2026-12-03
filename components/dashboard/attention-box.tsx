@@ -53,7 +53,7 @@ export const AttentionBox: React.FC<AttentionBoxProps> = ({
     tasks.length;
 
   return (
-    <section className="rounded-[28px] bg-white/95 backdrop-blur-sm border border-[#eef0f6] p-5 sm:p-6 shadow-[0_8px_30px_rgba(24,24,27,0.04)]">
+    <section className="rounded-[28px] bg-white border border-[#eef0f6] p-5 sm:p-6 flex flex-col justify-between h-full">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <div className="flex items-center gap-2.5">
@@ -95,7 +95,7 @@ export const AttentionBox: React.FC<AttentionBoxProps> = ({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-3 flex-1">
           {/* 1. WhatsApp aguardando resposta */}
           <Link
             href="/whatsapp"

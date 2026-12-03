@@ -257,8 +257,8 @@ export async function generateServerCrmReport(
   const closedCol =
     columns.find((c) => {
       const t = (c.title || "").toLowerCase();
-      return t.includes("fech") || t.includes("ganh");
-    }) || columns[columns.length - 1];
+      return c.id === "fechou" || t.includes("fech") || t.includes("ganh");
+    }) || null;
   const lostCol = columns.find((c) => {
     const t = (c.title || "").toLowerCase();
     return t.includes("perd") || t.includes("descart");
@@ -300,12 +300,22 @@ export async function generateServerCrmReport(
     .filter((l) => !leadsWithDeal.has(l.id))
     .map((l) => {
       const col = colMap.get(l.column_id);
-      const isWon =
-        Boolean(l._wonAt) || (closedCol && l.column_id === closedCol.id);
+      const colTitleLower = (col?.title || "").toLowerCase();
+      const isNurtureOrOpen =
+        colTitleLower.includes("nutri") ||
+        colTitleLower.includes("prospec") ||
+        colTitleLower.includes("convers") ||
+        colTitleLower.includes("demo") ||
+        colTitleLower.includes("propost") ||
+        colTitleLower.includes("reuni");
       const isLost =
         Boolean(l._lostAt) ||
         l.lead_status === "descartado" ||
         (lostCol && l.column_id === lostCol.id);
+      const isWon =
+        !isLost &&
+        !isNurtureOrOpen &&
+        (Boolean(l._wonAt) || (closedCol && l.column_id === closedCol.id) || l.column_id === "fechou");
       const status: "open" | "won" | "lost" = isWon ? "won" : isLost ? "lost" : "open";
       const stageName = col?.title || "Chegou";
       return {

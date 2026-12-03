@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 import { ORG_COOKIE_NAME, requireOrgContext } from "@/lib/supabase/org";
 import { createSupabaseAdminClient, getAuthenticatedUserId } from "@/lib/supabase/admin";
 
+import { ALL_ORG_ROLES, normalizeOrgRole } from "@/lib/auth/rbac";
+import { createWorkspaceAtomic } from "@/lib/workspaces/genesis";
+
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const auth = await requireOrgContext(["owner", "admin", "member", "viewer"]);
+  const auth = await requireOrgContext(ALL_ORG_ROLES);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -23,10 +26,11 @@ export async function GET() {
 
   return NextResponse.json({
     activeOrganizationId: ctx.organizationId,
-    activeRole: ctx.role,
+    activeRole: normalizeOrgRole(ctx.role),
+    allowedModules: ctx.allowedModules,
     organizations: (memberships || []).map((m: any) => ({
       ...m.organization,
-      role: m.role,
+      role: normalizeOrgRole(m.role),
     })),
   });
 }
@@ -70,41 +74,15 @@ export async function POST(request: Request) {
     return res;
   }
 
-  // Criar nova organização
+  // Criar nova organização (Atomic Genesis)
   const name = String(body.name || "").trim();
-  if (!name) {
-    return NextResponse.json({ error: "Nome da organização é obrigatório" }, { status: 400 });
+  const created = await createWorkspaceAtomic(admin, userId, name);
+  if (!created.ok) {
+    return NextResponse.json({ error: created.error }, { status: 400 });
   }
 
-  const slug =
-    name
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") +
-    "-" +
-    Date.now().toString(36);
-
-  const { data: org, error: orgErr } = await admin
-    .from("organizations")
-    .insert({ name, slug, created_by: userId })
-    .select("*")
-    .single();
-
-  if (orgErr || !org) {
-    return NextResponse.json({ error: orgErr?.message || "Erro ao criar organização" }, { status: 500 });
-  }
-
-  await admin.from("organization_members").insert({
-    organization_id: org.id,
-    user_id: userId,
-    role: "owner",
-    invited_by: userId,
-  });
-
-  const res = NextResponse.json({ ok: true, organization: { ...org, role: "owner" } });
-  res.cookies.set(ORG_COOKIE_NAME, org.id, {
+  const res = NextResponse.json({ ok: true, organization: created.organization });
+  res.cookies.set(ORG_COOKIE_NAME, created.organization.id, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",

@@ -55,14 +55,9 @@ export async function ensureEmailAccountInDb(
       };
     }
 
-    const { data: orgMember } = await admin
-      .from("organization_members")
-      .select("organization_id")
-      .eq("user_id", userId)
-      .limit(1)
-      .maybeSingle();
-
-    const organizationId = orgMember?.organization_id || null;
+    const { resolveClientOrgContext } = await import("@/lib/clients/repository");
+    const orgCtx = await resolveClientOrgContext(userId);
+    const organizationId = orgCtx.organizationId || null;
 
     const { data: inserted, error } = await admin
       .from("email_accounts")

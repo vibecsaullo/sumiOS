@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
     const res = await getDashboardSummaryInDb(userId, {
       period: (searchParams.get("period") as any) || "all",
       month: searchParams.get("month") || undefined,
+      financeMode: searchParams.get("financeMode") === "6m" ? "6m" : "month",
       ownerId: searchParams.get("ownerId") || "all",
       customStart: searchParams.get("customStart") || undefined,
       customEnd: searchParams.get("customEnd") || undefined,

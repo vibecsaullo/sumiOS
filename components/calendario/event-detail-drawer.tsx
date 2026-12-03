@@ -25,6 +25,7 @@ import {
   getCalendarStatusMeta,
   getCalendarTaskPhase,
 } from "./status-config";
+import { OverlayTransition } from "@/components/motion";
 
 interface EventDetailDrawerProps {
   event: CalendarEvent | null;
@@ -69,11 +70,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   ).padStart(2, "0")}`;
 
   return (
-    <div className="fixed inset-0 z-[95] flex justify-end">
-      <div
-        className="fixed inset-0 bg-[#1e1f26]/35 backdrop-blur-xs"
-        onClick={onClose}
-      />
+    <OverlayTransition isOpen={Boolean(event)} variant="drawer" onClose={onClose} zIndexClass="z-[95]">
       <aside className="relative w-full max-w-md bg-white border-l border-[#eef0f6] shadow-2xl z-10 p-6 flex flex-col justify-between overflow-y-auto">
         <div className="space-y-5">
           {/* Header */}
@@ -284,6 +281,6 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
           </button>
         </div>
       </aside>
-    </div>
+    </OverlayTransition>
   );
 };

@@ -6,15 +6,29 @@ import { Button } from "@/components/ui/button";
 import { DarkCard } from "@/components/ui/dark-card";
 import { Input } from "@/components/ui/input";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { canManageTeam } from "@/lib/auth/rbac";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   MigrationAndBackupPanel,
   OrgManagementPanel,
 } from "@/components/configuracoes/org-and-migration-panel";
+import { WorkspaceBackupPanel } from "@/components/configuracoes/workspace-backup-panel";
 
 export default function ConfiguracoesPage() {
-  const { profile, refreshProfile } = useAuthProfile();
+  const { profile, activeRole, allowedModules, refreshProfile } = useAuthProfile();
   const [activeTab, setActiveTab] = useState<"studio" | "team" | "backup">("studio");
+  const canSeeTeamTab = !activeRole || canManageTeam(activeRole, allowedModules);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    if ((tab === "equipe" || tab === "team") && canSeeTeamTab) {
+      setActiveTab("team");
+    } else if (tab === "backup") {
+      setActiveTab("backup");
+    }
+  }, [canSeeTeamTab]);
   const [fullName, setFullName] = useState("");
   const [studioName, setStudioName] = useState("");
   const [email, setEmail] = useState("");
@@ -77,18 +91,20 @@ export default function ConfiguracoesPage() {
             <User className="w-4 h-4 shrink-0" />
             <span>Perfil & Estúdio</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("team")}
-            className={`whitespace-nowrap shrink-0 lg:w-full text-left px-4 py-2 lg:py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
-              activeTab === "team"
-                ? "bg-[#6c63ff] text-white shadow-sm"
-                : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-            }`}
-          >
-            <Users className="w-4 h-4 shrink-0" />
-            <span>Equipe & Organizações</span>
-          </button>
+          {canSeeTeamTab && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("team")}
+              className={`whitespace-nowrap shrink-0 lg:w-full text-left px-4 py-2 lg:py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+                activeTab === "team"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+              }`}
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>Equipe e Permissões</span>
+            </button>
+          )}
           <button
             type="button"
             className="w-full text-left px-4 py-2.5 rounded-full text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9] font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer"
@@ -103,18 +119,20 @@ export default function ConfiguracoesPage() {
             <Bell className="w-4 h-4" />
             <span>Notificações</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("backup")}
-            className={`w-full text-left px-4 py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
-              activeTab === "backup"
-                ? "bg-[#6c63ff] text-white shadow-sm"
-                : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-            }`}
-          >
-            <Database className="w-4 h-4" />
-            <span>Backup & Migração V2</span>
-          </button>
+          {canSeeTeamTab && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("backup")}
+              className={`whitespace-nowrap shrink-0 lg:w-full text-left px-4 py-2 lg:py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+                activeTab === "backup"
+                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+              }`}
+            >
+              <Database className="w-4 h-4 shrink-0" />
+              <span>Dados e Backup</span>
+            </button>
+          )}
         </div>
 
         {/* Content Panel */}
@@ -122,7 +140,10 @@ export default function ConfiguracoesPage() {
           {activeTab === "team" ? (
             <OrgManagementPanel />
           ) : activeTab === "backup" ? (
-            <MigrationAndBackupPanel />
+            <div className="space-y-6">
+              <WorkspaceBackupPanel />
+              <MigrationAndBackupPanel />
+            </div>
           ) : (
             <DarkCard variant="container" className="space-y-6">
             <h3 className="text-lg font-extrabold text-[#18181b]">Dados do Estúdio</h3>

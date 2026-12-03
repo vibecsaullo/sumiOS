@@ -19,10 +19,21 @@ import {
   Film,
   Layers,
   Plus,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { InviteMemberModal } from "@/components/team/invite-member-modal";
+import {
+  ROLE_LABELS,
+  canAccessFinance,
+  canEditCompanyGoals,
+  canManageTeam,
+  normalizeOrgRole,
+} from "@/lib/auth/rbac";
 import { GoalModal } from "@/components/financeiro/goal-modal";
 import type { StudioProject } from "@/components/estudio/types";
 import { PAYMENT_STATUS_META } from "@/components/estudio/types";
@@ -40,6 +51,9 @@ import {
 import { subscribeDataSync } from "@/lib/sync-events";
 import { LeadsPerformanceChart } from "@/components/dashboard/leads-performance-chart";
 import { AttentionBox } from "@/components/dashboard/attention-box";
+import { FinanceBento } from "@/components/dashboard/finance-bento";
+import { AnimatedNumber } from "@/components/ui/animated-number";
+import { SlidingSegmentedControl, ScrollReveal } from "@/components/motion";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { FinanceWhiteChart } from "@/components/dashboard/finance-white-chart";
 import {
@@ -181,11 +195,13 @@ function formatProjectDate(dateStr?: string): string {
 }
 
 export default function HomePage() {
-  const { profile } = useAuthProfile();
+  const { profile, activeRole, allowedModules } = useAuthProfile();
+  const { hideValues, toggleHideValues } = usePrivacy();
   const firstName = profile?.full_name?.trim().split(" ")[0] || "";
-  const studioLabel = profile?.studio_name?.trim() || "Ambiente Principal";
+  const canSeeFinance = !activeRole || canAccessFinance(activeRole, allowedModules);
+  const canEditGoal = !activeRole || canEditCompanyGoals(activeRole, allowedModules);
+  const canInviteMembers = !activeRole || canManageTeam(activeRole, allowedModules);
 
-  const [ambient, setAmbient] = useState("principal");
   const [selectedOwnerId, setSelectedOwnerId] = useState<string>("all");
   const [projectSearch, setProjectSearch] = useState("");
   const [leadsPeriod, setLeadsPeriod] = useState<LeadsPeriod>("all");
@@ -193,8 +209,10 @@ export default function HomePage() {
   const [customEndDate, setCustomEndDate] = useState<string>(() => getLocalTodayStr());
   const [financeCalYear, setFinanceCalYear] = useState<number>(() => new Date().getFullYear());
   const [financeCalMonth, setFinanceCalMonth] = useState<number>(() => new Date().getMonth());
+  const [financeMode, setFinanceMode] = useState<"month" | "6m">("month");
   const [financeRange, setFinanceRange] = useState<DateRange | null>(null);
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [animateBars, setAnimateBars] = useState(false);
   const [summaryData, setSummaryData] = useState<any>(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
@@ -244,6 +262,7 @@ export default function HomePage() {
       const qs = new URLSearchParams({
         period: leadsPeriod,
         month: targetYearMonth,
+        financeMode,
         ownerId: selectedOwnerId,
       });
       if (leadsPeriod === "month") {
@@ -305,18 +324,18 @@ export default function HomePage() {
       if (rtTimer) clearTimeout(rtTimer);
       if (channel && supabase) supabase.removeChannel(channel);
     };
-  }, [leadsPeriod, targetYearMonth, selectedOwnerId, customStartDate, customEndDate]);
+  }, [leadsPeriod, targetYearMonth, financeMode, selectedOwnerId, customStartDate, customEndDate]);
 
   const handleSaveGoalFromHome = async (goal: number | null) => {
     saveMonthlyGoal(goal);
     try {
-      await fetch("/api/dashboard/goal", {
+      await fetch("/api/leads/goals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           yearMonth: targetYearMonth,
-          targetCents: Math.max(0, Math.round((goal || 0) * 100)),
-          ownerId: selectedOwnerId !== "all" ? selectedOwnerId : null,
+          amountReais: Math.max(0, Math.round(goal || 0)),
+          ownerId: selectedOwnerId !== "all" ? selectedOwnerId : "all",
         }),
       });
     } catch {}
@@ -384,9 +403,13 @@ export default function HomePage() {
     });
   }, [leads, leadsPeriod, customStartDate, customEndDate]);
 
-  // Leads health verdict ("bato o olho e sei se foi bom ou ruim")
+  // Leads health verdict ("bato o olho e sei se foi bom ou ruim") - 100% sincronizado com backend SSOT
   const leadsVerdict = useMemo(() => {
-    const total = filteredLeads.length;
+    const serverFunnel = summaryData?.leadsFunnel;
+    const total =
+      typeof serverFunnel?.totalInPeriod === "number"
+        ? serverFunnel.totalInPeriod
+        : filteredLeads.length;
     if (total === 0) {
       return {
         tone: "neutral" as const,
@@ -401,9 +424,17 @@ export default function HomePage() {
       sorted[sorted.length - 1];
     const closedColId = closedCol?.id || "fechou";
 
-    const closedCount = filteredLeads.filter((l) => l.columnId === closedColId).length;
-    const stalledCount = filteredLeads.filter((l) => l.columnId === firstColId).length;
-    const convPct = Math.round((closedCount / total) * 100);
+    const closedCount =
+      typeof serverFunnel?.closedCount === "number"
+        ? serverFunnel.closedCount
+        : filteredLeads.filter((l) => l.columnId === closedColId).length;
+    const stalledCount = serverFunnel?.stages
+      ? serverFunnel.stages[0]?.count || 0
+      : filteredLeads.filter((l) => l.columnId === firstColId).length;
+    const convPct =
+      typeof serverFunnel?.conversionPct === "number"
+        ? serverFunnel.conversionPct
+        : Math.round((closedCount / total) * 100);
 
     if (convPct >= 20) {
       return {
@@ -431,7 +462,7 @@ export default function HomePage() {
       badge: `Em negociação · 0 fechados no período`,
       cls: "bg-[#fff4d6] text-[#92400e]",
     };
-  }, [filteredLeads, leadColumns]);
+  }, [filteredLeads, leadColumns, summaryData]);
 
   // Finance verdict ("bato o olho e sei se foi bom ou ruim")
   const financeVerdict = useMemo(() => {
@@ -548,58 +579,262 @@ export default function HomePage() {
 
   return (
     <div className="relative space-y-6 animate-fade-in pb-12">
-      {/* Subtle Atmospheric Pastel Backdrop */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
-      >
-        <div className="absolute -top-24 -left-24 w-[420px] h-[420px] rounded-full bg-[#ece8fd]/70 blur-3xl" />
-        <div className="absolute top-12 right-0 w-[460px] h-[460px] rounded-full bg-[#e3f1fc]/70 blur-3xl" />
-        <div className="absolute bottom-0 left-1/3 w-[380px] h-[380px] rounded-full bg-[#ffdcd5]/35 blur-3xl" />
-      </div>
-
       {/* Top Greeting Header */}
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-widest text-[#94a3b8]">
-            {formattedHeaderDate} · {firstName ? `OLÁ, ${firstName.toUpperCase()}` : "SUMIOS"}
+          <span className="type-mono text-[11px] font-medium uppercase tracking-widest text-[#94a3b8]">
+            {formattedHeaderDate}
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#18181b] tracking-tight mt-0.5">
-            Dashboard
+          <h1 className="type-display text-3xl sm:text-4xl font-semibold text-[#18181b] mt-0.5">
+            {firstName ? (
+              <>
+                Olá, <span className="text-[#94a3b8] font-medium">{firstName}</span>
+              </>
+            ) : (
+              "Dashboard"
+            )}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={toggleHideValues}
+            title={hideValues ? "Mostrar valores" : "Ocultar valores"}
+            aria-label={hideValues ? "Mostrar valores" : "Ocultar valores"}
+            className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+              hideValues
+                ? "bg-[#18181b] border-[#18181b] text-white"
+                : "bg-white border-[#eef0f6] hover:border-[#d8dce8] text-[#475569] hover:text-[#18181b]"
+            }`}
+          >
+            {hideValues ? (
+              <EyeOff className="w-4 h-4" strokeWidth={1.9} />
+            ) : (
+              <Eye className="w-4 h-4" strokeWidth={1.9} />
+            )}
+          </button>
           <PillDropdown
             label="Todos os usuários"
+            align="right"
             value={selectedOwnerId}
             onChange={setSelectedOwnerId}
             options={[
               { label: "Todos os usuários", value: "all" },
               ...(Array.isArray(summaryData?.members)
-                ? summaryData.members.map((m: { id: string; name: string }) => ({
-                    label: m.name,
-                    value: m.id,
-                  }))
+                ? summaryData.members.map(
+                    (m: { id: string; name: string; role?: string; avatarUrl?: string | null }) => ({
+                      label: m.name,
+                      value: m.id,
+                      subtitle: ROLE_LABELS[normalizeOrgRole(m.role)],
+                      avatarUrl: m.avatarUrl,
+                      initials: m.name
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((p) => p[0]?.toUpperCase())
+                        .join("") || "M",
+                    })
+                  )
                 : []),
             ]}
-          />
-          <PillDropdown
-            label="Ambiente"
-            value={ambient}
-            onChange={setAmbient}
-            options={[
-              { label: studioLabel, value: "principal" },
-              { label: "Estúdio Pessoal", value: "freelance" },
-            ]}
+            pendingItems={
+              Array.isArray(summaryData?.pendingInvites)
+                ? summaryData.pendingInvites.map(
+                    (inv: { id: string; email: string; role?: string }) => ({
+                      id: inv.id,
+                      label: inv.email.endsWith("@whatsapp.local")
+                        ? inv.email.replace(/^wpp-/, "").replace("@whatsapp.local", "")
+                        : inv.email,
+                      subtitle: ROLE_LABELS[normalizeOrgRole(inv.role)],
+                    })
+                  )
+                : []
+            }
+            footerAction={
+              canInviteMembers
+                ? {
+                    label: "+ Adicionar membro",
+                    onClick: () => setIsInviteModalOpen(true),
+                  }
+                : undefined
+            }
           />
         </div>
       </section>
 
-      {/* Main Bento Grid: Left Projetos (col-span-4) + Right Leads & Financeiro (col-span-8) */}
+      {/* FAIXA 1: BENTO FINANCEIRO (50% Esquerda / 50% Direita) */}
+      {canSeeFinance && (
+      <FinanceBento
+        data={
+          summaryData?.finance
+            ? summaryData.finance
+            : null
+        }
+        loading={loadingSummary}
+        targetYearMonth={targetYearMonth}
+        financeMode={financeMode}
+        invoices={invoices}
+        viewYear={financeCalYear}
+        viewMonth={financeCalMonth}
+        selectedRange={financeRange}
+        onChangeRange={setFinanceRange}
+        onChangeMonth={(ym) => {
+          const [y, m] = ym.split("-").map(Number);
+          if (y && m) {
+            setFinanceCalYear(y);
+            setFinanceCalMonth(m - 1);
+          }
+        }}
+        onToggleMode={setFinanceMode}
+        onEditGoal={() => {
+          if (canEditGoal) setIsGoalModalOpen(true);
+        }}
+      />
+      )}
+
+      {/* FAIXA 2: LEADS E FUNIL (100% de largura, com ScrollReveal sincronizado) */}
+      <ScrollReveal>
+        <section className="rounded-[28px] bg-white border border-[#eef0f6] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-lg sm:text-xl font-extrabold text-[#18181b] tracking-tight">
+                Leads e funil
+              </h2>
+              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${leadsVerdict.cls}`}>
+                {leadsVerdict.badge}
+              </span>
+            </div>
+            <p className="text-xs text-[#64748b] font-medium mt-0.5">
+              <AnimatedNumber
+                value={
+                  typeof summaryData?.leadsFunnel?.totalInPeriod === "number"
+                    ? summaryData.leadsFunnel.totalInPeriod
+                    : filteredLeads.length
+                }
+                format={(v) => String(Math.round(v))}
+                duration={0.65}
+              />{" "}
+              lead(s) no período selecionado
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <SlidingSegmentedControl
+              layoutId="leads-period-pill"
+              value={leadsPeriod}
+              onChange={setLeadsPeriod}
+              options={[
+                { id: "all", label: "Todos" },
+                { id: "month", label: "Mês atual" },
+                { id: "7d", label: "7 dias" },
+                { id: "15d", label: "15 dias" },
+                { id: "30d", label: "30 dias" },
+                { id: "custom", label: "Personalizado" },
+              ]}
+            />
+
+            <Link
+              href="/leads"
+              title="Abrir funil de Leads"
+              className="w-9 h-9 rounded-full border border-[#eef0f6] bg-[#f8f9fc] hover:bg-[#18181b] text-[#475569] hover:text-white flex items-center justify-center transition-colors shrink-0"
+            >
+              <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
+            </Link>
+          </div>
+        </div>
+
+        {leadsPeriod === "custom" && (
+          <div className="mb-3 p-3 rounded-2xl bg-[#f8f9fc] border border-[#eef0f6] flex flex-wrap items-center gap-3">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
+              Período no calendário:
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="w-40">
+                <DatePicker
+                  value={customStartDate}
+                  onChange={setCustomStartDate}
+                  placeholder="Data inicial"
+                />
+              </div>
+              <span className="text-xs font-bold text-[#94a3b8]">até</span>
+              <div className="w-40">
+                <DatePicker
+                  value={customEndDate}
+                  onChange={setCustomEndDate}
+                  placeholder="Data final"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        <LeadsPerformanceChart
+          columns={leadColumns}
+          leads={filteredLeads}
+          serverStages={summaryData?.leadsFunnel?.stages}
+          acquisitionSeries={summaryData?.leadsFunnel?.acquisitionSeries}
+          newLeadsDelta={summaryData?.leadsFunnel?.newLeadsDelta}
+          totalInPeriod={summaryData?.leadsFunnel?.totalInPeriod}
+        />
+
+        <div className="mt-3 pt-3 border-t border-[#eef0f6] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] mr-1">
+              CANAIS:
+            </span>
+            {(summaryData?.leadsFunnel?.topChannels?.length > 0
+              ? summaryData.leadsFunnel.topChannels
+              : [{ channel: "Orgânico", count: filteredLeads.length }]
+            ).map((ch: { channel: string; count: number }) => (
+              <span
+                key={ch.channel}
+                className="px-2.5 py-0.5 rounded-full bg-[#f4f5f9] text-[#475569] text-[11px] font-bold"
+              >
+                {ch.channel} ·{" "}
+                <AnimatedNumber
+                  value={ch.count}
+                  format={(v) => String(Math.round(v))}
+                  duration={0.65}
+                />
+              </span>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/leads?filter=no_contact"
+              className="type-mono px-2.5 py-1 rounded-full bg-[#fff4d6] text-[#92400e] hover:bg-[#ffe9a8] text-[11px] font-medium transition-colors whitespace-nowrap"
+            >
+              Sem 1º contato:{" "}
+              <AnimatedNumber
+                value={summaryData?.leadsFunnel?.bottlenecks?.noFirstContactCount ?? 0}
+                format={(v) => String(Math.round(v))}
+                duration={0.65}
+              />
+            </Link>
+            <Link
+              href="/leads?filter=stalled"
+              className="type-mono px-2.5 py-1 rounded-full bg-[#ffdcd5] text-[#991b1b] hover:bg-[#fecaca] text-[11px] font-medium transition-colors whitespace-nowrap"
+            >
+              Parados +3d:{" "}
+              <AnimatedNumber
+                value={summaryData?.leadsFunnel?.bottlenecks?.stalledHotCount ?? 0}
+                format={(v) => String(Math.round(v))}
+                duration={0.65}
+              />
+            </Link>
+          </div>
+        </div>
+        </section>
+      </ScrollReveal>
+
+      {/* FAIXA 3: PROJETOS (50%) + CAIXA DE ATENÇÃO (50%) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* ─── LEFT COLUMN: PROJETOS (replaces Frase do Dia) ─── */}
-        <div className="lg:col-span-4 rounded-[28px] bg-white/95 backdrop-blur-sm border border-[#eef0f6] p-5 sm:p-6 shadow-[0_8px_30px_rgba(24,24,27,0.04)] flex flex-col justify-between">
+        {/* Projetos (50% Esquerda) */}
+        <ScrollReveal className="lg:col-span-6 flex">
+          <div className="w-full rounded-[28px] bg-white border border-[#eef0f6] p-5 sm:p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -610,59 +845,81 @@ export default function HomePage() {
                   Saúde das entregas em tempo real
                 </p>
               </div>
-              <Link
-                href="/estudio"
-                title="Ver projetos"
-                className="w-9 h-9 rounded-full border border-[#eef0f6] bg-[#f8f9fc] hover:bg-[#18181b] text-[#475569] hover:text-white flex items-center justify-center transition-colors shrink-0"
-              >
-                <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/estudio"
+                  className="px-3 py-1.5 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Novo projeto</span>
+                </Link>
+                <Link
+                  href="/estudio"
+                  title="Ver projetos"
+                  className="w-9 h-9 rounded-full border border-[#eef0f6] bg-[#f8f9fc] hover:bg-[#18181b] text-[#475569] hover:text-white flex items-center justify-center transition-colors shrink-0"
+                >
+                  <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
+                </Link>
+              </div>
             </div>
 
-            {/* 4 Contadores Operacionais de Projetos */}
             <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
               <div className="rounded-2xl bg-[#f8f9fc] border border-[#eef0f6] px-2 py-2">
-                <p className="text-sm font-extrabold text-[#18181b] tabular-nums">
-                  {summaryData?.projectsSummary?.activeCount ?? activeProjectsCount}
+                <p className="type-kpi text-sm text-[#18181b]">
+                  <AnimatedNumber
+                    value={summaryData?.projectsSummary?.activeCount ?? activeProjectsCount}
+                    format={(v) => String(Math.round(v))}
+                    duration={0.65}
+                  />
                 </p>
-                <p className="text-[10px] font-bold text-[#64748b]">Ativos</p>
+                <p className="text-[10px] font-medium text-[#64748b]">Ativos</p>
               </div>
               <div className="rounded-2xl bg-[#ffdcd5]/50 border border-[#fecaca] px-2 py-2">
-                <p className="text-sm font-extrabold text-[#991b1b] tabular-nums">
-                  {summaryData?.projectsSummary?.atRiskOrOverdueCount ?? 0}
+                <p className="type-kpi text-sm text-[#991b1b]">
+                  <AnimatedNumber
+                    value={summaryData?.projectsSummary?.atRiskOrOverdueCount ?? 0}
+                    format={(v) => String(Math.round(v))}
+                    duration={0.65}
+                  />
                 </p>
-                <p className="text-[10px] font-bold text-[#991b1b]">Risco/Atraso</p>
+                <p className="text-[10px] font-medium text-[#991b1b]">Atrasados/Risco</p>
               </div>
               <div className="rounded-2xl bg-[#ffe9a8]/60 border border-[#fde68a] px-2 py-2">
-                <p className="text-sm font-extrabold text-[#78350f] tabular-nums">
-                  {summaryData?.projectsSummary?.waitingClientCount ?? 0}
+                <p className="type-kpi text-sm text-[#78350f]">
+                  <AnimatedNumber
+                    value={summaryData?.projectsSummary?.waitingClientCount ?? 0}
+                    format={(v) => String(Math.round(v))}
+                    duration={0.65}
+                  />
                 </p>
-                <p className="text-[10px] font-bold text-[#78350f]">Aguardando</p>
+                <p className="text-[10px] font-medium text-[#78350f]">Aguardando</p>
               </div>
               <div className="rounded-2xl bg-[#d8f3e5]/60 border border-[#bbf7d0] px-2 py-2">
-                <p className="text-sm font-extrabold text-[#14532d] tabular-nums">
-                  {summaryData?.projectsSummary?.completedThisMonthCount ?? doneProjectsCount}
+                <p className="type-kpi text-sm text-[#14532d]">
+                  <AnimatedNumber
+                    value={summaryData?.projectsSummary?.completedThisMonthCount ?? doneProjectsCount}
+                    format={(v) => String(Math.round(v))}
+                    duration={0.65}
+                  />
                 </p>
-                <p className="text-[10px] font-bold text-[#14532d]">Concluídos</p>
+                <p className="text-[10px] font-medium text-[#14532d]">Concluídos</p>
               </div>
             </div>
 
-            {/* Search Pill */}
-            <div className="mt-4 relative flex items-center">
+            <div className="mt-3.5 relative flex items-center">
               <input
                 type="text"
                 value={projectSearch}
                 onChange={(e) => setProjectSearch(e.target.value)}
                 placeholder="Buscar projeto ou cliente..."
-                className="w-full h-11 pl-4 pr-12 rounded-full bg-[#f4f5f9] border border-transparent focus:border-[#6c63ff]/40 focus:bg-white text-xs sm:text-[13px] font-medium text-[#18181b] placeholder:text-[#94a3b8] outline-none transition-all"
+                className="w-full h-10 pl-4 pr-11 rounded-full bg-[#f4f5f9] border border-transparent focus:border-[#6c63ff]/40 focus:bg-white text-xs font-medium text-[#18181b] placeholder:text-[#94a3b8] outline-none transition-all"
               />
-              <span className="absolute right-1.5 w-8 h-8 rounded-full bg-[#18181b] text-white flex items-center justify-center pointer-events-none">
+              <span className="absolute right-1.5 w-7 h-7 rounded-full bg-[#18181b] text-white flex items-center justify-center pointer-events-none">
                 <Search className="w-3.5 h-3.5" strokeWidth={2.2} />
               </span>
             </div>
 
-            {/* Stacked Pastel Project Cards */}
-            <div className="mt-4 space-y-3">
+            <div className="mt-3.5 space-y-2.5">
               {filteredProjects.length > 0 ? (
                 filteredProjects.map((proj, idx) => {
                   const theme = PROJECT_PASTEL_THEMES[idx % PROJECT_PASTEL_THEMES.length];
@@ -674,29 +931,28 @@ export default function HomePage() {
                       : proj.columnId === "finalizado"
                         ? 100
                         : 25;
-                  const payMeta = PAYMENT_STATUS_META[proj.paymentStatus] || PAYMENT_STATUS_META.pendente;
 
                   return (
                     <Link
                       key={proj.id}
                       href="/estudio"
-                      className={`block rounded-[22px] p-4 border ${theme.bg} ${theme.border} hover:-translate-y-0.5 hover:shadow-md transition-all duration-200`}
+                      className={`block rounded-[20px] p-3.5 border ${theme.bg} ${theme.border} hover:-translate-y-0.5 transition-all duration-200`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className={`text-[15px] font-extrabold tracking-tight truncate ${theme.title}`}>
+                          <h3 className={`text-sm font-extrabold tracking-tight truncate ${theme.title}`}>
                             {proj.title}
                           </h3>
-                          <p className={`text-xs font-medium truncate mt-0.5 ${theme.sub}`}>
+                          <p className={`text-[11.5px] font-medium truncate mt-0.5 ${theme.sub}`}>
                             {proj.clientName || "Cliente sem nome"}
                           </p>
                         </div>
-                        <span className="text-[11px] font-extrabold text-[#18181b] bg-white/80 px-2.5 py-0.5 rounded-full shrink-0">
+                        <span className="text-[11px] font-extrabold text-[#18181b] bg-white/80 px-2.5 py-0.5 rounded-full shrink-0 tabular-nums">
                           {formatShortBRL(proj.amount)}
                         </span>
                       </div>
 
-                      <div className="mt-3">
+                      <div className="mt-2.5">
                         <div className={`w-full h-1.5 rounded-full overflow-hidden ${theme.barBg}`}>
                           <div
                             className={`h-full rounded-full transition-all duration-700 ${theme.barFill}`}
@@ -705,348 +961,73 @@ export default function HomePage() {
                         </div>
                       </div>
 
-                      <div className="mt-3 flex items-center justify-between gap-2">
-                        <div className="inline-flex items-center gap-1.5">
-                          <span className="w-6 h-6 rounded-full bg-[#18181b] text-white flex items-center justify-center shrink-0">
-                            <CalendarIcon className="w-3 h-3" strokeWidth={2} />
-                          </span>
-                          <span className={`text-[11.5px] font-bold ${theme.title}`}>
-                            {formatProjectDate(proj.dueDate)}
-                          </span>
-                        </div>
-                        <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-[#475569]">
-                          {delivs.length > 0 ? `${doneDelivs}/${delivs.length} etapas` : payMeta.label}
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] font-bold">
+                        <span className={theme.title}>{formatProjectDate(proj.dueDate)}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-white/80 text-[#475569]">
+                          {pct}%
                         </span>
                       </div>
                     </Link>
                   );
                 })
               ) : (
-                <div className="rounded-[22px] p-6 bg-[#f8f9fc] border border-dashed border-[#d8dce8] text-center">
-                  <div className="w-10 h-10 rounded-full bg-[#ece8fd] text-[#6c63ff] flex items-center justify-center mx-auto mb-2.5">
-                    <FolderKanban className="w-5 h-5" />
-                  </div>
+                <div className="rounded-[20px] p-6 bg-[#f8f9fc] border border-dashed border-[#d8dce8] text-center">
+                  <FolderKanban className="w-6 h-6 text-[#6c63ff] mx-auto mb-2" />
                   <p className="text-sm font-bold text-[#18181b]">
                     {projectSearch ? "Nenhum projeto encontrado" : "Nenhum projeto ativo"}
                   </p>
                   <p className="text-xs text-[#64748b] mt-1">
-                    {projectSearch
-                      ? "Tente buscar por outro nome ou cliente."
-                      : "Crie seu primeiro projeto para acompanhar prazos aqui."}
+                    Crie seu primeiro projeto para acompanhar prazos aqui.
                   </p>
-                  {!projectSearch && (
-                    <Link
-                      href="/estudio"
-                      className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#18181b] text-white text-xs font-bold hover:bg-[#6c63ff] transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Novo projeto</span>
-                    </Link>
-                  )}
                 </div>
               )}
             </div>
           </div>
-
-          {projects.length > 4 && (
-            <Link
-              href="/estudio"
-              className="mt-4 pt-3 border-t border-[#eef0f6] flex items-center justify-between text-xs font-bold text-[#6c63ff] hover:underline"
-            >
-              <span>Ver todos os {projects.length} projetos</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
-          )}
         </div>
+        </ScrollReveal>
 
-        {/* ─── RIGHT COLUMN: LEADS (top) + FINANCEIRO ROXO (bottom) ─── */}
-        <div className="lg:col-span-8 flex flex-col gap-5">
-          {/* TOP RIGHT: LEADS & FUNIL (100% Leads, período 7/15/30/personalizado, veredito bom/ruim) */}
-          <div className="rounded-[28px] bg-white/95 backdrop-blur-sm border border-[#eef0f6] p-5 sm:p-6 shadow-[0_8px_30px_rgba(24,24,27,0.04)]">
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-lg sm:text-xl font-extrabold text-[#18181b] tracking-tight">
-                    Leads & Funil
-                  </h2>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${leadsVerdict.cls}`}>
-                    {leadsVerdict.badge}
-                  </span>
-                </div>
-                <p className="text-xs text-[#64748b] font-medium mt-0.5">
-                  {filteredLeads.length} lead(s) no período selecionado
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Period Filter Pills */}
-                <div className="inline-flex items-center bg-[#f4f5f9] rounded-full p-1">
-                  {(
-                    [
-                      { id: "all", label: "Todos" },
-                      { id: "month", label: "Mês atual" },
-                      { id: "7d", label: "7 dias" },
-                      { id: "15d", label: "15 dias" },
-                      { id: "30d", label: "30 dias" },
-                      { id: "custom", label: "Personalizado" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setLeadsPeriod(opt.id)}
-                      className={`px-3 py-1 rounded-full text-[11.5px] font-bold transition-all cursor-pointer ${
-                        leadsPeriod === opt.id
-                          ? "bg-[#18181b] text-white shadow-xs"
-                          : "text-[#64748b] hover:text-[#18181b]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                <Link
-                  href="/leads"
-                  title="Abrir funil de Leads"
-                  className="w-9 h-9 rounded-full border border-[#eef0f6] bg-[#f8f9fc] hover:bg-[#18181b] text-[#475569] hover:text-white flex items-center justify-center transition-colors shrink-0"
-                >
-                  <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
-                </Link>
-              </div>
-            </div>
-
-            {/* Custom Calendar Range Picker */}
-            {leadsPeriod === "custom" && (
-              <div className="mb-3 p-3 rounded-2xl bg-[#f8f9fc] border border-[#eef0f6] flex flex-wrap items-center gap-3">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748b]">
-                  Período no calendário:
-                </span>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <div className="w-40">
-                    <DatePicker
-                      value={customStartDate}
-                      onChange={setCustomStartDate}
-                      placeholder="Data inicial"
-                    />
-                  </div>
-                  <span className="text-xs font-bold text-[#94a3b8]">até</span>
-                  <div className="w-40">
-                    <DatePicker
-                      value={customEndDate}
-                      onChange={setCustomEndDate}
-                      placeholder="Data final"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <LeadsPerformanceChart columns={leadColumns} leads={filteredLeads} />
-
-            {/* Top Canais de Origem + Gargalos Comerciais (SLA) */}
-            <div className="mt-3 pt-3 border-t border-[#eef0f6] flex flex-wrap items-center justify-between gap-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] mr-1">
-                  Canais:
-                </span>
-                {(summaryData?.leadsFunnel?.topChannels?.length > 0
-                  ? summaryData.leadsFunnel.topChannels
-                  : [{ channel: "Orgânico", count: filteredLeads.length }]
-                ).map((ch: { channel: string; count: number }) => (
-                  <span
-                    key={ch.channel}
-                    className="px-2.5 py-0.5 rounded-full bg-[#f4f5f9] text-[#475569] text-[11px] font-bold"
-                  >
-                    {ch.channel} · {ch.count}
-                  </span>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Link
-                  href="/leads?filter=no_contact"
-                  className="px-2.5 py-1 rounded-full bg-[#fff4d6] text-[#92400e] hover:bg-[#ffe9a8] text-[11px] font-bold transition-colors"
-                >
-                  Sem 1º contato: {summaryData?.leadsFunnel?.bottlenecks?.noFirstContactCount ?? 0}
-                </Link>
-                <Link
-                  href="/leads?filter=stalled"
-                  className="px-2.5 py-1 rounded-full bg-[#ffdcd5] text-[#991b1b] hover:bg-[#fecaca] text-[11px] font-bold transition-colors"
-                >
-                  Parados +3d: {summaryData?.leadsFunnel?.bottlenecks?.stalledHotCount ?? 0}
-                </Link>
-              </div>
-            </div>
+        {/* Caixa de Atenção (50% Direita) */}
+        <ScrollReveal delay={0.05} className="lg:col-span-6 flex">
+          <div className="w-full">
+            <AttentionBox
+              whatsapp={
+                summaryData?.attentionBox?.whatsapp || {
+                  unreadChatsCount: 0,
+                  oldestChat: null,
+                }
+              }
+              email={
+                summaryData?.attentionBox?.email || {
+                  unreadInboxCount: 0,
+                  followUpDueCount: 0,
+                  snoozeWokenCount: 0,
+                }
+              }
+              tasks={summaryData?.attentionBox?.tasks || []}
+              loading={loadingSummary}
+            />
           </div>
-
-          {/* BOTTOM RIGHT: FINANCEIRO (Fundo Roxo #6c63ff + Gráficos Brancos) */}
-          <div className="rounded-[28px] bg-gradient-to-br from-[#6c63ff] to-[#5a52e0] text-white p-5 sm:p-6 shadow-[0_14px_36px_rgba(108,99,255,0.28)] flex-1 flex flex-col justify-between">
-            {/* Header */}
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
-                    Financeiro
-                  </h2>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 ${financeVerdict.cls}`}
-                  >
-                    {financeMetrics.netProfitThisMonth >= 0 && financeMetrics.overdueCount === 0 ? (
-                      <CheckCircle2 className="w-3 h-3" />
-                    ) : (
-                      <AlertTriangle className="w-3 h-3" />
-                    )}
-                    {financeVerdict.label}
-                  </span>
-                </div>
-                <p className="text-xs text-white/75 font-medium mt-0.5 capitalize">
-                  Evolução de caixa · {currentMonthName} e últimos 6 meses
-                </p>
-                {financeMetrics.monthlyGoal && financeMetrics.monthlyGoal > 0 ? (() => {
-                  const goalVal = financeMetrics.monthlyGoal;
-                  const received = financeMetrics.receivedThisMonth || 0;
-                  const pct = Math.min(100, Math.round((received / goalVal) * 100));
-                  const missing = Math.max(0, goalVal - received);
-                  return (
-                    <div className="mt-2.5 bg-white/10 border border-white/15 rounded-2xl px-3 py-2 max-w-md">
-                      <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-white">
-                        <span>Meta: {formatShortBRL(goalVal)} ({pct}%)</span>
-                        <span className="text-white/85">
-                          {missing > 0 ? `Falta ${formatShortBRL(missing)}` : "Meta batida!"}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-white transition-all duration-500"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })() : (
-                  <p className="text-[11px] text-white/70 font-medium mt-1">
-                    Nenhuma meta definida para {currentMonthName}. Clique em Editar meta.
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsGoalModalOpen(true)}
-                  className="px-3.5 py-1.5 rounded-full bg-white text-[#6c63ff] hover:bg-white/90 text-[11.5px] font-extrabold transition-colors cursor-pointer shadow-xs"
-                >
-                  Editar meta
-                </button>
-                <Link
-                  href="/financeiro"
-                  title="Abrir Financeiro"
-                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-white text-white hover:text-[#6c63ff] flex items-center justify-center transition-colors shrink-0 border border-white/20"
-                >
-                  <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
-                </Link>
-              </div>
-            </div>
-
-            {/* 4 Métricas Essenciais do Pulso Financeiro */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
-              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75">
-                    Fechado no mês
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold text-white">
-                    {summaryData?.finance?.closedDelta?.label || "—"}
-                  </span>
-                </div>
-                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
-                  {formatShortBRL(
-                    summaryData?.finance
-                      ? summaryData.finance.closedRevenueCents / 100
-                      : financeMetrics.receivedThisMonth
-                  )}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75 block">
-                  Pipeline Aberto
-                </span>
-                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
-                  {formatShortBRL((summaryData?.finance?.openPipelineCents || 0) / 100)}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75 block">
-                  Previsão (Forecast)
-                </span>
-                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
-                  {formatShortBRL((summaryData?.finance?.weightedForecastCents || 0) / 100)}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-white/12 border border-white/15 px-3 py-2.5">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/75 block">
-                  A Receber (Projetos)
-                </span>
-                <p className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums">
-                  {formatShortBRL((summaryData?.finance?.receivablesThisMonthCents || 0) / 100)}
-                </p>
-              </div>
-            </div>
-
-            {/* Content: White Chart Card (Left) + Heatmap Period Calendar (Right) */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
-              <div className="md:col-span-7">
-                <FinanceWhiteChart
-                  invoices={invoices}
-                  monthlyGoal={financeMetrics.monthlyGoal}
-                  selectedRange={financeRange}
-                />
-              </div>
-
-              <div className="md:col-span-5">
-                <FinancePeriodCalendar
-                  invoices={invoices}
-                  viewYear={financeCalYear}
-                  viewMonth={financeCalMonth}
-                  onChangeMonth={(y, m) => {
-                    setFinanceCalYear(y);
-                    setFinanceCalMonth(m);
-                  }}
-                  selectedRange={financeRange}
-                  onChangeRange={setFinanceRange}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        </ScrollReveal>
       </section>
 
       <GoalModal
         isOpen={isGoalModalOpen}
         onClose={() => setIsGoalModalOpen(false)}
-        currentGoal={financeMetrics.monthlyGoal}
+        currentGoal={
+          summaryData?.finance?.monthlyGoalCents
+            ? Math.round(summaryData.finance.monthlyGoalCents / 100)
+            : financeMetrics.monthlyGoal
+        }
         currentMonthName={currentMonthName}
         onSaveGoal={handleSaveGoalFromHome}
       />
 
-      {/* BLOCO 4: CAIXA DE ATENÇÃO (ocupa a área reorganizada) */}
-      <AttentionBox
-        whatsapp={
-          summaryData?.attentionBox?.whatsapp || {
-            unreadChatsCount: 0,
-            oldestChat: null,
-          }
-        }
-        email={
-          summaryData?.attentionBox?.email || {
-            unreadInboxCount: 0,
-            followUpDueCount: 0,
-            snoozeWokenCount: 0,
-          }
-        }
-        tasks={summaryData?.attentionBox?.tasks || []}
-        loading={loadingSummary}
+      <InviteMemberModal
+        isOpen={isInviteModalOpen}
+        onClose={() => setIsInviteModalOpen(false)}
+        onInvited={() => {
+          window.dispatchEvent(new Event("sumios:data-sync"));
+        }}
       />
     </div>
   );

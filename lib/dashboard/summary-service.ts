@@ -21,6 +21,7 @@ export async function getDashboardSummaryInDb(
   params: {
     period?: "7d" | "15d" | "30d" | "month" | "all" | "custom";
     month?: string; // YYYY-MM
+    financeMode?: "month" | "6m";
     ownerId?: string; // "all" or uuid
     customStart?: string;
     customEnd?: string;
@@ -70,6 +71,7 @@ export async function getDashboardSummaryInDb(
     leadColsRes,
     goalRes,
     billingRes,
+    invoicesRes,
     projectsRes,
     tasksRes,
     calendarRes,
@@ -78,26 +80,27 @@ export async function getDashboardSummaryInDb(
   ] = await Promise.all([
     admin
       .from("organization_members")
-      .select("user_id, full_name, role")
+      .select("user_id, role, status")
       .eq("organization_id", orgId),
     admin
       .from("crm_deals")
-      .select("id, lead_id, owner_id, title, amount_cents, stage_name, stage_probability, status, won_at, created_at, updated_at")
+      .select("id, lead_id, owner_id, title, amount_cents, stage_name, stage_probability, status, won_at, lost_at, created_at, updated_at")
       .eq("organization_id", orgId)
       .is("deleted_at", null),
     admin
       .from("leads")
-      .select("id, title, client_name, value, column_id, source, owner_id, first_contact_at, won_at, lost_at, created_at, updated_at")
+      .select("id, title, client_name, value, amount_cents, column_id, source, owner_id, assigned_to, lead_status, first_contact_at, won_at, lost_at, discarded_at, created_at, updated_at")
       .eq("organization_id", orgId)
       .is("deleted_at", null),
     admin
       .from("lead_columns")
-      .select("id, title, dot_color, sort_order")
+      .select("id, title, dot_color, sort_order, stage_probability")
       .eq("organization_id", orgId)
+      .is("deleted_at", null)
       .order("sort_order", { ascending: true }),
     admin
       .from("monthly_goals")
-      .select("id, target_cents, year_month, owner_id")
+      .select("id, target_amount_cents, year_month, owner_id, pipeline_id")
       .eq("organization_id", orgId)
       .eq("year_month", targetMonth),
     admin
@@ -107,6 +110,10 @@ export async function getDashboardSummaryInDb(
       .is("deleted_at", null)
       .gte("due_date", `${targetMonth}-01`)
       .lte("due_date", `${targetMonth}-31`),
+    admin
+      .from("invoices")
+      .select("id, title, client_name, amount, status, due_date, received_at, kind")
+      .eq("organization_id", orgId),
     admin
       .from("projects")
       .select("*")
@@ -171,8 +178,90 @@ export async function getDashboardSummaryInDb(
     };
   });
 
-  // 2. Financeiro (Pulso do Mês)
-  const deals = (dealsRes.data || []).filter((d: any) =>
+  // 2. Financeiro (Pulso do Mês) — Unifica crm_deals + leads (mesma regra dos Relatórios)
+  const colsForDeals = leadColsRes.data || [];
+  const colMapForDeals = new Map<string, any>(colsForDeals.map((c: any) => [c.id, c]));
+  const closedColForDeals =
+    colsForDeals.find((c: any) => c.id === "fechou" || /fech|ganh/i.test(c.title || "")) || null;
+  const lostColForDeals = colsForDeals.find((c: any) =>
+    /perd|descart/i.test(c.title || "")
+  );
+
+  const stageProb = (title: string, rawProb?: number | null): number => {
+    if (typeof rawProb === "number" && Number.isFinite(rawProb) && rawProb > 0) {
+      return rawProb > 1 ? rawProb / 100 : rawProb;
+    }
+    const s = (title || "").toLowerCase();
+    if (s.includes("fech") || s.includes("ganh")) return 0.9;
+    if (s.includes("negoc")) return 0.75;
+    if (s.includes("propost")) return 0.6;
+    if (s.includes("qualif")) return 0.45;
+    if (s.includes("contat") || s.includes("convers")) return 0.25;
+    return 0.35;
+  };
+
+  const explicitDeals = dealsRes.data || [];
+  const leadsWithDeal = new Set(explicitDeals.map((d: any) => d.lead_id).filter(Boolean));
+  const leadMap = new Map<string, any>();
+  for (const l of leadsRes.data || []) leadMap.set(l.id, l);
+
+  const syntheticDeals = (leadsRes.data || [])
+    .filter((l: any) => !leadsWithDeal.has(l.id))
+    .map((l: any) => {
+      const col = colMapForDeals.get(l.column_id);
+      const colTitleLower = (col?.title || "").toLowerCase();
+      const isNurtureOrOpenStage =
+        colTitleLower.includes("nutri") ||
+        colTitleLower.includes("prospec") ||
+        colTitleLower.includes("convers") ||
+        colTitleLower.includes("demo") ||
+        colTitleLower.includes("propost") ||
+        colTitleLower.includes("reuni");
+      const isLost =
+        Boolean(l.lost_at) ||
+        l.lead_status === "descartado" ||
+        (lostColForDeals && l.column_id === lostColForDeals.id);
+      const isWon =
+        !isLost &&
+        !isNurtureOrOpenStage &&
+        (Boolean(l.won_at) ||
+          (closedColForDeals && l.column_id === closedColForDeals.id) ||
+          l.column_id === "fechou");
+      const status: "open" | "won" | "lost" = isWon ? "won" : isLost ? "lost" : "open";
+      const stageName = col?.title || "Chegou";
+      const amountCents =
+        typeof l.amount_cents === "number" && Number.isFinite(l.amount_cents)
+          ? l.amount_cents
+          : Math.round(Number(l.value || 0) * 100);
+      return {
+        id: `lead-deal-${l.id}`,
+        lead_id: l.id,
+        owner_id: l.owner_id || l.assigned_to || null,
+        title: l.title || l.client_name || "Oportunidade",
+        stage_name: stageName,
+        stage_probability: stageProb(stageName, col?.stage_probability),
+        status,
+        amount_cents: amountCents,
+        won_at: isWon ? l.won_at || l.updated_at || l.created_at : null,
+        lost_at: isLost ? l.lost_at || l.discarded_at || l.updated_at || l.created_at : null,
+        created_at: l.created_at,
+        updated_at: l.updated_at,
+      };
+    });
+
+  const allUnifiedDeals = [
+    ...explicitDeals.map((d: any) => {
+      const ld = d.lead_id ? leadMap.get(d.lead_id) : null;
+      return {
+        ...d,
+        owner_id: d.owner_id || ld?.owner_id || ld?.assigned_to || null,
+        stage_probability: stageProb(d.stage_name, d.stage_probability),
+      };
+    }),
+    ...syntheticDeals,
+  ];
+
+  const deals = allUnifiedDeals.filter((d: any) =>
     ownerFilter ? d.owner_id === ownerFilter : true
   );
   const wonInMonth = deals.filter(
@@ -201,16 +290,172 @@ export async function getDashboardSummaryInDb(
   const goalRows = goalRes.data || [];
   const matchingGoal =
     (ownerFilter ? goalRows.find((g: any) => g.owner_id === ownerFilter) : null) ||
+    goalRows.find((g: any) => !g.owner_id && !g.pipeline_id) ||
     goalRows.find((g: any) => !g.owner_id) ||
     goalRows[0];
-  const monthlyGoalCents = Number(matchingGoal?.target_cents || 0);
+  const monthlyGoalCents = Number(matchingGoal?.target_amount_cents || 0);
 
-  const receivablesThisMonthCents = (billingRes.data || [])
+  const billingReceivables = (billingRes.data || [])
     .filter(
       (b: any) =>
         b.kind !== "direct_cost" && (b.status === "pending" || b.status === "overdue")
     )
-    .reduce((s: number, b: any) => s + Number(b.amount_cents || 0), 0);
+    .map((b: any) => ({
+      id: b.id,
+      title: b.title,
+      amountCents: Number(b.amount_cents || 0),
+      dueDate: b.due_date,
+      isOverdue: b.status === "overdue" || Boolean(b.due_date && b.due_date < todayYmd),
+      href: "/estudio",
+    }));
+
+  const invoiceReceivables = (invoicesRes.data || [])
+    .filter((inv: any) => {
+      const dStr = (inv.due_date || "").slice(0, 10);
+      const inMonth = dStr >= `${targetMonth}-01` && dStr <= `${targetMonth}-31`;
+      const isIncome = !inv.kind || inv.kind === "income";
+      return isIncome && inMonth && (inv.status === "pendente" || inv.status === "atrasado" || inv.status === "pending" || inv.status === "overdue");
+    })
+    .map((inv: any) => ({
+      id: inv.id,
+      title: inv.client_name ? `${inv.client_name} · ${inv.title}` : inv.title,
+      amountCents: Math.round(Number(inv.amount || 0) * 100),
+      dueDate: inv.due_date,
+      isOverdue:
+        inv.status === "atrasado" ||
+        inv.status === "overdue" ||
+        Boolean(inv.due_date && inv.due_date < todayYmd),
+      href: "/financeiro",
+    }));
+
+  // Entradas confirmadas de invoices (recebidas/pagas) para compor "em geral quanto entrou" no Resumo do mês
+  const receivedInvoices = (invoicesRes.data || [])
+    .filter((inv: any) => {
+      const isIncome = !inv.kind || inv.kind === "income";
+      return isIncome && (inv.status === "received" || inv.status === "pago" || inv.status === "paid");
+    })
+    .map((inv: any) => ({
+      id: inv.id,
+      amountCents: Math.round(Number(inv.amount || 0) * 100),
+      dateStr: ((inv.received_at || inv.due_date || "") as string).slice(0, 10),
+    }));
+
+  const receivableItems = [...billingReceivables, ...invoiceReceivables];
+  const receivablesThisMonthCents = receivableItems.reduce(
+    (s: number, b) => s + b.amountCents,
+    0
+  );
+  const receivablesCount = receivableItems.length;
+  const receivablesOverdueCount = receivableItems.filter((b) => b.isOverdue).length;
+
+  const openDealsTop = [...openDeals]
+    .sort((a: any, b: any) => Number(b.amount_cents || 0) - Number(a.amount_cents || 0))
+    .slice(0, 30)
+    .map((d: any) => {
+      const ld = d.lead_id ? leadMap.get(d.lead_id) : null;
+      return {
+        id: d.id,
+        leadId: d.lead_id || null,
+        title: d.title,
+        clientName: ld?.client_name || d.title,
+        companyName: ld?.title || d.stage_name || "Negócio aberto",
+        amountCents: Number(d.amount_cents || 0),
+      };
+    });
+
+  const recentClosings = [
+    ...wonInMonth.map((d: any) => {
+      const ld = d.lead_id ? leadMap.get(d.lead_id) : null;
+      return {
+        id: d.id,
+        name: ld?.client_name || d.title,
+        subtitle: d.title,
+        amountCents: Number(d.amount_cents || 0),
+        href: d.lead_id ? `/leads?leadId=${d.lead_id}` : "/leads",
+      };
+    }),
+    ...receivableItems.map((b) => ({
+      id: b.id,
+      name: b.title,
+      subtitle: b.dueDate ? `Venc. ${b.dueDate}` : "Parcela a receber",
+      amountCents: b.amountCents,
+      href: b.href,
+    })),
+  ].slice(0, 6);
+
+  // Série para o gráfico Resumo do mês (modo mensal em 6 janelas de 5 dias, ou 6 meses)
+  const financeMode = params.financeMode === "6m" ? "6m" : "month";
+  const financeSeries: Array<{
+    key: string;
+    label: string;
+    wonCents: number;
+    wonCount: number;
+    lostCents: number;
+    lostCount: number;
+  }> = [];
+
+  if (financeMode === "6m") {
+    for (let i = 5; i >= 0; i -= 1) {
+      const dt = new Date(Date.UTC(yNum, mNum - 1 - i, 1));
+      const ym = dt.toISOString().slice(0, 7);
+      const mLabel = `${String(dt.getUTCMonth() + 1).padStart(2, "0")}/${String(dt.getUTCFullYear()).slice(-2)}`;
+      const mWon = deals.filter((d: any) => d.status === "won" && (d.won_at || "").startsWith(ym));
+      const mInv = receivedInvoices.filter((inv: any) => inv.dateStr.startsWith(ym));
+      const mLost = deals.filter((d: any) => d.status === "lost" && (d.lost_at || "").startsWith(ym));
+      financeSeries.push({
+        key: ym,
+        label: mLabel,
+        wonCents:
+          mWon.reduce((s: number, d: any) => s + Number(d.amount_cents || 0), 0) +
+          mInv.reduce((s: number, inv: any) => s + inv.amountCents, 0),
+        wonCount: mWon.length + mInv.length,
+        lostCents: mLost.reduce((s: number, d: any) => s + Number(d.amount_cents || 0), 0),
+        lostCount: mLost.length,
+      });
+    }
+  } else {
+    const daysInMonth = new Date(Date.UTC(yNum, mNum, 0)).getUTCDate();
+    const bucketRanges = [
+      [1, 5],
+      [6, 10],
+      [11, 15],
+      [16, 20],
+      [21, 25],
+      [26, daysInMonth],
+    ];
+    for (const [startD, endD] of bucketRanges) {
+      const startStr = `${targetMonth}-${String(startD).padStart(2, "0")}`;
+      const endStr = `${targetMonth}-${String(endD).padStart(2, "0")}`;
+      const label = `${String(endD).padStart(2, "0")}/${String(mNum).padStart(2, "0")}`;
+      const bWon = deals.filter(
+        (d: any) =>
+          d.status === "won" &&
+          d.won_at &&
+          d.won_at.slice(0, 10) >= startStr &&
+          d.won_at.slice(0, 10) <= endStr
+      );
+      const bInv = receivedInvoices.filter(
+        (inv: any) => inv.dateStr >= startStr && inv.dateStr <= endStr
+      );
+      const bLost = deals.filter(
+        (d: any) =>
+          d.status === "lost" &&
+          d.lost_at &&
+          d.lost_at.slice(0, 10) >= startStr &&
+          d.lost_at.slice(0, 10) <= endStr
+      );
+      financeSeries.push({
+        key: startStr,
+        label,
+        wonCents:
+          bWon.reduce((s: number, d: any) => s + Number(d.amount_cents || 0), 0) +
+          bInv.reduce((s: number, inv: any) => s + inv.amountCents, 0),
+        wonCount: bWon.length + bInv.length,
+        lostCents: bLost.reduce((s: number, d: any) => s + Number(d.amount_cents || 0), 0),
+        lostCount: bLost.length,
+      });
+    }
+  }
 
   // 3. Leads & Funil
   const allLeads = (leadsRes.data || []).filter((l: any) =>
@@ -257,8 +502,7 @@ export async function getDashboardSummaryInDb(
   const cols = leadColsRes.data || [];
   const totalInPeriod = leadsInPeriod.length;
   const closedCol =
-    cols.find((c: any) => c.id === "fechou" || /fechad|ganh/i.test(c.title || "")) ||
-    cols[cols.length - 1];
+    cols.find((c: any) => c.id === "fechou" || /fech|ganh/i.test(c.title || "")) || null;
 
   const stages = cols.map((c: any) => {
     const stageLeads = leadsInPeriod.filter((l: any) => l.column_id === c.id);
@@ -297,6 +541,102 @@ export async function getDashboardSummaryInDb(
       l.column_id !== closedCol?.id &&
       new Date(l.updated_at || l.created_at).getTime() < threeDaysAgoMs
   ).length;
+
+  // Série temporal de Entrada de Leads (atual vs período anterior)
+  const acquisitionSeries: Array<{
+    key: string;
+    label: string;
+    count: number;
+    prevCount: number;
+    topChannel: string;
+  }> = [];
+
+  const getTopChannel = (subset: any[]): string => {
+    if (subset.length === 0) return "—";
+    const map = new Map<string, number>();
+    for (const l of subset) {
+      const ch = String(l.source || "Não informado").trim() || "Não informado";
+      map.set(ch, (map.get(ch) || 0) + 1);
+    }
+    let best = "—";
+    let bestCount = -1;
+    for (const [ch, c] of Array.from(map.entries())) {
+      if (c > bestCount) {
+        best = ch;
+        bestCount = c;
+      }
+    }
+    return best;
+  };
+
+  if (period === "all") {
+    // Agrupado por mês (últimos 6 meses ou histórico)
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const ym = d.toISOString().slice(0, 7);
+      const label = new Intl.DateTimeFormat("pt-BR", { month: "short", year: "2-digit" })
+        .format(d)
+        .replace(".", "");
+      const inBucket = leadsInPeriod.filter((l: any) => (l.created_at || "").startsWith(ym));
+      acquisitionSeries.push({
+        key: ym,
+        label,
+        count: inBucket.length,
+        prevCount: 0,
+        topChannel: getTopChannel(inBucket),
+      });
+    }
+  } else {
+    const effectiveStartMs = periodStartMs || nowMs - 29 * 86400000;
+    const effectiveEndMs = periodEndMs || nowMs;
+    const spanDays = Math.max(1, Math.ceil((effectiveEndMs - effectiveStartMs) / 86400000));
+
+    if (spanDays <= 45) {
+      for (let i = 0; i < spanDays; i += 1) {
+        const dayStart = effectiveStartMs + i * 86400000;
+        const dayEnd = dayStart + 86399999;
+        const dt = new Date(dayStart);
+        const ymd = dt.toISOString().slice(0, 10);
+        const label = `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`;
+        const inBucket = leadsInPeriod.filter((l: any) => {
+          const ms = new Date(l.created_at).getTime();
+          return ms >= dayStart && ms <= dayEnd;
+        });
+        const prevOffset = spanDays * 86400000;
+        const prevInBucket = allLeads.filter((l: any) => {
+          const ms = new Date(l.created_at).getTime();
+          return ms >= dayStart - prevOffset && ms <= dayEnd - prevOffset;
+        });
+        acquisitionSeries.push({
+          key: ymd,
+          label,
+          count: inBucket.length,
+          prevCount: prevInBucket.length,
+          topChannel: getTopChannel(inBucket),
+        });
+      }
+    } else {
+      // Agrupamento semanal para períodos personalizados > 45 dias
+      const weeks = Math.ceil(spanDays / 7);
+      for (let w = 0; w < weeks; w += 1) {
+        const wStart = effectiveStartMs + w * 7 * 86400000;
+        const wEnd = Math.min(effectiveEndMs, wStart + 7 * 86400000 - 1);
+        const dt = new Date(wStart);
+        const label = `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`;
+        const inBucket = leadsInPeriod.filter((l: any) => {
+          const ms = new Date(l.created_at).getTime();
+          return ms >= wStart && ms <= wEnd;
+        });
+        acquisitionSeries.push({
+          key: `w-${w}`,
+          label,
+          count: inBucket.length,
+          prevCount: 0,
+          topChannel: getTopChannel(inBucket),
+        });
+      }
+    }
+  }
 
   // 4. Caixa de Atenção
   const wppList = (wppChatsRes.data || []).filter((c: any) =>
@@ -365,13 +705,43 @@ export async function getDashboardSummaryInDb(
     items: prioritizedProjects.slice(0, 8),
   };
 
+  const memberRows = (membersRes.data || []).filter((m: any) => m.status !== "suspended");
+  const memberUserIds = memberRows.map((m: any) => m.user_id).filter(Boolean);
+  const [memberProfilesRes, pendingInvitesRes] = await Promise.all([
+    memberUserIds.length > 0
+      ? admin
+          .from("profiles")
+          .select("id, full_name, avatar_url, email")
+          .in("id", memberUserIds)
+      : Promise.resolve({ data: [] as any[] }),
+    admin
+      .from("organization_invites")
+      .select("id, email, role, created_at")
+      .eq("organization_id", orgId)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false }),
+  ]);
+  const profileById = new Map<string, any>(
+    (memberProfilesRes.data || []).map((p: any) => [p.id, p])
+  );
+
   return {
     ok: true,
     status: 200,
-    members: (membersRes.data || []).map((m: any) => ({
-      id: m.user_id,
-      name: m.full_name || "Membro",
-      role: m.role || "member",
+    members: memberRows.map((m: any) => {
+      const p = profileById.get(m.user_id);
+      return {
+        id: m.user_id,
+        name: p?.full_name || p?.email?.split("@")[0] || "Membro",
+        role: m.role || "sales",
+        avatarUrl: p?.avatar_url || null,
+      };
+    }),
+    pendingInvites: (pendingInvitesRes.data || []).map((inv: any) => ({
+      id: inv.id,
+      email: inv.email,
+      role: inv.role || "sales",
+      createdAt: inv.created_at,
     })),
     agenda: {
       remainingCount: pendingCal.length,
@@ -380,6 +750,7 @@ export async function getDashboardSummaryInDb(
     finance: {
       targetMonth,
       prevMonth: prevYearMonth,
+      financeMode,
       closedRevenueCents,
       prevClosedRevenueCents,
       closedDelta: formatSafeDelta(closedRevenueCents, prevClosedRevenueCents),
@@ -387,6 +758,11 @@ export async function getDashboardSummaryInDb(
       openPipelineCents,
       weightedForecastCents,
       receivablesThisMonthCents,
+      receivablesCount,
+      receivablesOverdueCount,
+      openDealsTop,
+      recentClosings,
+      series: financeSeries,
     },
     leadsFunnel: {
       period,
@@ -395,6 +771,7 @@ export async function getDashboardSummaryInDb(
       closedCount,
       conversionPct,
       stages,
+      acquisitionSeries,
       topChannels,
       bottlenecks: {
         noFirstContactCount,
@@ -404,6 +781,10 @@ export async function getDashboardSummaryInDb(
     attentionBox: {
       whatsapp: {
         unreadChatsCount: wppList.length,
+        totalUnreadMessages: wppList.reduce(
+          (s: number, c: any) => s + Number(c.unread_count || 0),
+          0
+        ),
         oldestChat: oldestWpp
           ? {
               id: oldestWpp.id,
@@ -443,7 +824,8 @@ export async function saveMonthlyGoalInDb(
     .from("monthly_goals")
     .select("id")
     .eq("organization_id", ctx.organizationId)
-    .eq("year_month", input.yearMonth);
+    .eq("year_month", input.yearMonth)
+    .eq("pipeline_id", "");
 
   existingQuery = ownerId ? existingQuery.eq("owner_id", ownerId) : existingQuery.is("owner_id", null);
   const { data: existing } = await existingQuery.maybeSingle();
@@ -451,7 +833,7 @@ export async function saveMonthlyGoalInDb(
   if (existing?.id) {
     const { error } = await admin
       .from("monthly_goals")
-      .update({ target_cents: targetCents, updated_at: new Date().toISOString() })
+      .update({ target_amount_cents: targetCents, updated_at: new Date().toISOString() })
       .eq("id", existing.id);
     if (error) return { ok: false, status: 500, error: error.message };
   } else {
@@ -459,7 +841,9 @@ export async function saveMonthlyGoalInDb(
       organization_id: ctx.organizationId,
       year_month: input.yearMonth,
       owner_id: ownerId,
-      target_cents: targetCents,
+      pipeline_id: "",
+      target_amount_cents: targetCents,
+      updated_at: new Date().toISOString(),
     });
     if (error) return { ok: false, status: 500, error: error.message };
   }

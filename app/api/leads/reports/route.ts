@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOrgContext } from "@/lib/supabase/org";
+import { canAccessReports } from "@/lib/auth/rbac";
 import { generateServerCrmReport } from "@/lib/leads/reports-service";
 import type { ReportPeriodMode } from "@/lib/leads/report-period";
 
@@ -9,6 +10,12 @@ export async function GET(request: Request) {
   const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  }
+  if (!canAccessReports(auth.ctx.role, auth.ctx.allowedModules)) {
+    return NextResponse.json(
+      { success: false, error: "Sem permissão para acessar relatórios." },
+      { status: 403 }
+    );
   }
 
   try {

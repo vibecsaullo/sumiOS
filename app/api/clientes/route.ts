@@ -48,11 +48,24 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const res = await createOrUpdateClientInDb(userId, body);
     if (!res.ok) {
+      const existing = res.duplicateConflict?.existingClient;
+      const isPhoneOwned =
+        res.duplicateConflict?.field === "phone" && existing;
       return NextResponse.json(
         {
           success: false,
           error: res.error,
           duplicateConflict: res.duplicateConflict,
+          ...(isPhoneOwned
+            ? {
+                code: "CONTACT_ALREADY_OWNED",
+                client_id: existing.id,
+                owner_id: existing.ownerId || null,
+                owner_name: existing.ownerName || "Outro membro da equipe",
+                contact_name: existing.crmName || existing.name,
+                created_at: existing.createdAt,
+              }
+            : {}),
         },
         { status: res.status }
       );
@@ -72,11 +85,24 @@ export async function PATCH(req: NextRequest) {
     }
     const res = await createOrUpdateClientInDb(userId, body);
     if (!res.ok) {
+      const existing = res.duplicateConflict?.existingClient;
+      const isPhoneOwned =
+        res.duplicateConflict?.field === "phone" && existing;
       return NextResponse.json(
         {
           success: false,
           error: res.error,
           duplicateConflict: res.duplicateConflict,
+          ...(isPhoneOwned
+            ? {
+                code: "CONTACT_ALREADY_OWNED",
+                client_id: existing.id,
+                owner_id: existing.ownerId || null,
+                owner_name: existing.ownerName || "Outro membro da equipe",
+                contact_name: existing.crmName || existing.name,
+                created_at: existing.createdAt,
+              }
+            : {}),
         },
         { status: res.status }
       );

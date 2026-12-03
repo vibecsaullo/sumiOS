@@ -40,10 +40,11 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
 }) => {
   const monthLabel = useMemo(() => {
     const raw = new Intl.DateTimeFormat("pt-BR", {
-      month: "long",
+      month: "short",
       year: "numeric",
     }).format(new Date(viewYear, viewMonth, 1));
-    return raw.charAt(0).toUpperCase() + raw.slice(1);
+    const clean = raw.replace(".", "");
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
   }, [viewYear, viewMonth]);
 
   // Aggregate daily received income/expense for the viewed month
@@ -133,21 +134,21 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
   return (
     <div className="bg-white text-[#18181b] rounded-[22px] p-4 shadow-sm border border-white/60 flex flex-col justify-between h-full">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <div>
-          <h3 className="text-[13.5px] font-extrabold text-[#18181b] leading-tight">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+        <div className="min-w-0">
+          <h3 className="text-xs font-extrabold text-[#18181b] leading-tight">
             Período
           </h3>
-          <p className="text-[10.5px] text-[#64748b] font-medium">
+          <p className="text-[10px] text-[#64748b] font-medium whitespace-nowrap">
             {selectedRange
               ? selectedRange.start === selectedRange.end
                 ? `Dia ${formatShortBR(selectedRange.start)}`
                 : `${formatShortBR(selectedRange.start)} – ${formatShortBR(selectedRange.end)}`
-              : "Clique nas datas para filtrar"}
+              : "Filtrar por data"}
           </p>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           {selectedRange && (
             <button
               type="button"
@@ -166,7 +167,7 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
-          <span className="text-[11px] font-bold text-[#18181b] min-w-[84px] text-center">
+          <span className="text-[11px] font-bold text-[#18181b] whitespace-nowrap px-1 text-center">
             {monthLabel}
           </span>
           <button
@@ -221,7 +222,7 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
                   ? `${formatShortBR(cell.ymd)}: ${formatShortBRL(cell.amount)}`
                   : formatShortBR(cell.ymd)
               }
-              className={`h-7 rounded-lg text-[10.5px] font-bold flex items-center justify-center transition-all cursor-pointer ${getTileStyle(
+              className={`w-full aspect-square max-h-8 rounded-lg text-[10.5px] font-bold flex items-center justify-center transition-all cursor-pointer ${getTileStyle(
                 cell.amount,
                 isSelected,
                 isEdge

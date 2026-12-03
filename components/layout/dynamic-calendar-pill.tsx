@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calendar as CalendarIcon, ArrowUpRight } from "lucide-react";
+import { Calendar as CalendarIcon, ArrowUpRight, CheckCircle2 } from "lucide-react";
 import type { CalendarEvent } from "@/components/calendario/types";
 import { getEventLocalRange, toLocalDateKey } from "@/lib/calendar/layout";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
@@ -59,7 +59,7 @@ function formatRelativePin(start: Date, end: Date, now: Date): string {
 
 export const DynamicCalendarPill: React.FC = () => {
   const pathname = usePathname();
-  const { profile } = useAuthProfile();
+  const { profile, activeOrganizationId } = useAuthProfile();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [whatsappUnread, setWhatsappUnread] = useState<number>(0);
   const [now, setNow] = useState<Date>(() => new Date());
@@ -137,31 +137,53 @@ export const DynamicCalendarPill: React.FC = () => {
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
 
-    // Realtime para mensagens do WhatsApp e eventos do calendário
+    // Realtime para mensagens do WhatsApp e eventos do calendário isolado por workspace
     let channel: ReturnType<ReturnType<typeof createSupabaseBrowserClient>["channel"]> | null =
       null;
-    try {
-      const supabase = createSupabaseBrowserClient();
-      channel = supabase
-        .channel("dynamic-pill-realtime")
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "whatsapp_chats" },
-          () => {
-            void loadWhatsappUnread();
-          }
-        )
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "calendar_events" },
-          () => {
-            void loadTodayEvents();
-          }
-        )
-        .subscribe();
-    } catch {}
+    if (activeOrganizationId) {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const orgFilter = `organization_id=eq.${activeOrganizationId}`;
+        channel = supabase
+          .channel(`dynamic-pill-realtime-${activeOrganizationId}`)
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "whatsapp_chats", filter: orgFilter },
+            () => {
+              void loadWhatsappUnread();
+            }
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "calendar_events", filter: orgFilter },
+            () => {
+              void loadTodayEvents();
+            }
+          )
+          .subscribe();
+      } catch {}
+    }
 
-    return () => {
+    const handleCompleteCurrent = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!currentEvent?.ev?.id) return;
+    const id = currentEvent.ev.id;
+    setEvents((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, status: "completed", completed: true } : item
+      )
+    );
+    try {
+      await fetch(`/api/calendar/events/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "completed" }),
+      });
+    } catch {}
+  };
+
+  return () => {
       clearInterval(eventsTimer);
       clearInterval(wppTimer);
       clearInterval(clockTimer);
@@ -176,7 +198,7 @@ export const DynamicCalendarPill: React.FC = () => {
         } catch {}
       }
     };
-  }, [loadTodayEvents, loadWhatsappUnread, pathname]);
+  }, [loadTodayEvents, loadWhatsappUnread, pathname, activeOrganizationId]);
 
   const { currentEvent, nextEvent, upcomingCount } = useMemo(() => {
     const nowMs = now.getTime();
@@ -246,6 +268,25 @@ export const DynamicCalendarPill: React.FC = () => {
     (nextEvent?.ev as any)?.meeting_link ||
     "https://meet.google.com";
 
+  const handleCompleteCurrent = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!currentEvent?.ev?.id) return;
+    const id = currentEvent.ev.id;
+    setEvents((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, status: "completed", completed: true } : item
+      )
+    );
+    try {
+      await fetch(`/api/calendar/events/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "completed" }),
+      });
+    } catch {}
+  };
+
   return (
     <div
       className="flex items-center gap-2 sm:gap-3 bg-[#14151a] border border-white/10 rounded-full pl-3.5 sm:pl-5 pr-2 py-1.5 w-full lg:w-auto lg:max-w-[calc(100vw-380px)] overflow-x-auto no-scrollbar"
@@ -300,6 +341,15 @@ export const DynamicCalendarPill: React.FC = () => {
               {currentEvent.ev.title}
             </span>
 
+            <button
+              type="button"
+              onClick={handleCompleteCurrent}
+              title="Concluir evento em 1 clique"
+              className="w-7 h-7 rounded-full border border-black/20 hover:bg-black/15 flex items-center justify-center text-[#14151a] transition-colors shrink-0 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2.2} />
+            </button>
+
             <Link
               href={`/calendario?eventId=${encodeURIComponent(currentEvent.ev.id)}`}
               title="Abrir evento atual no calendário"
@@ -307,6 +357,17 @@ export const DynamicCalendarPill: React.FC = () => {
             >
               <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2.2} />
             </Link>
+
+            {whatsappUnread > 0 && (
+              <Link
+                href="/whatsapp"
+                className="flex items-center gap-1 bg-[#14151a] text-white rounded-full px-2 py-0.5 text-[10px] font-extrabold shrink-0"
+                title={`${whatsappUnread} mensagens no WhatsApp`}
+              >
+                <span>WPP</span>
+                <span className="px-1.5 rounded-full bg-[#ef4444] text-white">{whatsappUnread}</span>
+              </Link>
+            )}
 
             <span className="w-px h-5 bg-black/15 shrink-0" />
 
@@ -377,19 +438,19 @@ export const DynamicCalendarPill: React.FC = () => {
           >
             {whatsappUnread > 0 ? (
               <>
-                <span>você tem mensagens no whatsapp</span>
+                <span>você tem {whatsappUnread} mensagens no whatsapp</span>
                 <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#ef4444] text-white text-[10px] font-extrabold flex items-center justify-center">
                   {whatsappUnread}
                 </span>
               </>
             ) : (
-              <span className="text-white/55">nenhuma mensagem no whatsapp</span>
+              <span className="text-white/55">tudo em dia</span>
             )}
           </Link>
 
           {/* Cápsula Roxa: Hora + Dia + Data/Mês + Google Meet */}
           <div className="flex items-center gap-2 bg-[#5b4bff] rounded-full pl-3.5 pr-2 py-1 text-white shrink-0">
-            <span className="text-[13px] font-bold tabular-nums whitespace-nowrap">
+            <span className="type-mono text-[13px] font-medium whitespace-nowrap">
               {clockLabel}
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-[#14151a] text-white text-[10.5px] font-extrabold tracking-wide uppercase whitespace-nowrap">

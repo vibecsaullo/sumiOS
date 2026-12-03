@@ -21,6 +21,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { Column, CrmActivity, CrmDeal, CrmTimelineEvent, Lead } from "./types";
+import { ScrollReveal } from "@/components/motion";
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import {
   loadCrmActivities,
   loadCrmDeals,
@@ -280,7 +282,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
 
   const renderKpiCard = (
     label: string,
-    formattedValue: string,
+    formattedValue: React.ReactNode,
     metric: KpiMetric,
     subtitle: string,
     invertGood = false
@@ -532,6 +534,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
       </section>
 
       {/* ── BLOCO 1: FINANCEIRO E RECEITA ── */}
+      <ScrollReveal>
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#18181b] flex items-center gap-2">
@@ -546,7 +549,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {renderKpiCard(
             "Receita Fechada",
-            formatBRL(report.closedRevenue.value),
+            <AnimatedNumber value={report.closedRevenue.value} format={(v) => formatBRL(Math.round(v))} />,
             report.closedRevenue,
             `Anterior: ${formatBRL(report.closedRevenue.prevValue)}`
           )}
@@ -555,14 +558,16 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
           <div className="bg-[#f1effe] border border-[#6c63ff]/20 rounded-[22px] p-4 sm:p-5 flex flex-col justify-between">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#4c1d95]">
-                Meta do Mês ({report.goalAttainmentPct}%)
+                Meta do Mês (
+                <AnimatedNumber value={report.goalAttainmentPct} format={(v) => `${Math.round(v)}%`} />
+                )
               </span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-[#6c63ff]">
                 Via Financeiro
               </span>
             </div>
-            <div className="font-display text-[26px] sm:text-[30px] font-extrabold text-[#18181b] tracking-[-0.03em] leading-tight my-1.5">
-              {formatBRL(report.monthlyGoal)}
+            <div className="font-display text-[26px] sm:text-[30px] font-extrabold text-[#18181b] tracking-[-0.03em] leading-tight my-1.5 tabular-nums">
+              <AnimatedNumber value={report.monthlyGoal} format={(v) => formatBRL(Math.round(v))} />
             </div>
             <div className="w-full h-2 rounded-full bg-white/80 overflow-hidden">
               <div
@@ -574,36 +579,38 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
 
           {renderKpiCard(
             "Ticket Médio",
-            formatBRL(report.averageTicket.value),
+            <AnimatedNumber value={report.averageTicket.value} format={(v) => formatBRL(Math.round(v))} />,
             report.averageTicket,
             `Baseado em ${report.wonCount.value} venda(s)`
           )}
 
           {renderKpiCard(
             "Pipeline Aberto",
-            formatBRL(report.openPipeline.value),
+            <AnimatedNumber value={report.openPipeline.value} format={(v) => formatBRL(Math.round(v))} />,
             report.openPipeline,
             `${report.openPipeline.items.length} negócio(s) em andamento`
           )}
 
           {renderKpiCard(
             "Previsão (Forecast)",
-            formatBRL(report.forecastRevenue.value),
+            <AnimatedNumber value={report.forecastRevenue.value} format={(v) => formatBRL(Math.round(v))} />,
             report.forecastRevenue,
             "Ponderado pela etapa do funil"
           )}
 
           {renderKpiCard(
             "Receita Perdida",
-            formatBRL(report.lostRevenue.value),
+            <AnimatedNumber value={report.lostRevenue.value} format={(v) => formatBRL(Math.round(v))} />,
             report.lostRevenue,
             `Anterior: ${formatBRL(report.lostRevenue.prevValue)}`,
             true
           )}
         </div>
       </section>
+      </ScrollReveal>
 
       {/* ── BLOCO 2: VENDAS E NEGÓCIOS ── */}
+      <ScrollReveal>
       <section className="space-y-3">
         <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#18181b] flex items-center gap-2">
           <Briefcase className="w-4 h-4 text-[#6c63ff]" />
@@ -612,33 +619,35 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {renderKpiCard(
             "Quantidade de Vendas",
-            String(report.wonCount.value),
+            <AnimatedNumber value={report.wonCount.value} format={(v) => String(Math.round(v))} />,
             report.wonCount,
             `Anterior: ${report.wonCount.prevValue}`
           )}
           {renderKpiCard(
             "Negócios Perdidos",
-            String(report.lostCount.value),
+            <AnimatedNumber value={report.lostCount.value} format={(v) => String(Math.round(v))} />,
             report.lostCount,
             `Anterior: ${report.lostCount.prevValue}`,
             true
           )}
           {renderKpiCard(
             "Novas Oportunidades",
-            String(report.newDealsCount.value),
+            <AnimatedNumber value={report.newDealsCount.value} format={(v) => String(Math.round(v))} />,
             report.newDealsCount,
             "Negócios criados no período"
           )}
           {renderKpiCard(
             "Ciclo Médio de Vendas",
-            `${report.avgSalesCycleDays.value}d`,
+            <AnimatedNumber value={report.avgSalesCycleDays.value} format={(v) => `${Math.round(v)}d`} />,
             report.avgSalesCycleDays,
             "Dias da criação ao ganho"
           )}
         </div>
       </section>
+      </ScrollReveal>
 
       {/* ── BLOCO 3: LEADS E CONTATOS ── */}
+      <ScrollReveal>
       <section className="space-y-3">
         <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#18181b] flex items-center gap-2">
           <Users className="w-4 h-4 text-[#6c63ff]" />
@@ -647,39 +656,41 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           {renderKpiCard(
             "Leads que Chegaram",
-            String(report.leadsArrived.value),
+            <AnimatedNumber value={report.leadsArrived.value} format={(v) => String(Math.round(v))} />,
             report.leadsArrived,
             "Capturados no período"
           )}
           {renderKpiCard(
             "Novos Contatos Únicos",
-            String(report.newContacts.value),
+            <AnimatedNumber value={report.newContacts.value} format={(v) => String(Math.round(v))} />,
             report.newContacts,
             "Deduplicados por e-mail/tel"
           )}
           {renderKpiCard(
             "Contatos Ativos na Base",
-            String(report.activeContactsTotal.value),
+            <AnimatedNumber value={report.activeContactsTotal.value} format={(v) => String(Math.round(v))} />,
             report.activeContactsTotal,
             "Total acumulado ativo"
           )}
           {renderKpiCard(
             "Leads Qualificados (SQL)",
-            String(report.qualifiedLeadsSql.value),
+            <AnimatedNumber value={report.qualifiedLeadsSql.value} format={(v) => String(Math.round(v))} />,
             report.qualifiedLeadsSql,
             "Avançaram para qualificação"
           )}
           {renderKpiCard(
             "Leads Descartados",
-            String(report.discardedLeads.value),
+            <AnimatedNumber value={report.discardedLeads.value} format={(v) => String(Math.round(v))} />,
             report.discardedLeads,
             "Arquivados antes de negócio",
             true
           )}
         </div>
       </section>
+      </ScrollReveal>
 
       {/* ── BLOCO 4: FUNIL E TAXAS DE CONVERSÃO ── */}
+      <ScrollReveal>
       <section className="space-y-3">
         <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#18181b] flex items-center gap-2">
           <GitBranch className="w-4 h-4 text-[#6c63ff]" />
@@ -694,8 +705,8 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
                 <p className="text-[11px] font-bold uppercase text-[#94a3b8]">
                   Taxa de Conversão Geral
                 </p>
-                <p className="text-2xl font-extrabold text-[#18181b]">
-                  {report.overallConversionPct.value}%
+                <p className="text-2xl font-extrabold text-[#18181b] tabular-nums">
+                  <AnimatedNumber value={report.overallConversionPct.value} format={(v) => `${Math.round(v)}%`} />
                 </p>
               </div>
               <DeltaBadge deltaPct={report.overallConversionPct.deltaPct} />
@@ -768,8 +779,10 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
           </div>
         </div>
       </section>
+      </ScrollReveal>
 
       {/* ── BLOCO 5: ORIGEM, EQUIPE, PRODUTIVIDADE E SLA ── */}
+      <ScrollReveal>
       <section className="space-y-3">
         <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#18181b] flex items-center gap-2">
           <Award className="w-4 h-4 text-[#6c63ff]" />
@@ -779,13 +792,18 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {renderKpiCard(
             "Atividades Concluídas",
-            String(report.activitiesCompleted.value),
+            <AnimatedNumber value={report.activitiesCompleted.value} format={(v) => String(Math.round(v))} />,
             report.activitiesCompleted,
             "Ligações, reuniões, e-mails e WhatsApp"
           )}
           {renderKpiCard(
             "SLA Médio de 1º Atendimento",
-            `${report.avgFirstResponseHours.value}h`,
+            <AnimatedNumber
+              value={report.avgFirstResponseHours.value}
+              format={(v) =>
+                `${Number.isInteger(report.avgFirstResponseHours.value) ? Math.round(v) : v.toFixed(1)}h`
+              }
+            />,
             report.avgFirstResponseHours,
             "Tempo da chegada do lead ao 1º contato",
             true
@@ -879,6 +897,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
           </div>
         </div>
       </section>
+      </ScrollReveal>
 
       {/* ── MODAL DRILL-DOWN CLICÁVEL ── */}
       {drillDown && (

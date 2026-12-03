@@ -1,12 +1,19 @@
 import { NextResponse } from "next/server";
 import { requireOrgContext } from "@/lib/supabase/org";
+import { canEditCompanyGoals } from "@/lib/auth/rbac";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const auth = await requireOrgContext(["owner", "admin", "member"]);
+  const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  }
+  if (!canEditCompanyGoals(auth.ctx.role, auth.ctx.allowedModules)) {
+    return NextResponse.json(
+      { success: false, error: "Sem permissão para editar metas da empresa." },
+      { status: 403 }
+    );
   }
 
   try {

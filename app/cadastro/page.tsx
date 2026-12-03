@@ -3,14 +3,16 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Infinity as InfinityIcon, ArrowRight, Mail, Lock, User } from "lucide-react";
+import { Infinity as InfinityIcon, ArrowRight, Mail, Lock, User, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { canonicalizePhoneE164 } from "@/lib/auth/rbac";
 
 export default function CadastroPage() {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -23,14 +25,22 @@ export default function CadastroPage() {
       setErrorMsg("A senha precisa ter pelo menos 6 caracteres.");
       return;
     }
+    const phoneCanonical = canonicalizePhoneE164(phone);
+    if (!phoneCanonical) {
+      setErrorMsg("Informe um número de WhatsApp válido com DDD.");
+      return;
+    }
     setLoading(true);
     try {
       const supabase = createSupabaseBrowserClient();
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         password,
         options: {
-          data: { full_name: fullName.trim() },
+          data: {
+            full_name: fullName.trim(),
+            phone_canonical: phoneCanonical,
+          },
         },
       });
       if (error) {
@@ -118,6 +128,23 @@ export default function CadastroPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="seu@email.com"
+                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full pl-11 pr-5 py-3 text-sm text-[#18181b] outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
+                  WhatsApp (com DDD)
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-[#94a3b8] absolute left-4 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="(66) 99999-9999"
                     className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full pl-11 pr-5 py-3 text-sm text-[#18181b] outline-none transition-all"
                   />
                 </div>

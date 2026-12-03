@@ -365,6 +365,15 @@ async function getSupabaseAdmin() {
   return createSupabaseAdminClient();
 }
 
+async function getActiveOrgCookie(): Promise<string | null> {
+  try {
+    const { cookies } = await import("next/headers");
+    return cookies().get("sumios_org_id")?.value || null;
+  } catch {
+    return null;
+  }
+}
+
 function mapRowToConnectedAccount(row: any): ConnectedAccount {
   return {
     id: row.account_email || row.id,
@@ -387,6 +396,19 @@ export async function getConnectedAccounts(
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
+      const orgId = await getActiveOrgCookie();
+      if (orgId) {
+        const { data, error } = await admin
+          .from("email_connections")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("user_id", userId)
+          .order("is_active", { ascending: false });
+        if (!error && data) {
+          return data.map(mapRowToConnectedAccount);
+        }
+        if (!error) return [];
+      }
       const { data, error } = await admin
         .from("email_connections")
         .select("*")
@@ -465,6 +487,7 @@ export async function saveConnectedAccount(
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
+      const orgId = await getActiveOrgCookie();
       const { data: existingRows } = await admin
         .from("email_connections")
         .select("id, account_email, refresh_token, is_active")
@@ -488,6 +511,7 @@ export async function saveConnectedAccount(
       await admin.from("email_connections").upsert(
         {
           user_id: userId,
+          ...(orgId ? { organization_id: orgId } : {}),
           provider: account.provider,
           account_email: account.email,
           account_name: account.name || account.email,

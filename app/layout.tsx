@@ -1,22 +1,22 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, Archivo, Caveat } from "next/font/google";
+import { Plus_Jakarta_Sans, DM_Sans, Caveat } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
-import { TimerProvider } from "@/components/timer/timer-context";
 import { AuthWorkspaceProvider } from "@/components/auth/auth-workspace-provider";
+import { PrivacyProvider } from "@/components/privacy/privacy-provider";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-plus-jakarta",
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
   display: "swap",
 });
 
-const archivo = Archivo({
+const dmSans = DM_Sans({
   subsets: ["latin"],
-  weight: ["400", "600", "700", "800", "900"],
-  variable: "--font-archivo",
+  weight: ["400", "500", "600"],
+  variable: "--font-sans",
   display: "swap",
 });
 
@@ -41,15 +41,23 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`${plusJakartaSans.variable} ${archivo.variable} ${caveat.variable} dark`}
+      className={`${plusJakartaSans.variable} ${dmSans.variable} ${caveat.variable} dark`}
     >
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body className="bg-canvas text-white min-h-dvh overflow-x-hidden antialiased selection:bg-[#7c5cfc]/30 selection:text-white">
         <AuthWorkspaceProvider>
-          <ConfirmProvider>
-            <TimerProvider>
+          <PrivacyProvider>
+            <ConfirmProvider>
               <AppShell>{children}</AppShell>
-            </TimerProvider>
-          </ConfirmProvider>
+            </ConfirmProvider>
+          </PrivacyProvider>
         </AuthWorkspaceProvider>
       </body>
     </html>

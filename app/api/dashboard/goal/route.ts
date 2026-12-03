@@ -1,14 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireOrgContext } from "@/lib/supabase/org";
+import { canEditCompanyGoals } from "@/lib/auth/rbac";
 import { saveMonthlyGoalInDb } from "@/lib/dashboard/summary-service";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  const auth = await requireOrgContext();
+  if (!auth.ok) {
+    return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+  }
+  if (!canEditCompanyGoals(auth.ctx.role, auth.ctx.allowedModules)) {
+    return NextResponse.json(
+      { ok: false, error: "Sem permissão para editar metas financeiras." },
+      { status: 403 }
+    );
+  }
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
     const body = await req.json();
-    const res = await saveMonthlyGoalInDb(userId, {
+    const res = await saveMonthlyGoalInDb(auth.ctx.userId, {
       yearMonth: body?.yearMonth,
       targetCents: Number(body?.targetCents || 0),
       ownerId: body?.ownerId || null,

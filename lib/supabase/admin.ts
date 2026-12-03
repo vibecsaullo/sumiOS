@@ -25,16 +25,49 @@ export async function getAuthenticatedUserId(): Promise<string | null> {
 }
 
 export async function getOrCreateWhatsAppInstanceName(
-  userId: string | null
+  userId: string | null,
+  explicitOrgId?: string | null
 ): Promise<string> {
   const defaultInst = (process.env.EVOLUTION_INSTANCE || "sumios").trim();
   if (!userId) return defaultInst;
 
+  let orgId = explicitOrgId || null;
+  if (!orgId) {
+    try {
+      const { cookies } = await import("next/headers");
+      orgId = cookies().get("sumios_org_id")?.value || null;
+    } catch {}
+  }
+
   const admin = createSupabaseAdminClient();
-  const instanceName = `sumios_${userId.replace(/-/g, "").slice(0, 12)}`;
+  const baseId = (orgId || userId).replace(/-/g, "").slice(0, 12);
+  const instanceName = `sumios_${baseId}`;
   if (!admin) return instanceName;
 
   try {
+    if (orgId) {
+      const { data: orgConn, error: orgConnErr } = await admin
+        .from("whatsapp_connections")
+        .select("instance_name")
+        .eq("organization_id", orgId)
+        .maybeSingle();
+
+      if (!orgConnErr) {
+        if (orgConn?.instance_name) {
+          return orgConn.instance_name;
+        }
+        await admin.from("whatsapp_connections").insert({
+          organization_id: orgId,
+          user_id: userId,
+          instance_name: instanceName,
+          status: "disconnected",
+          updated_at: new Date().toISOString(),
+        });
+        return instanceName;
+      }
+      return instanceName;
+    }
+
     const { data } = await admin
       .from("whatsapp_connections")
       .select("instance_name")
@@ -48,7 +81,8 @@ export async function getOrCreateWhatsAppInstanceName(
     await admin.from("whatsapp_connections").upsert(
       {
         user_id: userId,
-        instance_name: instanceName,
+        ...(orgId ? { organization_id: orgId } : {}),
+        instance_name: `sumios_${userId.replace(/-/g, "").slice(0, 12)}`,
         status: "disconnected",
         updated_at: new Date().toISOString(),
       },

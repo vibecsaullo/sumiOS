@@ -80,7 +80,7 @@ const WEEKDAYS_FULL = [
 ];
 
 export default function CalendarioPage() {
-  const { profile } = useAuthProfile();
+  const { profile, activeOrganizationId } = useAuthProfile();
   const [isExpanded, setIsExpanded] = useState(false);
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [miniMonthDate, setMiniMonthDate] = useState<Date>(() => {
@@ -301,16 +301,22 @@ export default function CalendarioPage() {
     setShowAvailabilityModal(false);
   };
 
-  // Supabase Realtime: atualiza a grade automaticamente quando outro usuário altera calendar_events
+  // Supabase Realtime: atualiza a grade automaticamente quando outro usuário do mesmo workspace altera calendar_events
   useEffect(() => {
+    if (!activeOrganizationId) return undefined;
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
       const supabase = createSupabaseBrowserClient();
       const channel = supabase
-        .channel("calendar-events-realtime")
+        .channel(`calendar-events-realtime-${activeOrganizationId}`)
         .on(
           "postgres_changes",
-          { event: "*", schema: "public", table: "calendar_events" },
+          {
+            event: "*",
+            schema: "public",
+            table: "calendar_events",
+            filter: `organization_id=eq.${activeOrganizationId}`,
+          },
           () => {
             if (timer) clearTimeout(timer);
             timer = setTimeout(() => {
@@ -327,7 +333,7 @@ export default function CalendarioPage() {
     } catch {
       return undefined;
     }
-  }, [fetchWindowedEvents]);
+  }, [fetchWindowedEvents, activeOrganizationId]);
 
   // Navegação de período
   const handlePrevPeriod = () => {

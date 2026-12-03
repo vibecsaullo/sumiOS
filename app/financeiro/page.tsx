@@ -17,6 +17,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PastelCard } from "@/components/ui/pastel-card";
+import { ScrollReveal } from "@/components/motion";
+import { AnimatedNumber } from "@/components/ui/animated-number";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
@@ -71,6 +74,8 @@ export default function FinanceiroPage() {
   const currentYear = now.getFullYear();
   const currentMonthKey = `${currentYear}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const todayStr = useMemo(() => getLocalTodayStr(), []);
+  const { maskCurrency } = usePrivacy();
+  const displayBRL = (val: number) => maskCurrency(formatFinanceBRL(val));
 
   const [invoices, setInvoices] = useState<Invoice[]>(() => buildDefaultInvoices());
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -501,30 +506,37 @@ export default function FinanceiroPage() {
       </div>
 
       {/* 2. Bloco de Destaque Superior & Widget de Meta */}
-      <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 py-2">
-        <div>
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[#94a3b8] block">
-            RECEBIDO EM {currentMonthName.toUpperCase()}
-          </span>
-          <div className="font-display text-4xl sm:text-[52px] font-extrabold text-[#18181b] leading-tight my-1">
-            {formatFinanceBRL(metrics.receivedThisMonth)}
-          </div>
-          <p className="text-xs text-[#64748b] font-semibold">
-            {metrics.receivedCount === 0
-              ? "Nenhuma parcela recebida neste mês ainda"
-              : `${metrics.receivedCount} ${
-                  metrics.receivedCount === 1 ? "parcela recebida" : "parcelas recebidas"
-                }`}{" "}
-            · Lucro líquido:{" "}
-            <span
-              className={
-                metrics.netProfitThisMonth >= 0 ? "text-[#16a34a]" : "text-red-500"
-              }
-            >
-              {formatFinanceBRL(metrics.netProfitThisMonth)}
+      <ScrollReveal>
+        <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 py-2">
+          <div>
+            <span className="text-[12px] font-bold uppercase tracking-wider text-[#94a3b8] block">
+              RECEBIDO EM {currentMonthName.toUpperCase()}
             </span>
-          </p>
-        </div>
+            <div className="font-display text-4xl sm:text-[52px] font-extrabold text-[#18181b] leading-tight my-1 tabular-nums">
+              <AnimatedNumber
+                value={metrics.receivedThisMonth}
+                format={(v) => formatFinanceBRL(Math.round(v))}
+              />
+            </div>
+            <p className="text-xs text-[#64748b] font-semibold">
+              {metrics.receivedCount === 0
+                ? "Nenhuma parcela recebida neste mês ainda"
+                : `${metrics.receivedCount} ${
+                    metrics.receivedCount === 1 ? "parcela recebida" : "parcelas recebidas"
+                  }`}{" "}
+              · Lucro líquido:{" "}
+              <span
+                className={`tabular-nums ${
+                  metrics.netProfitThisMonth >= 0 ? "text-[#16a34a]" : "text-red-500"
+                }`}
+              >
+                <AnimatedNumber
+                  value={metrics.netProfitThisMonth}
+                  format={(v) => formatFinanceBRL(Math.round(v))}
+                />
+              </span>
+            </p>
+          </div>
 
         {/* Widget de Meta Mensal */}
         <div className="w-full lg:max-w-xl">
@@ -563,7 +575,7 @@ export default function FinanceiroPage() {
                 <div className="flex-1 min-w-0 pr-2">
                   <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
                     <span className="font-extrabold text-[#18181b]">
-                      Meta: {formatFinanceBRL(monthlyGoal)}
+                      Meta: {displayBRL(monthlyGoal)}
                     </span>
                     <span className="font-bold text-[#6c63ff]">
                       {metrics.goalPercent}% atingido
@@ -579,8 +591,8 @@ export default function FinanceiroPage() {
 
                   <p className="text-[11px] text-[#64748b] font-semibold mt-1.5 truncate">
                     {metrics.goalDifference > 0
-                      ? `Faltam ${formatFinanceBRL(metrics.goalDifference)} de ${formatFinanceBRL(monthlyGoal)}`
-                      : `Meta batida com ${formatFinanceBRL(Math.abs(metrics.goalDifference))} além!`}
+                      ? `Faltam ${displayBRL(metrics.goalDifference)} de ${displayBRL(monthlyGoal)}`
+                      : `Meta batida com ${displayBRL(Math.abs(metrics.goalDifference))} além!`}
                   </p>
                 </div>
               </div>
@@ -596,49 +608,72 @@ export default function FinanceiroPage() {
           )}
         </div>
       </section>
+      </ScrollReveal>
 
       {/* 3. Signature Pastel Metric Cards (4 KPIs) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <PastelCard
-          variant="mint"
-          label={`RECEBIDO EM ${currentYear}`}
-          value={formatFinanceBRL(metrics.receivedInYear)}
-          footerText="Total acumulado no ano"
-        />
+      <ScrollReveal delay={0.05}>
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <PastelCard
+            variant="mint"
+            label={`RECEBIDO EM ${currentYear}`}
+            value={
+              <AnimatedNumber
+                value={metrics.receivedInYear}
+                format={(v) => formatFinanceBRL(Math.round(v))}
+              />
+            }
+            footerText="Total acumulado no ano"
+          />
 
-        <PastelCard
-          variant="ice"
-          label="A RECEBER"
-          value={formatFinanceBRL(metrics.aReceber)}
-          footerText={
-            metrics.aReceber === 0
-              ? "Nada em aberto no momento"
-              : `${metrics.pendingCount} ${
-                  metrics.pendingCount === 1 ? "parcela futura" : "parcelas futuras"
-                }`
-          }
-        />
+          <PastelCard
+            variant="ice"
+            label="A RECEBER"
+            value={
+              <AnimatedNumber
+                value={metrics.aReceber}
+                format={(v) => formatFinanceBRL(Math.round(v))}
+              />
+            }
+            footerText={
+              metrics.aReceber === 0
+                ? "Nada em aberto no momento"
+                : `${metrics.pendingCount} ${
+                    metrics.pendingCount === 1 ? "parcela futura" : "parcelas futuras"
+                  }`
+            }
+          />
 
-        <PastelCard
-          variant="coral"
-          label="ATRASADO"
-          value={formatFinanceBRL(metrics.atrasado)}
-          footerText={
-            metrics.atrasado === 0
-              ? "Nenhuma parcela vencida"
-              : `${metrics.overdueCount} ${
-                  metrics.overdueCount === 1 ? "cobrança vencida" : "cobranças vencidas"
-                }`
-          }
-        />
+          <PastelCard
+            variant="coral"
+            label="ATRASADO"
+            value={
+              <AnimatedNumber
+                value={metrics.atrasado}
+                format={(v) => formatFinanceBRL(Math.round(v))}
+              />
+            }
+            footerText={
+              metrics.atrasado === 0
+                ? "Nenhuma parcela vencida"
+                : `${metrics.overdueCount} ${
+                    metrics.overdueCount === 1 ? "cobrança vencida" : "cobranças vencidas"
+                  }`
+            }
+          />
 
-        <PastelCard
-          variant="lavender"
-          label="DESPESAS DO MÊS"
-          value={formatFinanceBRL(metrics.expensesThisMonth)}
-          footerText={`Lucro líquido: ${formatFinanceBRL(metrics.netProfitThisMonth)}`}
-        />
-      </section>
+          <PastelCard
+            variant="lavender"
+            label="DESPESAS DO MÊS"
+            value={
+              <AnimatedNumber
+                value={metrics.expensesThisMonth}
+                format={(v) => formatFinanceBRL(Math.round(v))}
+              />
+            }
+            footerText={`Lucro líquido: ${displayBRL(metrics.netProfitThisMonth)}`}
+          />
+        </section>
+      </ScrollReveal>
 
       {/* 4. Gráficos Analíticos (Barras 6 Meses + Donut + Top Clientes) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -672,10 +707,10 @@ export default function FinanceiroPage() {
                     {hoveredMonth.label}/{hoveredMonth.year}:
                   </span>
                   <span className="text-[#16a34a]">
-                    +{formatFinanceBRL(hoveredMonth.amount)}
+                    +{displayBRL(hoveredMonth.amount)}
                   </span>
                   <span className="text-[#ff6b3d]">
-                    -{formatFinanceBRL(hoveredMonth.expenseAmount || 0)}
+                    -{displayBRL(hoveredMonth.expenseAmount || 0)}
                   </span>
                 </div>
               ) : (
@@ -1023,7 +1058,7 @@ export default function FinanceiroPage() {
                       }`}
                     >
                       {isExpense ? "-" : ""}
-                      {formatFinanceBRL(inv.amount)}
+                      {displayBRL(inv.amount)}
                     </span>
 
                     <div className="flex items-center gap-1.5">

@@ -1,20 +1,32 @@
 import { cookies, headers } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient, getAuthenticatedUserId } from "./admin";
+import {
+  ALL_ORG_ROLES,
+  normalizeOrgRole,
+  resolveAllowedModules,
+  type ModuleKey,
+  type ModulePermissions,
+  type OrgRole,
+} from "@/lib/auth/rbac";
 
-export type OrgRole = "owner" | "admin" | "member" | "viewer";
+export type { OrgRole, ModuleKey, ModulePermissions };
 
 export interface OrgContext {
   userId: string;
   organizationId: string;
   role: OrgRole;
+  allowedModules: ModulePermissions;
   admin: SupabaseClient;
 }
 
 export const ORG_COOKIE_NAME = "sumios_org_id";
 
-export function isRoleAllowed(role: OrgRole, allowed: OrgRole[]): boolean {
-  return allowed.includes(role);
+export type LegacyOrCurrentRole = OrgRole | "member" | "viewer";
+
+export function isRoleAllowed(role: string | LegacyOrCurrentRole, allowed: LegacyOrCurrentRole[]): boolean {
+  const normalizedRole = normalizeOrgRole(role);
+  return allowed.some((r) => normalizeOrgRole(r) === normalizedRole);
 }
 
 /**
@@ -100,7 +112,7 @@ export async function ensureDefaultOrganizationForUser(
  * com service_role. Nunca confia apenas em parâmetros do frontend.
  */
 export async function requireOrgContext(
-  allowedRoles: OrgRole[] = ["owner", "admin", "member", "viewer"]
+  allowedRoles: LegacyOrCurrentRole[] = ALL_ORG_ROLES
 ): Promise<
   | { ok: true; ctx: OrgContext }
   | { ok: false; status: number; error: string }
@@ -132,12 +144,34 @@ export async function requireOrgContext(
   }
 
   if (requestedOrgId) {
-    const { data: member, error } = await admin
+    let member: {
+      organization_id: string;
+      role: string;
+      status?: string | null;
+      allowed_modules?: Partial<Record<ModuleKey, unknown>> | null;
+    } | null = null;
+    let error: any = null;
+
+    const resFull = await admin
       .from("organization_members")
-      .select("organization_id, role")
+      .select("organization_id, role, status, allowed_modules")
       .eq("organization_id", requestedOrgId)
       .eq("user_id", userId)
       .maybeSingle();
+
+    if (resFull.error?.message?.includes("allowed_modules") || resFull.error?.message?.includes("status")) {
+      const resLegacy = await admin
+        .from("organization_members")
+        .select("organization_id, role")
+        .eq("organization_id", requestedOrgId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      member = resLegacy.data;
+      error = resLegacy.error;
+    } else {
+      member = resFull.data;
+      error = resFull.error;
+    }
 
     if (error) {
       return {
@@ -147,15 +181,18 @@ export async function requireOrgContext(
       };
     }
 
-    if (!member) {
+    if (!member || member.status === "suspended") {
       return {
         ok: false,
         status: 403,
-        error: "Acesso negado à organização solicitada",
+        error: member?.status === "suspended"
+          ? "Seu acesso a este workspace foi suspenso"
+          : "Acesso negado à organização solicitada",
       };
     }
 
-    const role = member.role as OrgRole;
+    const role = normalizeOrgRole(member.role);
+    const allowedModules = resolveAllowedModules(role, member.allowed_modules);
     if (!isRoleAllowed(role, allowedRoles)) {
       return {
         ok: false,
@@ -166,7 +203,13 @@ export async function requireOrgContext(
 
     return {
       ok: true,
-      ctx: { userId, organizationId: member.organization_id, role, admin },
+      ctx: {
+        userId,
+        organizationId: member.organization_id,
+        role,
+        allowedModules,
+        admin,
+      },
     };
   }
 
@@ -193,6 +236,7 @@ export async function requireOrgContext(
       userId,
       organizationId: fallback.organizationId,
       role: fallback.role,
+      allowedModules: resolveAllowedModules(fallback.role, null),
       admin,
     },
   };

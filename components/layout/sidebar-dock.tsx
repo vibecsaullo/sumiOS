@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -8,7 +9,6 @@ import {
   LayoutGrid,
   Share2,
   Phone,
-  Clock,
   FileText,
   HelpCircle,
   Settings,
@@ -22,15 +22,20 @@ import {
   Mail,
   X,
   User,
+  Users,
   CreditCard,
   ShieldCheck,
   LogOut,
   BarChart3,
+  Building2,
+  Check,
+  Plus,
   Infinity as InfinityIcon,
   LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { canAccessRoute } from "@/lib/auth/rbac";
 
 interface DockItem {
   icon: LucideIcon;
@@ -41,7 +46,16 @@ interface DockItem {
 
 export const SidebarDock: React.FC = () => {
   const pathname = usePathname();
-  const { profile, signOut } = useAuthProfile();
+  const {
+    profile,
+    organizations,
+    activeOrganizationId,
+    activeRole,
+    allowedModules,
+    switchWorkspace,
+    createWorkspace,
+    signOut,
+  } = useAuthProfile();
   const displayName = profile?.full_name?.trim() || "Operador";
   const displayEmail = profile?.email || "";
   const initials =
@@ -57,6 +71,11 @@ export const SidebarDock: React.FC = () => {
   const [moreOpen, setMoreOpen] = useState(false);
   const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [createWsOpen, setCreateWsOpen] = useState(false);
+  const [newWsName, setNewWsName] = useState("");
+  const [creatingWs, setCreatingWs] = useState(false);
+  const [createWsError, setCreateWsError] = useState<string | null>(null);
+  const [switchingWsId, setSwitchingWsId] = useState<string | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
   const desktopMoreRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -113,51 +132,57 @@ export const SidebarDock: React.FC = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const mainItems: DockItem[] = [
-    { icon: Home, label: "Início", href: "/" },
-    { icon: LayoutGrid, label: "Estúdio", href: "/estudio" },
-    { icon: Share2, label: "Leads", href: "/leads" },
-    { icon: Workflow, label: "Fluxograma", href: "/fluxograma" },
-    {
-      icon: MessageCircle,
-      label: "WhatsApp",
-      href: "/whatsapp",
-      hasBadge: whatsappStatus === "connected",
-    },
-    { icon: Phone, label: "Clientes", href: "/clientes" },
-    { icon: Clock, label: "Temporizador", href: "/timer" },
-    { icon: FileText, label: "Contratos", href: "/contratos" },
-  ];
+  const mainItems: DockItem[] = (
+    [
+      { icon: Home, label: "Início", href: "/" },
+      { icon: LayoutGrid, label: "Estúdio", href: "/estudio" },
+      { icon: Share2, label: "Leads", href: "/leads" },
+      { icon: Workflow, label: "Fluxograma", href: "/fluxograma" },
+      {
+        icon: MessageCircle,
+        label: "WhatsApp",
+        href: "/whatsapp",
+        hasBadge: whatsappStatus === "connected",
+      },
+      { icon: Phone, label: "Clientes", href: "/clientes" },
+      { icon: FileText, label: "Contratos", href: "/contratos" },
+      { icon: Users, label: "Equipe", href: "/equipe" },
+    ] as DockItem[]
+  ).filter((item) => !activeRole || canAccessRoute(activeRole, item.href, allowedModules));
 
   const bottomItems: DockItem[] = [
     { icon: HelpCircle, label: "Central de Ajuda", href: "/ajuda" },
     { icon: Settings, label: "Configurações", href: "/configuracoes" },
   ];
 
-  const mobileNavItems: DockItem[] = [
-    { icon: Home, label: "Início", href: "/" },
-    { icon: LayoutGrid, label: "Estúdio", href: "/estudio" },
-    { icon: Share2, label: "Leads", href: "/leads" },
-    {
-      icon: MessageCircle,
-      label: "WhatsApp",
-      href: "/whatsapp",
-      hasBadge: whatsappStatus === "connected",
-    },
-  ];
+  const mobileNavItems: DockItem[] = (
+    [
+      { icon: Home, label: "Início", href: "/" },
+      { icon: LayoutGrid, label: "Estúdio", href: "/estudio" },
+      { icon: Share2, label: "Leads", href: "/leads" },
+      {
+        icon: MessageCircle,
+        label: "WhatsApp",
+        href: "/whatsapp",
+        hasBadge: whatsappStatus === "connected",
+      },
+    ] as DockItem[]
+  ).filter((item) => !activeRole || canAccessRoute(activeRole, item.href, allowedModules));
 
-  const moreFunctionsItems: DockItem[] = [
-    { icon: BarChart3, label: "Relatórios", href: "/relatorios" },
-    { icon: Calendar, label: "Calendário", href: "/calendario" },
-    { icon: Wallet, label: "Financeiro", href: "/financeiro" },
-    { icon: FolderOpen, label: "Documentos", href: "/documentos" },
-    { icon: Phone, label: "Clientes", href: "/clientes" },
-    { icon: ClipboardList, label: "Formulários", href: "/formularios" },
-    { icon: Mail, label: "E-mail", href: "/email" },
-    { icon: Workflow, label: "Fluxograma", href: "/fluxograma" },
-    { icon: Clock, label: "Temporizador", href: "/timer" },
-    { icon: HelpCircle, label: "Ajuda", href: "/ajuda" },
-  ];
+  const moreFunctionsItems: DockItem[] = (
+    [
+      { icon: BarChart3, label: "Relatórios", href: "/relatorios" },
+      { icon: Calendar, label: "Calendário", href: "/calendario" },
+      { icon: Wallet, label: "Financeiro", href: "/financeiro" },
+      { icon: FolderOpen, label: "Documentos", href: "/documentos" },
+      { icon: Phone, label: "Clientes", href: "/clientes" },
+      { icon: ClipboardList, label: "Formulários", href: "/formularios" },
+      { icon: Mail, label: "E-mail", href: "/email" },
+      { icon: Workflow, label: "Fluxograma", href: "/fluxograma" },
+      { icon: Users, label: "Equipe", href: "/equipe" },
+      { icon: HelpCircle, label: "Ajuda", href: "/ajuda" },
+    ] as DockItem[]
+  ).filter((item) => !activeRole || canAccessRoute(activeRole, item.href, allowedModules));
 
   const isMoreActive = moreFunctionsItems.some((item) => pathname.startsWith(item.href));
 
@@ -331,18 +356,84 @@ export const SidebarDock: React.FC = () => {
             </button>
 
             {profileOpen && (
-              <div className="absolute left-14 bottom-0 w-60 bg-white border border-[#eef0f6] rounded-[24px] p-2 shadow-2xl z-50 animate-scale-in text-left">
+              <div className="absolute left-14 bottom-0 w-72 bg-white border border-[#eef0f6] rounded-[24px] p-2 shadow-2xl z-50 animate-scale-in text-left">
                 <div className="px-3.5 py-2.5 border-b border-[#eef0f6]">
-                  <p className="text-sm font-bold text-[#18181b] truncate">{displayName}</p>
-                  {profile?.role_title ? (
-                    <p className="text-xs text-[#6c63ff] font-semibold truncate">
-                      {profile.role_title}
-                    </p>
-                  ) : (
-                    displayEmail && (
-                      <p className="text-xs text-[#64748b] truncate">{displayEmail}</p>
-                    )
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-[#18181b] truncate">{displayName}</p>
+                    {(activeRole || profile?.role_title) && (
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#f1effe] text-[#6c63ff] shrink-0">
+                        {activeRole || profile?.role_title}
+                      </span>
+                    )}
+                  </div>
+                  {displayEmail && (
+                    <p className="text-xs text-[#64748b] truncate mt-0.5">{displayEmail}</p>
                   )}
+                </div>
+
+                {/* Seção Workspaces reais */}
+                <div className="py-2 border-b border-[#eef0f6]">
+                  <span className="px-3.5 pb-1 block text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                    Workspaces
+                  </span>
+                  <div className="space-y-0.5 max-h-40 overflow-y-auto no-scrollbar">
+                    {organizations.length === 0 ? (
+                      <p className="px-3.5 py-1.5 text-xs text-[#94a3b8]">
+                        Nenhum workspace encontrado
+                      </p>
+                    ) : (
+                      organizations.map((org) => {
+                        const isActiveWs = org.id === activeOrganizationId;
+                        const isSwitching = switchingWsId === org.id;
+                        return (
+                          <button
+                            key={org.id}
+                            type="button"
+                            disabled={isActiveWs || isSwitching}
+                            onClick={async () => {
+                              setSwitchingWsId(org.id);
+                              await switchWorkspace(org.id);
+                              setSwitchingWsId(null);
+                              setProfileOpen(false);
+                            }}
+                            className={cn(
+                              "w-full text-left px-3.5 py-2 rounded-2xl text-[13px] transition-colors flex items-center justify-between gap-2 cursor-pointer",
+                              isActiveWs
+                                ? "bg-[#f1effe] text-[#18181b] font-semibold"
+                                : "text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9] font-medium"
+                            )}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <Building2
+                                className={cn(
+                                  "w-3.5 h-3.5 shrink-0",
+                                  isActiveWs ? "text-[#6c63ff]" : "text-[#94a3b8]"
+                                )}
+                                strokeWidth={1.9}
+                              />
+                              <span className="truncate">{org.name}</span>
+                            </span>
+                            {isActiveWs && (
+                              <Check className="w-3.5 h-3.5 text-[#6c63ff] shrink-0" strokeWidth={2.4} />
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setCreateWsError(null);
+                      setNewWsName("");
+                      setCreateWsOpen(true);
+                    }}
+                    className="mt-1 w-full text-left px-3.5 py-1.5 rounded-full text-xs font-bold text-[#6c63ff] hover:bg-[#f1effe] transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" strokeWidth={2.3} />
+                    <span>Criar novo workspace</span>
+                  </button>
                 </div>
 
                 <div className="py-1.5">
@@ -548,6 +639,101 @@ export const SidebarDock: React.FC = () => {
           )}
         </div>
       </nav>
+
+      {/* ─── MODAL: CRIAR NOVO WORKSPACE ─── */}
+      {createWsOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 overflow-y-auto select-none animate-fade-in">
+            <div
+              className="fixed inset-0 bg-[#1e1f26]/60 backdrop-blur-md transition-opacity"
+              onClick={() => !creatingWs && setCreateWsOpen(false)}
+            />
+            <div className="relative my-auto w-full max-w-md bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[28px] p-5 sm:p-7 shadow-2xl z-10 animate-scale-in text-[#18181b]">
+              <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6]">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-full bg-[#f1effe] text-[#6c63ff] flex items-center justify-center">
+                    <Building2 className="w-4 h-4" strokeWidth={2} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-[#18181b] tracking-tight">
+                      Criar novo workspace
+                    </h3>
+                    <p className="text-xs text-[#64748b]">
+                      Organize clientes, leads e finanças em uma nova organização.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !creatingWs && setCreateWsOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const trimmed = newWsName.trim();
+                  if (!trimmed) {
+                    setCreateWsError("Informe o nome do workspace.");
+                    return;
+                  }
+                  setCreatingWs(true);
+                  setCreateWsError(null);
+                  const res = await createWorkspace(trimmed);
+                  setCreatingWs(false);
+                  if (!res.ok) {
+                    setCreateWsError(res.error || "Não foi possível criar o workspace.");
+                    return;
+                  }
+                  setCreateWsOpen(false);
+                }}
+                className="space-y-4 pt-4"
+              >
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#64748b] mb-1.5">
+                    Nome do Workspace
+                  </label>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newWsName}
+                    onChange={(e) => setNewWsName(e.target.value)}
+                    placeholder="Ex: Agência Sumi, Studio Alpha..."
+                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-xl px-3.5 py-2.5 text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-colors"
+                  />
+                  {createWsError && (
+                    <p className="text-xs font-semibold text-red-600 mt-1.5">
+                      {createWsError}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={creatingWs}
+                    onClick={() => setCreateWsOpen(false)}
+                    className="px-4 py-2 rounded-full text-xs font-bold text-[#64748b] hover:bg-[#f4f5f9] cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingWs}
+                    className="px-5 py-2 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] disabled:opacity-60 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    {creatingWs ? "Criando..." : "Criar workspace"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 };

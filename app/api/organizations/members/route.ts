@@ -1,75 +1,265 @@
 import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { requireOrgContext, type OrgRole } from "@/lib/supabase/org";
+import {
+  ALL_ORG_ROLES,
+  INVITABLE_ROLES,
+  canManageTeam,
+  canonicalizePhoneE164,
+  normalizeOrgRole,
+  resolveAllowedModules,
+} from "@/lib/auth/rbac";
+import { sendInviteEmail } from "@/lib/email/send-invite-email";
+import { sendInviteWhatsApp } from "@/lib/whatsapp/send-invite-whatsapp";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const auth = await requireOrgContext(["owner", "admin", "member", "viewer"]);
+  const auth = await requireOrgContext(ALL_ORG_ROLES);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
 
-  const [membersRes, invitesRes] = await Promise.all([
-    ctx.admin
+  const membersWithModules = await ctx.admin
+    .from("organization_members")
+    .select("id, user_id, role, status, allowed_modules, joined_at, created_at")
+    .eq("organization_id", ctx.organizationId)
+    .order("created_at", { ascending: true });
+
+  let rawMembers: any[] = membersWithModules.data || [];
+  if (
+    membersWithModules.error?.message?.includes("allowed_modules") ||
+    membersWithModules.error?.message?.includes("status")
+  ) {
+    const legacyMembers = await ctx.admin
       .from("organization_members")
-      .select("id, user_id, role, created_at, profile:profiles!organization_members_user_id_fkey(email, full_name, avatar_url)")
+      .select("id, user_id, role, created_at")
       .eq("organization_id", ctx.organizationId)
-      .order("created_at", { ascending: true }),
-    ctx.admin
-      .from("organization_invites")
-      .select("id, email, role, status, token, expires_at, created_at")
-      .eq("organization_id", ctx.organizationId)
-      .eq("status", "pending")
-      .order("created_at", { ascending: false }),
-  ]);
+      .order("created_at", { ascending: true });
+    rawMembers = legacyMembers.data || [];
+  }
+
+  const userIds = rawMembers.map((m) => m.user_id).filter(Boolean);
+  let profileMap = new Map<string, any>();
+  if (userIds.length > 0) {
+    const profWithPhone = await ctx.admin
+      .from("profiles")
+      .select("id, email, full_name, phone_canonical, avatar_url")
+      .in("id", userIds);
+    const profRows = profWithPhone.error?.message?.includes("phone_canonical")
+      ? (
+          await ctx.admin
+            .from("profiles")
+            .select("id, email, full_name, avatar_url")
+            .in("id", userIds)
+        ).data || []
+      : profWithPhone.data || [];
+    profileMap = new Map(profRows.map((p: any) => [p.id, p]));
+  }
+
+  const invitesRes = await ctx.admin
+    .from("organization_invites")
+    .select("id, email, role, status, token, expires_at, created_at")
+    .eq("organization_id", ctx.organizationId)
+    .eq("status", "pending")
+    .order("created_at", { ascending: false });
 
   return NextResponse.json({
     organizationId: ctx.organizationId,
-    currentUserRole: ctx.role,
-    members: membersRes.data || [],
-    invites: invitesRes.data || [],
+    currentUserRole: normalizeOrgRole(ctx.role),
+    members: rawMembers.map((m) => {
+      const role = normalizeOrgRole(m.role);
+      return {
+        ...m,
+        role,
+        status: m.status || "active",
+        allowed_modules: resolveAllowedModules(role, m.allowed_modules),
+        profile: profileMap.get(m.user_id) || undefined,
+      };
+    }),
+    invites: (invitesRes.data || []).map((inv: any) => ({
+      ...inv,
+      role: normalizeOrgRole(inv.role),
+    })),
   });
 }
 
 export async function POST(request: Request) {
-  const auth = await requireOrgContext(["owner", "admin"]);
+  const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
+  if (!canManageTeam(ctx.role, ctx.allowedModules)) {
+    return NextResponse.json({ error: "Sem permissão para convidar membros" }, { status: 403 });
+  }
 
   const body = await request.json().catch(() => ({}));
-  const email = String(body.email || "").trim().toLowerCase();
-  const role = (body.role || "member") as OrgRole;
+  const reqOrigin = new URL(request.url).origin;
 
-  if (!email || !email.includes("@")) {
-    return NextResponse.json({ error: "E-mail inválido" }, { status: 400 });
+  // Reenviar convite existente
+  if (body.action === "resend" && body.inviteId) {
+    const { data: existingInv } = await ctx.admin
+      .from("organization_invites")
+      .select("*")
+      .eq("id", String(body.inviteId))
+      .eq("organization_id", ctx.organizationId)
+      .eq("status", "pending")
+      .maybeSingle();
+
+    if (!existingInv) {
+      return NextResponse.json({ error: "Convite pendente não encontrado" }, { status: 404 });
+    }
+
+    const [orgRes, profRes] = await Promise.all([
+      ctx.admin.from("organizations").select("name").eq("id", ctx.organizationId).maybeSingle(),
+      ctx.admin.from("profiles").select("full_name, email").eq("id", ctx.userId).maybeSingle(),
+    ]);
+
+    const inviteUrl = `${reqOrigin}/convite/${existingInv.token}`;
+    const isWppOnly = String(existingInv.email || "").endsWith("@whatsapp.local");
+    const emailRes = isWppOnly
+      ? { sent: false }
+      : await sendInviteEmail({
+          toEmail: existingInv.email,
+          organizationName: orgRes.data?.name || "Workspace",
+          inviterName: profRes.data?.full_name || profRes.data?.email || "Um administrador",
+          invitedByUserId: ctx.userId,
+          role: existingInv.role,
+          inviteUrl,
+        });
+
+    return NextResponse.json({
+      ok: true,
+      invite: existingInv,
+      inviteUrl,
+      emailSent: emailRes.sent,
+    });
   }
-  if (!["admin", "member", "viewer"].includes(role)) {
+
+  const emailInput = String(body.email || "").trim().toLowerCase();
+  const phoneCanonical = canonicalizePhoneE164(body.phone || "");
+  const channel: "email" | "whatsapp" | "both" =
+    body.channel === "whatsapp" || body.channel === "both" ? body.channel : "email";
+  const role = normalizeOrgRole(body.role || "sales");
+  const resolvedModules = resolveAllowedModules(role, body.allowedModules);
+
+  if (!INVITABLE_ROLES.includes(role as any)) {
     return NextResponse.json({ error: "Papel inválido para convite" }, { status: 400 });
   }
 
-  const token = randomBytes(24).toString("hex");
-  const { data: invite, error } = await ctx.admin
-    .from("organization_invites")
-    .insert({
+  if ((!emailInput || !emailInput.includes("@")) && !phoneCanonical) {
+    return NextResponse.json(
+      { error: "Informe um e-mail ou WhatsApp válido" },
+      { status: 400 }
+    );
+  }
+
+  // Se o administrador optou por adicionar diretamente uma conta existente encontrada
+  if (body.directAddUserId) {
+    const targetUserId = String(body.directAddUserId);
+    const memberPayload: Record<string, any> = {
       organization_id: ctx.organizationId,
-      email,
+      user_id: targetUserId,
       role,
-      token,
-      status: "pending",
+      status: "active",
+      allowed_modules: resolvedModules,
       invited_by: ctx.userId,
-    })
+      joined_at: new Date().toISOString(),
+    };
+    const { error: addErr } = await ctx.admin
+      .from("organization_members")
+      .upsert(memberPayload, { onConflict: "organization_id,user_id" });
+
+    if (addErr?.message?.includes("allowed_modules")) {
+      const { allowed_modules: _am, ...legacy } = memberPayload;
+      await ctx.admin
+        .from("organization_members")
+        .upsert(legacy, { onConflict: "organization_id,user_id" });
+    } else if (addErr) {
+      return NextResponse.json({ error: addErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ ok: true, directAdded: true });
+  }
+
+  const inviteEmail =
+    emailInput && emailInput.includes("@")
+      ? emailInput
+      : `wpp-${phoneCanonical}@whatsapp.local`;
+
+  const token = randomBytes(24).toString("hex");
+  const insertPayload: Record<string, any> = {
+    organization_id: ctx.organizationId,
+    email: inviteEmail,
+    role,
+    allowed_modules: resolvedModules,
+    token,
+    status: "pending",
+    invited_by: ctx.userId,
+  };
+
+  let { data: invite, error } = await ctx.admin
+    .from("organization_invites")
+    .insert(insertPayload)
     .select("*")
     .single();
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error?.message?.includes("allowed_modules")) {
+    const { allowed_modules: _am, ...legacyInsert } = insertPayload;
+    const retry = await ctx.admin
+      .from("organization_invites")
+      .insert(legacyInsert)
+      .select("*")
+      .single();
+    invite = retry.data;
+    error = retry.error;
   }
 
-  return NextResponse.json({ ok: true, invite });
+  if (error || !invite) {
+    return NextResponse.json({ error: error?.message || "Erro ao criar convite" }, { status: 500 });
+  }
+
+  const [orgRes, profRes] = await Promise.all([
+    ctx.admin.from("organizations").select("name").eq("id", ctx.organizationId).maybeSingle(),
+    ctx.admin.from("profiles").select("full_name, email").eq("id", ctx.userId).maybeSingle(),
+  ]);
+
+  const orgName = orgRes.data?.name || "Workspace";
+  const inviterName = profRes.data?.full_name || profRes.data?.email || "Um administrador";
+  const inviteUrl = `${reqOrigin}/convite/${invite.token}`;
+
+  const [emailRes, whatsappRes] = await Promise.all([
+    (channel === "email" || channel === "both") && !inviteEmail.endsWith("@whatsapp.local")
+      ? sendInviteEmail({
+          toEmail: inviteEmail,
+          organizationName: orgName,
+          inviterName,
+          invitedByUserId: ctx.userId,
+          role,
+          inviteUrl,
+        })
+      : Promise.resolve({ sent: false }),
+    (channel === "whatsapp" || channel === "both") && phoneCanonical
+      ? sendInviteWhatsApp({
+          organizationId: ctx.organizationId,
+          toPhone: phoneCanonical,
+          organizationName: orgName,
+          inviterName,
+          role,
+          inviteUrl,
+        })
+      : Promise.resolve({ sent: false }),
+  ]);
+
+  return NextResponse.json({
+    ok: true,
+    invite,
+    inviteUrl,
+    emailSent: emailRes.sent,
+    whatsappSent: whatsappRes.sent,
+  });
 }
 
 export async function PATCH(request: Request) {
@@ -81,9 +271,10 @@ export async function PATCH(request: Request) {
 
   const body = await request.json().catch(() => ({}));
   const memberId = String(body.memberId || "").trim();
-  const nextRole = String(body.role || "").trim() as OrgRole;
+  const nextRole = normalizeOrgRole(String(body.role || "").trim()) as OrgRole;
+  const nextStatus = body.status as "active" | "suspended" | undefined;
 
-  if (!memberId || !["owner", "admin", "member", "viewer"].includes(nextRole)) {
+  if (!memberId || !ALL_ORG_ROLES.includes(nextRole)) {
     return NextResponse.json({ error: "Parâmetros inválidos" }, { status: 400 });
   }
 
@@ -112,9 +303,22 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const updatePayload: Record<string, any> = {
+    role: nextRole,
+    updated_at: new Date().toISOString(),
+  };
+  if (nextStatus === "active" || nextStatus === "suspended") {
+    updatePayload.status = nextStatus;
+  }
+  if (body.allowedModules && typeof body.allowedModules === "object") {
+    updatePayload.allowed_modules = resolveAllowedModules(nextRole, body.allowedModules);
+  } else if (body.role && !body.allowedModules) {
+    updatePayload.allowed_modules = resolveAllowedModules(nextRole, null);
+  }
+
   const { error } = await ctx.admin
     .from("organization_members")
-    .update({ role: nextRole, updated_at: new Date().toISOString() })
+    .update(updatePayload)
     .eq("id", memberId)
     .eq("organization_id", ctx.organizationId);
 

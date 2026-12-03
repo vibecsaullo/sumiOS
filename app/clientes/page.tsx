@@ -28,6 +28,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { DarkCard } from "@/components/ui/dark-card";
+import { ScrollReveal } from "@/components/motion";
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import { PastelCard } from "@/components/ui/pastel-card";
 import { StudioProject } from "@/components/estudio/types";
 import {
@@ -373,82 +375,88 @@ export default function ClientesPage() {
   return (
     <div className="space-y-5 pb-12 select-none">
       {/* 1. TOP 4-CARD SUMMARY ROW (SEM SOMBREAMENTO — BORDA 1px #eef0f6) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {/* Card 1: Total de clientes */}
-        <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
-          <span className="text-xs font-semibold text-[#64748b]">Total de clientes</span>
-          <div className="flex items-end justify-between gap-2 mt-2">
-            <span className="text-3xl font-extrabold text-[#18181b] tracking-tight tabular-nums leading-none">
-              {totalActive}
-            </span>
-            <span className="text-xs font-bold text-[#6c63ff] tabular-nums whitespace-nowrap">
-              {filteredTotal} filtrados
-            </span>
-          </div>
-        </div>
-
-        {/* Card 2: Base por status */}
-        <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
-          <span className="text-xs font-semibold text-[#64748b]">Status na página</span>
-          <div className="flex items-end justify-between gap-2 mt-2">
-            <span className="text-3xl font-extrabold text-[#18181b] tracking-tight tabular-nums leading-none">
-              {clients.length}
-            </span>
-            <div className="flex items-center gap-2.5 text-xs font-bold text-[#18181b] tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
-                {activeCountOnPage}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#6c63ff]" />
-                {negCountOnPage}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#f59e0b]" />
-                {otherCountOnPage}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Novos / Recorrentes */}
-        <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
-          <span className="text-xs font-semibold text-[#64748b]">Novos / Recorrentes</span>
-          <div className="flex items-end justify-between gap-2 mt-2">
-            <div className="text-3xl font-extrabold tracking-tight tabular-nums leading-none">
-              <span className="text-[#94a3b8]">{newInPeriod}</span>
-              <span className="text-[#18181b]">/{recurringCount}</span>
-            </div>
-            <span className="text-[11px] font-bold text-[#14532d] bg-[#d8f3e5] px-2 py-0.5 rounded-full tabular-nums whitespace-nowrap">
-              {formatClientBRL(metrics.totalBilledAll)}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: Ativos agora + Avatares sobrepostos */}
-        <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
-          <span className="text-xs font-semibold text-[#64748b]">Clientes ativos</span>
-          <div className="flex items-end justify-between gap-2 mt-2">
-            <div className="flex items-baseline gap-1.5">
+      <ScrollReveal>
+        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {/* Card 1: Total de clientes */}
+          <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
+            <span className="text-xs font-semibold text-[#64748b]">Total de clientes</span>
+            <div className="flex items-end justify-between gap-2 mt-2">
               <span className="text-3xl font-extrabold text-[#18181b] tracking-tight tabular-nums leading-none">
-                {activeCountOnPage}
+                <AnimatedNumber value={totalActive} format={(v) => String(Math.round(v))} />
               </span>
-              <span className="text-xs font-semibold text-[#64748b]">agora</span>
-            </div>
-            <div className="flex items-center -space-x-2 overflow-hidden">
-              {clients.slice(0, 6).map((c) => (
-                <div
-                  key={`av-${c.id}`}
-                  title={c.name}
-                  className="w-7 h-7 rounded-full ring-2 ring-white bg-[#f1effe] text-[#6c63ff] text-[10px] font-extrabold flex items-center justify-center shrink-0"
-                >
-                  {c.name.slice(0, 2).toUpperCase()}
-                </div>
-              ))}
+              <span className="text-xs font-bold text-[#6c63ff] tabular-nums whitespace-nowrap">
+                <AnimatedNumber value={filteredTotal} format={(v) => `${Math.round(v)} filtrados`} />
+              </span>
             </div>
           </div>
-        </div>
-      </section>
+
+          {/* Card 2: Base por status */}
+          <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
+            <span className="text-xs font-semibold text-[#64748b]">Status na página</span>
+            <div className="flex items-end justify-between gap-2 mt-2">
+              <span className="text-3xl font-extrabold text-[#18181b] tracking-tight tabular-nums leading-none">
+                <AnimatedNumber value={clients.length} format={(v) => String(Math.round(v))} />
+              </span>
+              <div className="flex items-center gap-2.5 text-xs font-bold text-[#18181b] tabular-nums">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
+                  {activeCountOnPage}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#6c63ff]" />
+                  {negCountOnPage}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-[#f59e0b]" />
+                  {otherCountOnPage}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 3: Novos / Recorrentes */}
+          <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
+            <span className="text-xs font-semibold text-[#64748b]">Novos / Recorrentes</span>
+            <div className="flex items-end justify-between gap-2 mt-2">
+              <div className="text-3xl font-extrabold tracking-tight tabular-nums leading-none">
+                <span className="text-[#94a3b8]">
+                  <AnimatedNumber value={newInPeriod} format={(v) => String(Math.round(v))} />
+                </span>
+                <span className="text-[#18181b]">
+                  /<AnimatedNumber value={recurringCount} format={(v) => String(Math.round(v))} />
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-[#14532d] bg-[#d8f3e5] px-2 py-0.5 rounded-full tabular-nums whitespace-nowrap">
+                <AnimatedNumber value={metrics.totalBilledAll} format={(v) => formatClientBRL(Math.round(v))} />
+              </span>
+            </div>
+          </div>
+
+          {/* Card 4: Ativos agora + Avatares sobrepostos */}
+          <div className="bg-white border border-[#eef0f6] rounded-[18px] p-4 sm:p-5 flex flex-col justify-between min-w-0">
+            <span className="text-xs font-semibold text-[#64748b]">Clientes ativos</span>
+            <div className="flex items-end justify-between gap-2 mt-2">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-3xl font-extrabold text-[#18181b] tracking-tight tabular-nums leading-none">
+                  <AnimatedNumber value={activeCountOnPage} format={(v) => String(Math.round(v))} />
+                </span>
+                <span className="text-xs font-semibold text-[#64748b]">agora</span>
+              </div>
+              <div className="flex items-center -space-x-2 overflow-hidden">
+                {clients.slice(0, 6).map((c) => (
+                  <div
+                    key={`av-${c.id}`}
+                    title={c.name}
+                    className="w-7 h-7 rounded-full ring-2 ring-white bg-[#f1effe] text-[#6c63ff] text-[10px] font-extrabold flex items-center justify-center shrink-0"
+                  >
+                    {c.name.slice(0, 2).toUpperCase()}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      </ScrollReveal>
 
       {/* 2. MAIN WHITE TABLE CONTAINER (SEM SOMBREAMENTO) */}
       <div className="bg-white border border-[#eef0f6] rounded-[20px] overflow-hidden">
