@@ -84,6 +84,7 @@ export default function ClientesPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [undoDeleteIds, setUndoDeleteIds] = useState<string[] | null>(null);
   const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
+  const [rowMenuPos, setRowMenuPos] = useState<{ top: number; left: number } | null>(null);
   const confirm = useConfirm();
   const router = useRouter();
 
@@ -830,43 +831,26 @@ export default function ClientesPage() {
 
                             <button
                               type="button"
-                              onClick={() =>
-                                setOpenRowMenuId(openRowMenuId === c.id ? null : c.id)
-                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (openRowMenuId === c.id) {
+                                  setOpenRowMenuId(null);
+                                  setRowMenuPos(null);
+                                  return;
+                                }
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const menuHeight = 88;
+                                const openUp = rect.bottom + menuHeight + 12 > window.innerHeight;
+                                setRowMenuPos({
+                                  top: openUp ? rect.top - menuHeight - 6 : rect.bottom + 6,
+                                  left: Math.max(12, rect.right - 160),
+                                });
+                                setOpenRowMenuId(c.id);
+                              }}
                               className="w-7 h-7 rounded-lg hover:bg-[#f4f5f9] text-[#64748b] hover:text-[#18181b] inline-flex items-center justify-center cursor-pointer"
                             >
                               <MoreHorizontal className="w-4 h-4" />
                             </button>
-
-                            {openRowMenuId === c.id && (
-                              <div className="absolute right-0 top-8 z-40 w-40 bg-white border border-[#eef0f6] rounded-xl p-1 text-left text-xs font-semibold">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenRowMenuId(null);
-                                    setEditingClient(c);
-                                    setDuplicateConflict(null);
-                                    setModalError(null);
-                                    setIsModalOpen(true);
-                                  }}
-                                  className="w-full px-3 py-1.5 rounded-lg hover:bg-[#f8f9fc] flex items-center gap-2 cursor-pointer"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5 text-[#6c63ff]" />
-                                  <span>Editar</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenRowMenuId(null);
-                                    runBulkAction("softDelete", undefined, [c.id]);
-                                  }}
-                                  className="w-full px-3 py-1.5 rounded-lg hover:bg-red-50 text-red-600 flex items-center gap-2 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Mover p/ Lixeira</span>
-                                </button>
-                              </div>
-                            )}
                           </div>
                         )}
                       </td>
@@ -877,6 +861,55 @@ export default function ClientesPage() {
             </table>
           </div>
         )}
+
+        {/* Menu flutuante fixo para não ser cortado pelo overflow da tabela */}
+        {openRowMenuId && rowMenuPos && (() => {
+          const targetClient = clients.find((item) => item.id === openRowMenuId);
+          if (!targetClient) return null;
+          return (
+            <>
+              <div
+                className="fixed inset-0 z-[9998]"
+                onClick={() => {
+                  setOpenRowMenuId(null);
+                  setRowMenuPos(null);
+                }}
+              />
+              <div
+                style={{ top: rowMenuPos.top, left: rowMenuPos.left }}
+                className="fixed z-[9999] w-40 bg-white border border-[#eef0f6] rounded-xl p-1 text-left text-xs font-semibold"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenRowMenuId(null);
+                    setRowMenuPos(null);
+                    setEditingClient(targetClient);
+                    setDuplicateConflict(null);
+                    setModalError(null);
+                    setIsModalOpen(true);
+                  }}
+                  className="w-full px-3 py-1.5 rounded-lg hover:bg-[#f8f9fc] flex items-center gap-2 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#6c63ff]" />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenRowMenuId(null);
+                    setRowMenuPos(null);
+                    runBulkAction("softDelete", undefined, [targetClient.id]);
+                  }}
+                  className="w-full px-3 py-1.5 rounded-lg hover:bg-red-50 text-red-600 flex items-center gap-2 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Mover p/ Lixeira</span>
+                </button>
+              </div>
+            </>
+          );
+        })()}
 
         {/* Paginação Server-Side */}
         <div className="px-5 py-3 border-t border-[#eef0f6] bg-[#f8f9fc] flex flex-wrap items-center justify-between gap-3 text-xs">
