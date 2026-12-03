@@ -43,7 +43,7 @@ export default function RootLayout({
       lang="pt-BR"
       className={`${plusJakartaSans.variable} ${archivo.variable} ${caveat.variable} dark`}
     >
-      <body className="bg-canvas text-white min-h-screen antialiased selection:bg-[#7c5cfc]/30 selection:text-white">
+      <body className="bg-canvas text-white min-h-dvh overflow-x-hidden antialiased selection:bg-[#7c5cfc]/30 selection:text-white">
         <AuthWorkspaceProvider>
           <ConfirmProvider>
             <TimerProvider>

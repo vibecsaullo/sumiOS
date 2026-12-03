@@ -59,6 +59,10 @@ import {
   Briefcase,
   BadgeCheck,
   Edit2,
+  Lock,
+  RotateCcw,
+  Calendar,
+  UserCheck,
 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -195,10 +199,23 @@ const WaveformAudioPlayer = React.memo(function WaveformAudioPlayer({
   isMe,
 }: WaveformAudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const playerIdRef = useRef<string>(`wpp-aud-${Math.random().toString(36).slice(2, 9)}`);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState<1 | 1.5 | 2>(1);
+
+  useEffect(() => {
+    const onOtherPlay = (e: Event) => {
+      const detailId = (e as CustomEvent<string>).detail;
+      if (detailId !== playerIdRef.current && audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+    };
+    window.addEventListener("sumios:audio-play", onOtherPlay);
+    return () => window.removeEventListener("sumios:audio-play", onOtherPlay);
+  }, []);
 
   const togglePlay = () => {
     const el = audioRef.current;
@@ -206,8 +223,17 @@ const WaveformAudioPlayer = React.memo(function WaveformAudioPlayer({
     if (playing) {
       el.pause();
     } else {
+      window.dispatchEvent(new CustomEvent("sumios:audio-play", { detail: playerIdRef.current }));
+      el.playbackRate = playbackRate;
       el.play().catch(() => {});
     }
+  };
+
+  const cycleRate = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextRate: 1 | 1.5 | 2 = playbackRate === 1 ? 1.5 : playbackRate === 1.5 ? 2 : 1;
+    setPlaybackRate(nextRate);
+    if (audioRef.current) audioRef.current.playbackRate = nextRate;
   };
 
   return (
@@ -299,6 +325,19 @@ const WaveformAudioPlayer = React.memo(function WaveformAudioPlayer({
           ? formatAudioSeconds(duration)
           : "0:15"}
       </span>
+
+      <button
+        type="button"
+        onClick={cycleRate}
+        title="Velocidade de reprodução"
+        className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold tabular-nums cursor-pointer transition-colors ${
+          isMe
+            ? "bg-white/20 hover:bg-white/30 text-white"
+            : "bg-[#6c63ff]/10 hover:bg-[#6c63ff]/20 text-[#6c63ff]"
+        }`}
+      >
+        {playbackRate}x
+      </button>
     </div>
   );
 });
@@ -355,9 +394,9 @@ const ChatListItem = React.memo(function ChatListItem({
       }}
       className={`group relative w-full flex items-center gap-3 p-2.5 rounded-[18px] transition-colors cursor-pointer select-none ${
         isSelected
-          ? "bg-[#ece8fd] ring-1 ring-[#6c63ff]/40 shadow-sm"
+          ? "bg-[#e9e3ff] ring-1 ring-[#635bff]/45 shadow-sm"
           : isActive
-          ? "bg-[#f1effe] shadow-sm"
+          ? "bg-[#ede9fe] ring-1 ring-[#635bff]/25 shadow-sm"
           : "bg-white hover:bg-[#f8f9fc]"
       }`}
     >
@@ -425,7 +464,7 @@ const ChatListItem = React.memo(function ChatListItem({
 
           <div className="flex items-center gap-1 shrink-0">
             {chat.unreadCount === 0 && (
-              <CheckCheck className="w-3.5 h-3.5 text-[#6c63ff] shrink-0" />
+              <CheckCheck className="w-3.5 h-3.5 text-[#4338ca] shrink-0" strokeWidth={2.4} />
             )}
             <span className="text-[11px] text-[#94a3b8] font-medium">
               {chat.timestamp}
@@ -456,7 +495,7 @@ const ChatListItem = React.memo(function ChatListItem({
               </span>
             )}
             {chat.unreadCount > 0 && (
-              <span className="min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold bg-[#ff6b3d] text-white flex items-center justify-center shadow-sm">
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-extrabold bg-[#ff4d2e] text-white flex items-center justify-center shadow-sm">
                 {chat.unreadCount}
               </span>
             )}
@@ -479,24 +518,18 @@ const ChatListItem = React.memo(function ChatListItem({
         </div>
 
         {(chat.labels || []).length > 0 && (
-          <div className="flex items-center flex-wrap gap-1 mt-1">
+          <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
             {(chat.labels || []).map((lid) => {
               const lbl = allLabels.find((l) => l.id === lid);
               if (!lbl) return null;
               return (
                 <span
                   key={lid}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold border max-w-[110px] truncate"
+                  className="inline-flex items-center px-2 py-0.5 rounded-[7px] text-[10px] font-bold text-[#0f172a] max-w-[125px] truncate shadow-2xs"
                   style={{
-                    backgroundColor: `${lbl.color}18`,
-                    color: lbl.color,
-                    borderColor: `${lbl.color}40`,
+                    backgroundColor: lbl.color,
                   }}
                 >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: lbl.color }}
-                  />
                   <span className="truncate">{lbl.name}</span>
                 </span>
               );
@@ -522,6 +555,7 @@ interface MessageBubbleProps {
   onReply: (msg: WhatsAppMessage) => void;
   onJumpToMessage: (msgId?: string) => void;
   onDeleteMessage?: (msg: WhatsAppMessage, mode?: "everyone" | "local") => void;
+  onRetryMessage?: (msg: WhatsAppMessage) => void;
   onStartContactChat?: (phone: string, name: string) => void;
 }
 
@@ -575,6 +609,7 @@ const MessageBubble = React.memo(function MessageBubble({
   onReply,
   onJumpToMessage,
   onDeleteMessage,
+  onRetryMessage,
   onStartContactChat,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
@@ -584,6 +619,7 @@ const MessageBubble = React.memo(function MessageBubble({
     expandedMessageIdsCache.has(msg.id)
   );
   const isMe = msg.sender === "me";
+  const isInternalNote = msg.messageKind === "internal_note" || msg.isInternalNote === true;
   const textTruncInfo = useMemo(
     () => truncateWhatsAppMessage(msg.text || ""),
     [msg.text]
@@ -626,6 +662,17 @@ const MessageBubble = React.memo(function MessageBubble({
   const quotedSender = msg.replyTo
     ? msg.replyTo.senderName || activeChatName || "Contato"
     : "";
+
+  if (msg.messageKind === "system") {
+    return (
+      <div id={`msg-${msg.id}`} className="flex justify-center my-2">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f1f5f9] border border-[#e2e8f0] text-[#475569] text-[11px] font-semibold">
+          <span>{msg.text}</span>
+          <span className="text-[#94a3b8] text-[10px]">· {msg.timestamp}</span>
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -697,14 +744,22 @@ const MessageBubble = React.memo(function MessageBubble({
         <div
           className={`px-4 py-3 transition-all duration-300 ${
             isHighlighted
-              ? "ring-2 ring-[#6c63ff] bg-[#f1effe] text-[#18181b] rounded-[20px] shadow-md"
+              ? "ring-2 ring-[#635bff] bg-[#ede9fe] text-[#18181b] rounded-[20px] shadow-md"
+              : isInternalNote
+              ? "bg-[#fef9c3] border border-[#fde047] text-[#713f12] rounded-[20px] rounded-tr-md shadow-sm"
               : isMe
-              ? "bg-[#6c63ff] text-white rounded-[20px] rounded-tr-md shadow-sm"
+              ? "bg-[#635bff] text-white rounded-[20px] rounded-tr-md shadow-[0_6px_18px_-4px_rgba(99,91,255,0.45)]"
               : "bg-white border border-[#eef0f6] text-[#1e293b] rounded-[20px] rounded-tl-md shadow-sm"
           }`}
         >
+          {isInternalNote && (
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#a16207] mb-1">
+              <Lock className="w-3 h-3" />
+              <span>Nota interna · Equipe</span>
+            </div>
+          )}
           {/* Nome do remetente no topo do balão recebido (estilo Dribbble) */}
-          {!isMe && (
+          {!isMe && !isInternalNote && (
             <p className="text-[11.5px] font-bold text-[#18181b] mb-1">
               {activeChatName}
             </p>
@@ -980,24 +1035,31 @@ const MessageBubble = React.memo(function MessageBubble({
           {/* Timestamp & Status Check */}
           <div
             className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] ${
-              isMe ? "text-white/75" : "text-[#94a3b8]"
+              isInternalNote ? "text-[#a16207]" : isMe ? "text-white/75" : "text-[#94a3b8]"
             }`}
           >
             <span>{msg.timestamp}</span>
-            {isMe && (
+            {isMe && !isInternalNote && (
               <span className="inline-flex items-center">
                 {msg.status === "failed" ? (
-                  <span className="text-red-200 font-bold" title={msg.errorText}>
-                    ⚠️ Falha
-                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRetryMessage?.(msg);
+                    }}
+                    title={msg.errorText ? `${msg.errorText} — Clique para reenviar` : "Clique para tentar novamente"}
+                    className="inline-flex items-center gap-1 text-red-200 hover:text-white font-bold underline cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Falha · Reenviar</span>
+                  </button>
                 ) : msg.status === "pending" ? (
-                  <Clock className="w-3 h-3 text-white/70" />
+                  <Check className="w-3.5 h-3.5 text-white/75" strokeWidth={2.2} />
                 ) : msg.status === "read" ? (
-                  <CheckCheck className="w-3.5 h-3.5 text-[#a5f3fc]" />
-                ) : msg.status === "delivered" ? (
-                  <CheckCheck className="w-3.5 h-3.5 text-white/85" />
+                  <CheckCheck className="w-3.5 h-3.5 text-[#1e1b4b]" strokeWidth={2.6} />
                 ) : (
-                  <Check className="w-3.5 h-3.5 text-white/85" />
+                  <CheckCheck className="w-3.5 h-3.5 text-[#cbd5e1]/85" strokeWidth={2.2} />
                 )}
               </span>
             )}
@@ -1066,17 +1128,55 @@ const MessageBubble = React.memo(function MessageBubble({
 });
 
 // ─── 3. Isolated Memoized Chat Input Footer (Dribbble Light Pill Bar) ────────
+const QUICK_REPLY_TEMPLATES = [
+  { cmd: "/ola", label: "Saudação inicial", text: "Olá {{nome}}, tudo bem? Como posso te ajudar hoje?" },
+  { cmd: "/agenda", label: "Confirmar agenda", text: "Oi {{nome}}! Podemos agendar uma conversa rápida para alinharmos os próximos passos?" },
+  { cmd: "/proposta", label: "Envio de proposta", text: "Olá {{nome}}, acabei de enviar sua proposta comercial. Qualquer dúvida estou por aqui!" },
+  { cmd: "/followup", label: "Follow-up", text: "Oi {{nome}}, passando para saber se conseguiu analisar o que conversamos!" },
+  { cmd: "/obrigado", label: "Agradecimento", text: "Muito obrigado, {{nome}}! Conte sempre com a nossa equipe." },
+];
+
+const DRAFTS_STORAGE_KEY = "@sumios:whatsapp-drafts-by-chat";
+
+function readDraftsMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DRAFTS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDraftForChat(chatId: string | null, text: string) {
+  if (!chatId || typeof window === "undefined") return;
+  try {
+    const map = readDraftsMap();
+    if (text) {
+      map[chatId] = text;
+    } else {
+      delete map[chatId];
+    }
+    localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
 interface ChatInputFooterProps {
+  activeChatId: string | null;
   activeChatName: string;
   isSending: boolean;
   replyingTo: WhatsAppMessage | null;
   initialDraft?: string | null;
   onDraftConsumed?: () => void;
   onCancelReply: () => void;
-  onSend: (text: string, attachment: AttachmentDraft | null) => void;
+  onSend: (
+    text: string,
+    attachment: AttachmentDraft | null,
+    options?: { isInternalNote?: boolean }
+  ) => void;
 }
 
 const ChatInputFooter = React.memo(function ChatInputFooter({
+  activeChatId,
   activeChatName,
   isSending,
   replyingTo,
@@ -1086,6 +1186,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   onSend,
 }: ChatInputFooterProps) {
   const [inputText, setInputText] = useState("");
+  const [isInternalNote, setIsInternalNote] = useState(false);
   const [selectedAttachment, setSelectedAttachment] = useState<AttachmentDraft | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
@@ -1235,10 +1336,39 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   useEffect(() => {
     if (initialDraft) {
       setInputText(initialDraft);
+      saveDraftForChat(activeChatId, initialDraft);
       onDraftConsumed?.();
       setTimeout(() => textInputRef.current?.focus(), 50);
     }
-  }, [initialDraft, onDraftConsumed]);
+  }, [initialDraft, activeChatId, onDraftConsumed]);
+
+  useEffect(() => {
+    if (!activeChatId) return;
+    if (initialDraft) return;
+    const saved = readDraftsMap()[activeChatId] || "";
+    setInputText(saved);
+    setIsInternalNote(false);
+  }, [activeChatId, initialDraft]);
+
+  const handleInputChange = (val: string) => {
+    setInputText(val);
+    saveDraftForChat(activeChatId, val);
+  };
+
+  const quickReplyMatches = useMemo(() => {
+    if (!inputText.startsWith("/") || selectedAttachment) return [];
+    const needle = inputText.toLowerCase().trim();
+    return QUICK_REPLY_TEMPLATES.filter(
+      (t) => t.cmd.startsWith(needle) || t.label.toLowerCase().includes(needle.slice(1))
+    );
+  }, [inputText, selectedAttachment]);
+
+  const applyQuickReply = (templateText: string) => {
+    const firstName = (activeChatName || "").trim().split(" ")[0] || "cliente";
+    const resolved = templateText.replace(/\{\{nome\}\}/gi, firstName);
+    handleInputChange(resolved);
+    setTimeout(() => textInputRef.current?.focus(), 20);
+  };
 
   useEffect(() => {
     return () => {
@@ -1342,13 +1472,15 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
     if (!inputText.trim() && !selectedAttachment) return;
     const text = inputText.trim();
     const att = selectedAttachment;
+    const noteMode = isInternalNote && !att;
     setInputText("");
+    saveDraftForChat(activeChatId, "");
     setSelectedAttachment(null);
-    onSend(text, att);
+    onSend(text, att, { isInternalNote: noteMode });
   };
 
   return (
-    <div className="p-3 sm:p-4 border-t border-[#eef0f6] bg-white shrink-0">
+    <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-4 border-t border-[#eef0f6] bg-white shrink-0">
       {/* Barra de Reply acima do input */}
       {replyingTo && (
         <div
@@ -1579,6 +1711,19 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
           >
             <Smile className="w-4 h-4" />
           </button>
+          <button
+            type="button"
+            onClick={() => setIsInternalNote((v) => !v)}
+            title={isInternalNote ? "Desativar nota interna" : "Nota interna (visível apenas para a equipe)"}
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              isInternalNote
+                ? "bg-[#fef3c7] text-[#b45309] ring-1 ring-[#f59e0b]"
+                : "hover:bg-black/5 text-[#64748b] hover:text-[#18181b]"
+            }`}
+          >
+            <Lock className="w-4 h-4" />
+          </button>
+
           <input
             ref={fileInputRef}
             type="file"
@@ -1587,14 +1732,35 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
             className="hidden"
           />
 
-          <input
-            ref={textInputRef}
-            type="text"
-            placeholder="Escreva sua mensagem..."
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            className="flex-1 bg-transparent px-2 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#94a3b8] outline-none"
-          />
+          <div className="relative flex-1 flex items-center">
+            {quickReplyMatches.length > 0 && (
+              <div className="absolute bottom-11 left-0 right-0 bg-white border border-[#eef0f6] rounded-2xl shadow-xl p-1.5 z-30 max-h-52 overflow-y-auto">
+                {quickReplyMatches.map((tpl) => (
+                  <button
+                    key={tpl.cmd}
+                    type="button"
+                    onClick={() => applyQuickReply(tpl.text)}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f1effe] transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="text-xs font-bold text-[#6c63ff] shrink-0">{tpl.cmd}</span>
+                    <span className="text-xs text-[#475569] truncate flex-1">{tpl.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <input
+              ref={textInputRef}
+              type="text"
+              placeholder={
+                isInternalNote
+                  ? "Nota interna (não será enviada ao WhatsApp)..."
+                  : "Escreva sua mensagem ou digite / para respostas rápidas..."
+              }
+              value={inputText}
+              onChange={(e) => handleInputChange(e.target.value)}
+              className="w-full bg-transparent px-2 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#94a3b8] outline-none"
+            />
+          </div>
 
           {inputText.trim() || selectedAttachment ? (
             <button
@@ -1666,9 +1832,37 @@ export default function WhatsAppPage() {
       }
     } catch {}
   }, []);
+
+  const pendingOpenTargetRef = useRef<{ jid?: string; phone?: string; name?: string } | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const chatId = params.get("chatId") || undefined;
+    const phone = params.get("phone") || undefined;
+    const name = params.get("name") || undefined;
+    if (chatId || phone) {
+      pendingOpenTargetRef.current = { jid: chatId, phone, name };
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
   const [mobileView, setMobileView] = useState<"list" | "chat">("list");
   const [showInfoPanel, setShowInfoPanel] = useState<boolean>(true);
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
+      setShowInfoPanel(false);
+    }
+  }, []);
+  const [avatarViewerUrl, setAvatarViewerUrl] = useState<string | null>(null);
   const [showRailListsPopover, setShowRailListsPopover] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!avatarViewerUrl) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAvatarViewerUrl(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [avatarViewerUrl]);
   const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
   const [visibleMsgLimit, setVisibleMsgLimit] = useState<number>(50);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -1683,6 +1877,14 @@ export default function WhatsAppPage() {
   const [leadsColumns, setLeadsColumns] = useState<Column[]>(DEFAULT_LEADS_COLUMNS);
   const [leadsData, setLeadsData] = useState<Lead[]>([]);
   const [showLeadModal, setShowLeadModal] = useState(false);
+  const [ownerDraft, setOwnerDraft] = useState("");
+  const [savingOwner, setSavingOwner] = useState(false);
+  const [showScheduleForm, setShowScheduleForm] = useState(false);
+  const [scheduleTitle, setScheduleTitle] = useState("");
+  const [scheduleDate, setScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [scheduleTime, setScheduleTime] = useState("10:00");
+  const [scheduleSaving, setScheduleSaving] = useState(false);
+  const [scheduleFeedback, setScheduleFeedback] = useState<string | null>(null);
 
   const [confirmState, setConfirmState] = useState<{
     isOpen: boolean;
@@ -2396,14 +2598,39 @@ export default function WhatsAppPage() {
         if (!ok) return;
       }
 
-      await Promise.allSettled(
-        selectedChatIds.map((id) => executeChatAction(id, action, payload))
-      );
+      try {
+        const res = await fetch("/api/whatsapp/chat-action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chatIds: selectedChatIds, action, payload }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.chats)) {
+            setChats(data.chats.map((c: any, i: number) => buildChatObject(c, i)));
+          } else {
+            fetchChats();
+          }
+          if (Array.isArray(data.customLists)) {
+            setCustomLists(data.customLists);
+          }
+          if (Array.isArray(data.labels)) {
+            setWhatsappLabels(data.labels);
+          }
+          if (action === "delete" && activeChatId && selectedChatIds.includes(activeChatId)) {
+            setMessages([]);
+            setActiveChatId(null);
+            setMobileView("list");
+          }
+        }
+      } catch (err) {
+        console.error("Erro na ação em massa:", err);
+      }
       setSelectedChatIds([]);
       setSelectionMode(false);
       setBulkSubmenu(null);
     },
-    [confirm, executeChatAction, selectedChatIds]
+    [activeChatId, buildChatObject, confirm, fetchChats, selectedChatIds]
   );
 
   const handleBulkMoveStage = useCallback(
@@ -2644,6 +2871,20 @@ export default function WhatsAppPage() {
       handleForceSync(true);
     }
   }, [isSessionActive, handleForceSync]);
+
+  // Open target conversation when redirected from Leads (?chatId=...&phone=...&name=...)
+  useEffect(() => {
+    if (isSessionActive && pendingOpenTargetRef.current) {
+      const target = pendingOpenTargetRef.current;
+      pendingOpenTargetRef.current = null;
+      void handleStartConversation({
+        id: target.jid,
+        number: target.phone || (target.jid ? target.jid.split("@")[0] : ""),
+        name: target.name,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSessionActive]);
 
   // Auto-sync when returning to the WhatsApp tab after > 2 minutes (recovers zombie sockets automatically)
   useEffect(() => {
@@ -3006,9 +3247,14 @@ export default function WhatsAppPage() {
 
   // Send message (called from isolated ChatInputFooter)
   const handleSendFromFooter = useCallback(
-    async (textToSend: string, currentAttachment: AttachmentDraft | null) => {
+    async (
+      textToSend: string,
+      currentAttachment: AttachmentDraft | null,
+      options?: { isInternalNote?: boolean }
+    ) => {
       if (!activeChatId) return;
 
+      const isInternalNote = Boolean(options?.isInternalNote && !currentAttachment);
       const currentReply = replyingTo;
       setReplyingTo(null);
       setIsSending(true);
@@ -3027,7 +3273,9 @@ export default function WhatsAppPage() {
           minute: "2-digit",
         }),
         _ts: nowSec,
-        status: "pending",
+        status: isInternalNote ? "sent" : "pending",
+        messageKind: isInternalNote ? "internal_note" : "whatsapp",
+        isInternalNote,
         replyTo: currentReply
           ? {
               id: currentReply.id,
@@ -3069,6 +3317,9 @@ export default function WhatsAppPage() {
           body: JSON.stringify({
             to: activeChatId,
             text: textToSend,
+            clientTempId: tempId,
+            messageKind: isInternalNote ? "internal_note" : "whatsapp",
+            isInternalNote,
             attachmentBase64: currentAttachment?.base64,
             attachmentName: currentAttachment?.name,
             mimeType: currentAttachment?.mimeType,
@@ -3118,6 +3369,194 @@ export default function WhatsAppPage() {
     },
     [activeChatId, chats, fetchChats, replyingTo]
   );
+
+  // Safe retry for failed messages (reuses clientTempId so no duplicate is created)
+  const handleRetryMessage = useCallback(
+    async (failedMsg: WhatsAppMessage) => {
+      const targetChatId = failedMsg.chatId || activeChatId;
+      if (!targetChatId || !failedMsg.text) return;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === failedMsg.id ? { ...m, status: "pending", errorText: undefined } : m
+        )
+      );
+
+      try {
+        const res = await fetch("/api/whatsapp/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: targetChatId,
+            text: failedMsg.text,
+            clientTempId: failedMsg.id,
+            messageKind: failedMsg.messageKind || "whatsapp",
+            isInternalNote: Boolean(failedMsg.isInternalNote),
+            quotedMessageId: failedMsg.replyTo?.id,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) {
+          const errMsg = data.error || "Falha ao reenviar mensagem.";
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === failedMsg.id ? { ...m, status: "failed", errorText: errMsg } : m
+            )
+          );
+          return;
+        }
+        if (data.message) {
+          setMessages((prev) => {
+            const exists = prev.some((m) => m.id === data.message.id);
+            if (exists) return prev.filter((m) => m.id !== failedMsg.id);
+            return prev.map((m) => (m.id === failedMsg.id ? data.message : m));
+          });
+        }
+        fetchChats();
+      } catch (err: any) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === failedMsg.id
+              ? { ...m, status: "failed", errorText: err?.message || "Erro de rede ao reenviar." }
+              : m
+          )
+        );
+      }
+    },
+    [activeChatId, fetchChats]
+  );
+
+  useEffect(() => {
+    setScheduleFeedback(null);
+    setShowScheduleForm(false);
+    setScheduleTitle("");
+  }, [activeChatId]);
+
+  const handleAssignOwner = useCallback(
+    async (nextOwnerName: string) => {
+      if (!activeChatId) return;
+      const trimmed = nextOwnerName.trim();
+      setSavingOwner(true);
+      try {
+        await executeChatAction(activeChatId, "assignOwner", {
+          ownerId: trimmed || null,
+          ownerName: trimmed || null,
+        });
+        const now = new Date();
+        const ts = Math.floor(now.getTime() / 1000);
+        const sysMsg: WhatsAppMessage = {
+          id: `sys-local-${Date.now()}`,
+          chatId: activeChatId,
+          sender: "me",
+          text: trimmed
+            ? `Responsável alterado para ${trimmed}`
+            : "Responsável removido da conversa",
+          timestamp: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
+          _ts: ts,
+          status: "sent",
+          messageKind: "system",
+        };
+        setMessages((prev) => [...prev, sysMsg]);
+        setOwnerDraft("");
+      } finally {
+        setSavingOwner(false);
+      }
+    },
+    [activeChatId, executeChatAction]
+  );
+
+  const handleCreateChatAppointment = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!activeChatId || !scheduleDate || !scheduleTime) return;
+      const currentChat = chats.find((c) => c.id === activeChatId);
+      const clientName = currentChat?.name || activeChatId.split("@")[0];
+      const title = scheduleTitle.trim() || `Atendimento · ${clientName}`;
+      const startIso = new Date(`${scheduleDate}T${scheduleTime}:00`).toISOString();
+      const endIso = new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString();
+
+      setScheduleSaving(true);
+      setScheduleFeedback(null);
+      try {
+        const res = await fetch("/api/calendar/events", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            description: `Agendado via WhatsApp (${currentChat?.number || activeChatId})`,
+            start_at: startIso,
+            end_at: endIso,
+            kind: "appointment",
+            status: "scheduled",
+            client_name: clientName,
+            category: "Reunião",
+            lead_id: activeChatLead?.id || null,
+          }),
+        });
+        if (!res.ok) {
+          const raw = localStorage.getItem("@sumios:calendar-events-v2");
+          const list = raw ? JSON.parse(raw) : [];
+          list.push({
+            id: `ev-${Date.now()}`,
+            title,
+            clientName,
+            type: "meeting",
+            date: scheduleDate,
+            time: scheduleTime,
+            start_at: startIso,
+            end_at: endIso,
+            kind: "appointment",
+            status: "scheduled",
+            lead_id: activeChatLead?.id || null,
+          });
+          localStorage.setItem("@sumios:calendar-events-v2", JSON.stringify(list));
+        }
+        setScheduleFeedback(`Agendado para ${scheduleDate.split("-").reverse().join("/")} às ${scheduleTime}`);
+        setShowScheduleForm(false);
+        setScheduleTitle("");
+      } catch {
+        setScheduleFeedback("Não foi possível salvar o agendamento.");
+      } finally {
+        setScheduleSaving(false);
+      }
+    },
+    [activeChatId, activeChatLead, chats, scheduleDate, scheduleTime, scheduleTitle]
+  );
+
+  const [indexedSearchChatIds, setIndexedSearchChatIds] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setIndexedSearchChatIds(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/whatsapp/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const ids = new Set<string>();
+        if (Array.isArray(data.conversations)) {
+          for (const c of data.conversations) {
+            if (c?.id) ids.add(c.id);
+          }
+        }
+        if (Array.isArray(data.messages)) {
+          for (const m of data.messages) {
+            if (m?.chatId) ids.add(m.chatId);
+          }
+        }
+        setIndexedSearchChatIds(ids);
+      } catch {}
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
 
   // Counters for filter tabs
   const counts = useMemo(() => {
@@ -3170,7 +3609,8 @@ export default function WhatsAppPage() {
           (c) =>
             c.name.toLowerCase().includes(q) ||
             c.lastMessage.toLowerCase().includes(q) ||
-            (cleanSearchDigits.length >= 3 && matchesPhoneSearch(c.number, cleanSearchDigits))
+            (cleanSearchDigits.length >= 3 && matchesPhoneSearch(c.number, cleanSearchDigits)) ||
+            (indexedSearchChatIds ? indexedSearchChatIds.has(c.id) : false)
         );
 
     return result.sort((a, b) => {
@@ -3182,7 +3622,7 @@ export default function WhatsAppPage() {
       if (tsDiff !== 0) return tsDiff;
       return a.id.localeCompare(b.id);
     });
-  }, [chats, activeFilter, searchQuery, cleanSearchDigits, leadsData]);
+  }, [chats, activeFilter, searchQuery, cleanSearchDigits, indexedSearchChatIds, leadsData]);
 
   // Quick carousel contacts (top recent/favorites for mobile Dribbble header)
   const quickCarouselChats = useMemo(() => {
@@ -3658,86 +4098,115 @@ export default function WhatsAppPage() {
   return (
     <div className="h-dvh w-screen overflow-hidden flex bg-[#f8f9fc] text-[#18181b] select-none">
       {/* ---------------------------------------------------- */}
-      {/* 1. ESTADO DESCONECTADO (TELA CHEIA COM QR CODE)      */}
+      {/* 1. ESTADO DESCONECTADO (LAYOUT 2 COLUNAS SUMIOS)      */}
       {/* ---------------------------------------------------- */}
       {!loadingStatus && !isSessionActive && (
-        <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 bg-[#f8f9fc] relative overflow-y-auto">
-          {/* Top-left Back to SumiOS button */}
-          <Link
-            href="/estudio"
-            className="fixed top-5 left-5 flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1e1f26] text-white hover:bg-[#2d2f39] text-xs font-bold shadow-lg transition-all"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <InfinityIcon className="w-4 h-4 text-[#a29bfe]" />
-            <span>Voltar ao SumiOS</span>
-          </Link>
-
-          <div className="bg-white border border-[#eef0f6] rounded-[32px] p-8 sm:p-10 max-w-md w-full mx-auto text-center shadow-2xl relative overflow-hidden">
-            <div className="relative mb-5 mx-auto w-16 h-16 rounded-2xl bg-[#f1effe] flex items-center justify-center text-[#6c63ff]">
-              <MessageCircle className="w-8 h-8" strokeWidth={2} />
-            </div>
-
-            <h2 className="text-2xl font-extrabold text-[#18181b] tracking-tight">
-              Conecte seu WhatsApp
-            </h2>
-            <p className="text-xs sm:text-sm text-[#64748b] mt-2 leading-relaxed">
-              Escaneie o código QR oficial do WhatsApp Web para sincronizar seus contatos e conversas em tempo real.
-            </p>
-
-            <div className="my-6 p-4 bg-white rounded-[24px] shadow-md inline-block border-2 border-[#f1effe] min-w-[270px] min-h-[270px]">
-              {loadingQr ? (
-                <div className="w-60 h-60 flex flex-col items-center justify-center gap-3 text-[#64748b]">
-                  <Loader2 className="w-8 h-8 animate-spin text-[#6c63ff]" />
-                  <span className="text-xs font-medium">Iniciando sessão WhatsApp...</span>
-                </div>
-              ) : qrCode ? (
-                <img
-                  src={qrCode}
-                  alt="QR Code WhatsApp Oficial"
-                  className="w-60 h-60 object-contain rounded-[14px]"
-                />
-              ) : (
-                <div className="w-60 h-60 flex flex-col items-center justify-center gap-3 text-[#64748b]">
-                  <Loader2 className="w-6 h-6 animate-spin text-[#6c63ff]" />
-                  <p className="text-xs font-medium">Aguardando geração do QR Code...</p>
-                </div>
-              )}
-            </div>
-
-            <div className="text-left bg-[#f8f9fc] border border-[#eef0f6] rounded-[22px] p-4 text-xs space-y-2 text-[#475569]">
-              <div className="flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#6c63ff] text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
-                  1
-                </span>
-                <span>Abra o WhatsApp no seu celular</span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#6c63ff] text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
-                  2
-                </span>
-                <span>
-                  Toque em <strong>Configurações</strong> ou <strong>Menu</strong> e selecione{" "}
-                  <strong>Aparelhos Conectados</strong>
-                </span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#6c63ff] text-white font-bold text-[10.5px] flex items-center justify-center shrink-0">
-                  3
-                </span>
-                <span>Aponte a câmera para este QR Code</span>
-              </div>
-            </div>
-
-            <div className="mt-6">
-              <button
-                type="button"
-                onClick={() => fetchQrCode(true)}
-                disabled={loadingQr}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white font-bold text-xs sm:text-sm transition-colors shadow-md cursor-pointer disabled:opacity-50"
+        <div className="min-h-dvh w-full flex items-center justify-center p-4 sm:p-8 bg-[#f8f9fc]">
+          <div className="w-full max-w-[780px] bg-white border border-[#eef0f6] rounded-[28px] p-7 sm:p-10">
+            {/* Voltar */}
+            <div className="mb-4">
+              <Link
+                href="/estudio"
+                title="Voltar ao SumiOS"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#f4f5f9] text-[#475569] hover:text-[#18181b] transition-colors"
               >
-                <RefreshCw className={`w-4 h-4 ${loadingQr ? "animate-spin" : ""}`} />
-                <span>{loadingQr ? "Atualizando..." : "Recarregar QR Code"}</span>
-              </button>
+                <ArrowLeft className="w-4 h-4" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+              {/* Coluna Esquerda: Título + Passos conectados + Ajuda */}
+              <div className="md:col-span-6 space-y-6">
+                <h2 className="text-2xl sm:text-[26px] font-extrabold text-[#18181b] tracking-tight">
+                  Acessar o WhatsApp
+                </h2>
+
+                <div className="relative space-y-5 pl-0">
+                  {/* Linha vertical conectando os passos */}
+                  <span
+                    className="absolute left-3 top-3 bottom-3 w-px bg-[#e2e8f0]"
+                    aria-hidden="true"
+                  />
+
+                  <div className="relative flex items-start gap-3.5">
+                    <span className="relative z-10 w-6 h-6 rounded-full bg-[#5b4bff] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <p className="text-xs sm:text-[13.5px] text-[#475569] leading-relaxed pt-0.5">
+                      Use a câmera do seu celular ou abra o{" "}
+                      <strong className="text-[#18181b]">WhatsApp</strong> no aparelho.
+                    </p>
+                  </div>
+
+                  <div className="relative flex items-start gap-3.5">
+                    <span className="relative z-10 w-6 h-6 rounded-full bg-[#5b4bff] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                      2
+                    </span>
+                    <p className="text-xs sm:text-[13.5px] text-[#475569] leading-relaxed pt-0.5">
+                      Toque em <strong className="text-[#18181b]">Configurações</strong> ou{" "}
+                      <strong className="text-[#18181b]">Menu</strong> e selecione{" "}
+                      <strong className="text-[#18181b]">Aparelhos conectados</strong>.
+                    </p>
+                  </div>
+
+                  <div className="relative flex items-start gap-3.5">
+                    <span className="relative z-10 w-6 h-6 rounded-full bg-[#5b4bff] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <p className="text-xs sm:text-[13.5px] text-[#475569] leading-relaxed pt-0.5">
+                      Escaneie o QR code ao lado para conectar sua conta ao{" "}
+                      <strong className="text-[#18181b]">SumiOS</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <Link
+                    href="/ajuda"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#5b4bff] hover:underline"
+                  >
+                    <span>Precisa de ajuda?</span>
+                    <ArrowLeft className="w-3.5 h-3.5 rotate-[135deg]" />
+                  </Link>
+                </div>
+              </div>
+
+              {/* Coluna Direita: QR Code + Ação de Gerar Novo */}
+              <div className="md:col-span-6 flex flex-col items-center md:items-end">
+                <div className="w-[236px] h-[236px] sm:w-[252px] sm:h-[252px] bg-white border-2 border-[#eef0f6] rounded-[20px] p-3 flex items-center justify-center overflow-hidden">
+                  {loadingQr ? (
+                    <div className="flex flex-col items-center justify-center gap-2 text-[#5b4bff]">
+                      <Loader2 className="w-7 h-7 animate-spin" />
+                      <span className="text-xs font-semibold text-[#64748b]">
+                        Gerando QR Code...
+                      </span>
+                    </div>
+                  ) : qrCode ? (
+                    <img
+                      src={qrCode}
+                      alt="QR Code WhatsApp Oficial"
+                      className="w-full h-full object-contain contrast-150 grayscale"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-2 text-[#64748b]">
+                      <Loader2 className="w-6 h-6 animate-spin text-[#5b4bff]" />
+                      <span className="text-xs font-semibold text-center">
+                        Aguardando QR Code...
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => fetchQrCode(true)}
+                  disabled={loadingQr}
+                  className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#5b4bff] hover:text-[#4338ca] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingQr ? "animate-spin" : ""}`} />
+                  <span>{loadingQr ? "Atualizando QR Code..." : "Gerar novo QR Code"}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -4506,7 +4975,9 @@ export default function WhatsAppPage() {
                           alt={activeChat.name}
                           loading="lazy"
                           decoding="async"
-                          className="w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] object-cover shadow-sm"
+                          onClick={() => activeChat.avatar && setAvatarViewerUrl(activeChat.avatar)}
+                          title="Ampliar foto de perfil"
+                          className="w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] object-cover shadow-sm cursor-pointer hover:opacity-90 transition-opacity"
                           onError={(e) => {
                             (e.target as HTMLImageElement).style.display = "none";
                           }}
@@ -4535,7 +5006,11 @@ export default function WhatsAppPage() {
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h3 className="text-base sm:text-xl font-extrabold text-[#18181b] tracking-tight leading-snug truncate">
+                        <h3
+                          onClick={() => setShowInfoPanel((v) => !v)}
+                          title="Abrir/fechar informações do perfil"
+                          className="text-base sm:text-xl font-extrabold text-[#18181b] tracking-tight leading-snug truncate cursor-pointer hover:text-[#5b4bff] transition-colors"
+                        >
                           {activeChat.name}
                         </h3>
                         {activeChat.isFavorite && (
@@ -4746,6 +5221,7 @@ export default function WhatsAppPage() {
                         onReply={setReplyingTo}
                         onJumpToMessage={handleJumpToMessage}
                         onDeleteMessage={handleDeleteMessage}
+                        onRetryMessage={handleRetryMessage}
                         onStartContactChat={(phone, name) =>
                           handleStartConversation({ number: phone, name })
                         }
@@ -4812,6 +5288,7 @@ export default function WhatsAppPage() {
 
               {/* Footer de Envio Isolado e Memoizado */}
                 <ChatInputFooter
+                  activeChatId={activeChatId}
                   activeChatName={activeChat.name}
                   isSending={isSending}
                   replyingTo={replyingTo}
@@ -4863,7 +5340,12 @@ export default function WhatsAppPage() {
           {/* D. PAINEL DIREITO — GROUP / CONTACT INFO (MODO CLARO)*/}
           {/* ==================================================== */}
           {activeChat && showInfoPanel && (
-            <aside className="hidden xl:flex w-[300px] shrink-0 bg-white border-l border-[#eef0f6] flex-col p-4 gap-4 overflow-y-auto no-scrollbar">
+            <>
+              <div
+                className="fixed inset-0 bg-black/35 z-30 xl:hidden"
+                onClick={() => setShowInfoPanel(false)}
+              />
+              <aside className="fixed inset-y-0 right-0 z-40 w-[min(320px,92vw)] shadow-2xl xl:static xl:z-auto xl:w-[300px] xl:shadow-none shrink-0 bg-white border-l border-[#eef0f6] flex flex-col p-4 gap-4 overflow-y-auto no-scrollbar">
               {/* Card Superior: Arquivos & Mídias */}
               <div className="bg-[#f8f9fc] rounded-[24px] p-4 border border-[#eef0f6] space-y-3.5">
                 <div className="flex items-center justify-between">
@@ -5154,6 +5636,98 @@ export default function WhatsAppPage() {
                         })}
                       </div>
                     </div>
+
+                    {/* Responsável (registra evento de sistema na timeline) */}
+                    <div className="pt-1.5">
+                      <span className="text-[10px] uppercase tracking-wider font-extrabold text-[#4c1d95]/70 px-1 flex items-center gap-1">
+                        <UserCheck className="w-3 h-3" />
+                        <span>Responsável</span>
+                      </span>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleAssignOwner(ownerDraft);
+                        }}
+                        className="flex items-center gap-1.5 mt-1"
+                      >
+                        <input
+                          type="text"
+                          value={ownerDraft}
+                          onChange={(e) => setOwnerDraft(e.target.value)}
+                          placeholder="Definir responsável..."
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white/85 text-[11px] font-semibold text-[#1e1b4b] placeholder-[#64748b] outline-none border border-white focus:border-[#6c63ff]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingOwner || !ownerDraft.trim()}
+                          className="px-2.5 py-1.5 rounded-xl bg-[#6c63ff] hover:bg-[#5a52e0] disabled:opacity-40 text-white text-[10.5px] font-bold cursor-pointer shrink-0"
+                        >
+                          {savingOwner ? "..." : "Atribuir"}
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* Vincular Agendamento */}
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowScheduleForm((v) => !v)}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-[#1e1b4b] transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-[#6c63ff]" />
+                          <span>Vincular agendamento</span>
+                        </span>
+                        <Plus className="w-3.5 h-3.5 text-[#6c63ff]" />
+                      </button>
+
+                      {scheduleFeedback && (
+                        <div className="mt-1.5 px-2.5 py-1.5 rounded-xl bg-white/90 text-[10.5px] font-bold text-[#16a34a] flex items-center justify-between gap-2">
+                          <span className="truncate">{scheduleFeedback}</span>
+                          <Link href="/calendario" className="text-[#6c63ff] underline shrink-0">
+                            Ver
+                          </Link>
+                        </div>
+                      )}
+
+                      {showScheduleForm && (
+                        <form
+                          onSubmit={handleCreateChatAppointment}
+                          className="mt-2 p-2.5 rounded-2xl bg-white/90 space-y-2 border border-white"
+                        >
+                          <input
+                            type="text"
+                            value={scheduleTitle}
+                            onChange={(e) => setScheduleTitle(e.target.value)}
+                            placeholder={`Reunião com ${activeChat.name}`}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#f8f9fc] text-[11px] font-semibold text-[#18181b] outline-none border border-[#eef0f6] focus:border-[#6c63ff]"
+                          />
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="date"
+                              value={scheduleDate}
+                              onChange={(e) => setScheduleDate(e.target.value)}
+                              className="px-2 py-1 rounded-lg bg-[#f8f9fc] text-[11px] font-semibold text-[#18181b] outline-none border border-[#eef0f6]"
+                              required
+                            />
+                            <input
+                              type="time"
+                              value={scheduleTime}
+                              onChange={(e) => setScheduleTime(e.target.value)}
+                              className="px-2 py-1 rounded-lg bg-[#f8f9fc] text-[11px] font-semibold text-[#18181b] outline-none border border-[#eef0f6]"
+                              required
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={scheduleSaving}
+                            className="w-full py-1.5 rounded-xl bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            {scheduleSaving ? "Agendando..." : "Salvar na agenda"}
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -5198,6 +5772,7 @@ export default function WhatsAppPage() {
                 </div>
               </div>
             </aside>
+            </>
           )}
         </div>
       )}
@@ -5377,6 +5952,34 @@ export default function WhatsAppPage() {
           <span>Excluir</span>
         </button>
       </BulkActionBar>
+
+      {/* Visualizador de Foto de Perfil (não desmonta o chat nem apaga rascunho/scroll) */}
+      {avatarViewerUrl && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setAvatarViewerUrl(null)}
+        >
+          <div
+            className="relative max-w-lg w-full flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setAvatarViewerUrl(null)}
+              title="Fechar (ESC)"
+              aria-label="Fechar visualizador"
+              className="absolute -top-11 right-0 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={avatarViewerUrl}
+              alt="Foto de perfil ampliada"
+              className="max-h-[80dvh] max-w-full rounded-2xl object-contain bg-white"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

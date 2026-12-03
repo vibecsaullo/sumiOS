@@ -6,8 +6,13 @@ import type {
   Lead,
 } from "@/components/leads/types";
 import { normalizePhoneDigits } from "./crm-store";
+import {
+  getStrictPeriodBounds,
+  type ReportConsolidationStatus,
+  type ReportPeriodMode,
+} from "./report-period";
 
-export type ReportPeriodMode = "month" | "last30";
+export type { ReportPeriodMode, ReportConsolidationStatus };
 
 export interface ReportFilters {
   mode: ReportPeriodMode;
@@ -32,7 +37,8 @@ export interface DrillDownItem {
 export interface KpiMetric {
   value: number;
   prevValue: number;
-  deltaPct: number | null; // null when prevValue === 0 and value === 0
+  deltaPct: number | null; // null when prevValue === 0
+  isNew?: boolean;
   items: DrillDownItem[];
 }
 
@@ -70,6 +76,13 @@ export interface SellerRankingRow {
 export interface CrmReportResult {
   periodLabel: string;
   previousPeriodLabel: string;
+  consolidationStatus: ReportConsolidationStatus;
+  snapshotMeta?: {
+    fromSnapshot: boolean;
+    generatedAt?: string;
+    recalculatedAt?: string | null;
+    schemaVersion?: number;
+  };
   rangeStart: Date;
   rangeEnd: Date;
   // Bloco 1: Financeiro e Receita
@@ -102,8 +115,10 @@ export interface CrmReportResult {
   avgFirstResponseHours: KpiMetric;
   // Opções dinâmicas de filtros
   availableOwners: string[];
+  availableOwnerOptions?: { id: string; name: string }[];
   availableFunnels: string[];
   availableChannels: string[];
+  availableChannelOptions?: { key: string; label: string }[];
 }
 
 export function getPeriodBounds(
@@ -111,46 +126,8 @@ export function getPeriodBounds(
   year: number,
   month: number,
   now = new Date()
-): {
-  start: Date;
-  end: Date;
-  prevStart: Date;
-  prevEnd: Date;
-  label: string;
-  prevLabel: string;
-} {
-  if (mode === "last30") {
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    const start = new Date(end.getTime() - 29 * 24 * 60 * 60 * 1000);
-    start.setHours(0, 0, 0, 0);
-    const prevEnd = new Date(start.getTime() - 1);
-    const prevStart = new Date(prevEnd.getTime() - 29 * 24 * 60 * 60 * 1000);
-    prevStart.setHours(0, 0, 0, 0);
-    return {
-      start,
-      end,
-      prevStart,
-      prevEnd,
-      label: "Últimos 30 dias",
-      prevLabel: "30 dias anteriores",
-    };
-  }
-
-  const start = new Date(year, month, 1, 0, 0, 0, 0);
-  const end = new Date(year, month + 1, 0, 23, 59, 59, 999);
-  const prevMonthDate = new Date(year, month - 1, 1);
-  const prevStart = new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth(), 1, 0, 0, 0, 0);
-  const prevEnd = new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth() + 1, 0, 23, 59, 59, 999);
-
-  const fmt = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" });
-  return {
-    start,
-    end,
-    prevStart,
-    prevEnd,
-    label: fmt.format(start),
-    prevLabel: fmt.format(prevStart),
-  };
+) {
+  return getStrictPeriodBounds({ mode, year, month, now });
 }
 
 function parseLeadCreatedAt(lead: Lead): Date {
@@ -594,6 +571,7 @@ export function computeCrmReport(params: {
   return {
     periodLabel: bounds.label,
     previousPeriodLabel: bounds.prevLabel,
+    consolidationStatus: bounds.consolidationStatus,
     rangeStart: bounds.start,
     rangeEnd: bounds.end,
     closedRevenue: {

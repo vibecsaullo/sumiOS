@@ -19,6 +19,21 @@ import {
   UserPlus,
   Star,
   Loader2,
+  Pin,
+  Tag,
+  Clock,
+  Layers,
+  X,
+  FileEdit,
+  RotateCcw,
+  Folder,
+  SlidersHorizontal,
+  CheckSquare,
+  ExternalLink,
+  Reply,
+  ReplyAll,
+  Forward,
+  Ban,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DarkCard } from "@/components/ui/dark-card";
@@ -28,8 +43,9 @@ import {
   EmailStatusResponse,
   EmailFolder,
   EmailActionType,
+  EmailLabel,
 } from "@/lib/email/types";
-import { ComposeModal } from "@/components/email/compose-modal";
+import { ComposeModal, ComposePayload, LocalAttachment } from "@/components/email/compose-modal";
 import { EmailViewer } from "@/components/email/email-viewer";
 
 export default function EmailPage() {
@@ -57,9 +73,56 @@ export default function EmailPage() {
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [replyData, setReplyData] = useState<{
     to: string;
+    cc?: string;
+    bcc?: string;
     subject: string;
     body: string;
+    attachments?: LocalAttachment[];
+    threadId?: string;
+    inReplyTo?: string;
+    referencesHeader?: string;
+    draftId?: string;
   } | null>(null);
+  const [labels, setLabels] = useState<EmailLabel[]>([]);
+  const [newLabelName, setNewLabelName] = useState("");
+  const [pendingSend, setPendingSend] = useState<ComposePayload | null>(null);
+  const [undoSecondsLeft, setUndoSecondsLeft] = useState(0);
+  const undoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Bloco D: Filtros Combináveis, Busca Indexada & Ações em Massa
+  const [filterUnreadOnly, setFilterUnreadOnly] = useState(false);
+  const [filterHasAttachments, setFilterHasAttachments] = useState(false);
+  const [filterStarredOnly, setFilterStarredOnly] = useState(false);
+  const [filterCrmLink, setFilterCrmLink] = useState<"all" | "linked" | "unlinked">("all");
+  const [filterPeriod, setFilterPeriod] = useState<"all" | "today" | "7d" | "30d">("all");
+  const [filterOwner, setFilterOwner] = useState("");
+  const [filterStage, setFilterStage] = useState("");
+  const [indexedMatchIds, setIndexedMatchIds] = useState<Set<string> | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const [folderCounts, setFolderCounts] = useState<{
+    drafts: number;
+    scheduled: number;
+    snoozed: number;
+    awaitingReply: number;
+  }>({ drafts: 0, scheduled: 0, snoozed: 0, awaitingReply: 0 });
+  const [readTab, setReadTab] = useState<"all" | "read" | "unread">("all");
+  const [showExtraFilters, setShowExtraFilters] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [showFoldersDrawer, setShowFoldersDrawer] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    email: EmailMessage;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [contextMenu]);
 
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const activeEmailRef = useRef<string | undefined>(undefined);
@@ -72,6 +135,19 @@ export default function EmailPage() {
   useEffect(() => {
     activeFolderRef.current = activeFolder;
   }, [activeFolder]);
+
+  // Abrir ComposeModal automaticamente quando vier ?compose=1&to=...
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const compose = params.get("compose");
+    const to = params.get("to") || "";
+    if (compose === "1" || to) {
+      setReplyData({ to, subject: "", body: "" });
+      setIsComposeOpen(true);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -132,6 +208,9 @@ export default function EmailPage() {
 
         setIsCachedOffline(Boolean(data.cached));
         setNextPageToken(data.nextPageToken || undefined);
+        if (data.counts) {
+          setFolderCounts(data.counts);
+        }
 
         if (data.messages && Array.isArray(data.messages)) {
           if (pageToken) {
@@ -222,13 +301,144 @@ export default function EmailPage() {
     };
   }, [status.connected, status.email, fetchInbox]);
 
+  const fetchLabels = useCallback(async () => {
+    try {
+      const res = await fetch("/api/email/labels");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.labels)) setLabels(data.labels);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (status.connected) {
+      fetchLabels();
+      fetch("/api/email/scheduled?dispatch=1").catch(() => {});
+    }
+  }, [status.connected, status.email, fetchLabels]);
+
+  useEffect(() => {
+    if (!status.connected) return;
+    const t = setInterval(() => {
+      fetch("/api/email/scheduled?dispatch=1").catch(() => {});
+    }, 60000);
+    return () => clearInterval(t);
+  }, [status.connected]);
+
+  const flushSendPayload = useCallback(
+    async (payload: ComposePayload) => {
+      try {
+        const res = await fetch("/api/email/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          fetchInbox(status.email, activeFolderRef.current, { silent: true });
+        }
+      } catch {}
+    },
+    [fetchInbox, status.email]
+  );
+
+  const handleQueueSend = useCallback(
+    (payload: ComposePayload) => {
+      if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+      setPendingSend(payload);
+      setUndoSecondsLeft(7);
+      undoTimerRef.current = setInterval(() => {
+        setUndoSecondsLeft((prev) => {
+          if (prev <= 1) {
+            if (undoTimerRef.current) clearInterval(undoTimerRef.current);
+            undoTimerRef.current = null;
+            setPendingSend(null);
+            flushSendPayload(payload);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    },
+    [flushSendPayload]
+  );
+
+  const handleUndoSend = () => {
+    if (undoTimerRef.current) {
+      clearInterval(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    if (pendingSend) {
+      setReplyData({
+        to: pendingSend.to,
+        cc: pendingSend.cc,
+        bcc: pendingSend.bcc,
+        subject: pendingSend.subject,
+        body: pendingSend.body,
+        attachments: pendingSend.attachments,
+        threadId: pendingSend.threadId,
+        inReplyTo: pendingSend.inReplyTo,
+        referencesHeader: pendingSend.referencesHeader,
+        draftId: pendingSend.draftId,
+      });
+      setPendingSend(null);
+      setUndoSecondsLeft(0);
+      setIsComposeOpen(true);
+    }
+  };
+
+  const handleScheduledAction = async (
+    id: string,
+    action: "sendNow" | "cancelToDraft"
+  ) => {
+    try {
+      const res = await fetch("/api/email/scheduled", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action }),
+      });
+      if (res.ok) {
+        fetchInbox(status.email, activeFolder);
+      }
+    } catch {}
+  };
+
+  const handleCreateLabel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newLabelName.trim();
+    if (!clean) return;
+    setNewLabelName("");
+    try {
+      const res = await fetch("/api/email/labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: clean }),
+      });
+      if (res.ok) fetchLabels();
+    } catch {}
+  };
+
+  const handleDeleteLabel = async (labelId: string) => {
+    try {
+      const res = await fetch(`/api/email/labels?labelId=${encodeURIComponent(labelId)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        if (activeFolder === `label:${labelId}`) {
+          handleSelectFolder("inbox");
+        }
+        fetchLabels();
+      }
+    } catch {}
+  };
+
   // Execute Email Action
   const executeEmailAction = useCallback(
     async (
       email: EmailMessage,
       action: EmailActionType,
       closeViewerIfMoved = true,
-      e?: React.MouseEvent
+      e?: React.MouseEvent,
+      extraPayload?: Record<string, any>
     ) => {
       if (e) e.stopPropagation();
 
@@ -242,13 +452,19 @@ export default function EmailPage() {
       }
 
       const nextStarred = action === "toggleStar" ? !email.isStarred : email.isStarred;
+      const nextPinned = action === "pin" ? true : action === "unpin" ? false : email.isPinned;
 
       const removesFromCurrentFolder =
         action === "archive" ||
         action === "unarchive" ||
         action === "trash" ||
+        action === "restore" ||
         action === "deleteForever" ||
-        action === "spam";
+        action === "spam" ||
+        action === "notSpam" ||
+        action === "blockSender" ||
+        action === "snooze" ||
+        action === "unsnooze";
 
       if (removesFromCurrentFolder) {
         setMessages((prev) => prev.filter((m) => m.id !== email.id));
@@ -268,6 +484,7 @@ export default function EmailPage() {
                   ? false
                   : m.isRead,
               isStarred: action === "toggleStar" ? nextStarred : m.isStarred,
+              isPinned: action === "pin" || action === "unpin" ? nextPinned : m.isPinned,
             };
           })
         );
@@ -283,6 +500,7 @@ export default function EmailPage() {
                       ? false
                       : prev.isRead,
                   isStarred: action === "toggleStar" ? nextStarred : prev.isStarred,
+                  isPinned: action === "pin" || action === "unpin" ? nextPinned : prev.isPinned,
                 }
               : null
           );
@@ -296,8 +514,12 @@ export default function EmailPage() {
           body: JSON.stringify({
             emailAccount: status.email,
             messageId: email.id,
+            threadId: email.threadId || email.id,
             action,
-            payload: action === "toggleStar" ? { starred: nextStarred } : undefined,
+            payload:
+              action === "toggleStar"
+                ? { starred: nextStarred, ...extraPayload }
+                : extraPayload,
           }),
         });
       } catch (err) {
@@ -439,30 +661,273 @@ export default function EmailPage() {
     fetchInbox(status.email, folder);
   };
 
-  // Handle Reply
+  // Handle Reply / Reply All / Forward
+  const extractAddr = (raw: string) =>
+    raw.includes("<") ? raw.split("<")[1].replace(">", "").trim() : raw.trim();
+
   const handleReply = (email: EmailMessage) => {
+    const refs = [email.referencesHeader, email.rfcMessageId].filter(Boolean).join(" ").trim();
     setReplyData({
-      to: email.from.includes("<")
-        ? email.from.split("<")[1].replace(">", "").trim()
-        : email.from,
+      to: extractAddr(email.from),
       subject: email.subject.startsWith("Re:") ? email.subject : `Re: ${email.subject}`,
       body: `\n\n--- Mensagem Original ---\nDe: ${email.from}\nData: ${email.date}\nAssunto: ${email.subject}\n\n${email.body}`,
+      threadId: email.threadId,
+      inReplyTo: email.rfcMessageId,
+      referencesHeader: refs || undefined,
     });
     setIsComposeOpen(true);
   };
 
-  // Filtered emails
+  const handleReplyAll = (email: EmailMessage) => {
+    const self = (status.email || "").toLowerCase();
+    const toList = `${email.from}, ${email.to}`
+      .split(",")
+      .map((s) => extractAddr(s))
+      .filter((addr) => addr && addr.toLowerCase() !== self);
+    const uniqueTo = Array.from(new Set(toList)).join(", ") || extractAddr(email.from);
+    const ccList = (email.cc || "")
+      .split(",")
+      .map((s) => extractAddr(s))
+      .filter((addr) => addr && addr.toLowerCase() !== self && !toList.includes(addr));
+    const refs = [email.referencesHeader, email.rfcMessageId].filter(Boolean).join(" ").trim();
+
+    setReplyData({
+      to: uniqueTo,
+      cc: Array.from(new Set(ccList)).join(", "),
+      subject: email.subject.startsWith("Re:") ? email.subject : `Re: ${email.subject}`,
+      body: `\n\n--- Mensagem Original ---\nDe: ${email.from}\nData: ${email.date}\nAssunto: ${email.subject}\n\n${email.body}`,
+      threadId: email.threadId,
+      inReplyTo: email.rfcMessageId,
+      referencesHeader: refs || undefined,
+    });
+    setIsComposeOpen(true);
+  };
+
+  const handleForward = (email: EmailMessage) => {
+    const forwardAtts: LocalAttachment[] = (email.attachments || [])
+      .filter((a) => Boolean(a.data))
+      .map((a) => ({
+        filename: a.filename,
+        mimeType: a.mimeType,
+        size: a.size,
+        content: a.data!,
+      }));
+
+    setReplyData({
+      to: "",
+      subject: email.subject.startsWith("Fwd:") ? email.subject : `Fwd: ${email.subject}`,
+      body: `\n\n---------- Mensagem encaminhada ----------\nDe: ${email.from}\nData: ${email.date}\nAssunto: ${email.subject}\nPara: ${email.to}\n\n${email.body}`,
+      attachments: forwardAtts,
+    });
+    setIsComposeOpen(true);
+  };
+
+  // Busca indexada no Postgres (remetente, assunto, corpo e anexos)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setIndexedMatchIds(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/email/search?q=${encodeURIComponent(q)}`, {
+          signal: ctrl.signal,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.matchedIds)) {
+          setIndexedMatchIds(new Set(data.matchedIds));
+        }
+      } catch {}
+    }, 300);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [searchQuery]);
+
+  // Filtered emails (combinable filters + indexed search)
   const filteredEmails = useMemo(() => {
+    let leadsList: any[] = [];
+    try {
+      const raw = typeof window !== "undefined" ? localStorage.getItem("@sumios:leads-data-v2") : null;
+      if (raw) leadsList = JSON.parse(raw) || [];
+    } catch {}
+
+    const nowMs = Date.now();
+    const q = searchQuery.toLowerCase().trim();
+
     return messages.filter((m) => {
-      const q = searchQuery.toLowerCase().trim();
+      if (readTab === "read" && !m.isRead) return false;
+      if (readTab === "unread" && m.isRead) return false;
+      if (filterUnreadOnly && m.isRead) return false;
+      if (filterStarredOnly && !m.isStarred) return false;
+      if (filterHasAttachments && !(m.attachments && m.attachments.length > 0)) return false;
+
+      const senderAddr = extractAddr(m.from).toLowerCase();
+      const matchedLead =
+        leadsList.find((l) => l.id === m.leadId) ||
+        leadsList.find((l) => l.email && String(l.email).toLowerCase() === senderAddr);
+
+      if (filterCrmLink === "linked" && !matchedLead) return false;
+      if (filterCrmLink === "unlinked" && matchedLead) return false;
+      if (filterOwner && !(m.ownerName || "").toLowerCase().includes(filterOwner.toLowerCase())) {
+        return false;
+      }
+      if (filterStage && matchedLead?.columnId !== filterStage) return false;
+
+      if (filterPeriod !== "all" && m.sentAtIso) {
+        const msgMs = new Date(m.sentAtIso).getTime();
+        const maxAge =
+          filterPeriod === "today"
+            ? 86400 * 1000
+            : filterPeriod === "7d"
+            ? 7 * 86400 * 1000
+            : 30 * 86400 * 1000;
+        if (!isNaN(msgMs) && nowMs - msgMs > maxAge) return false;
+      }
+
       if (q === "") return true;
-      return (
+      const localMatch =
         m.subject.toLowerCase().includes(q) ||
         m.from.toLowerCase().includes(q) ||
-        m.snippet.toLowerCase().includes(q)
-      );
+        m.to.toLowerCase().includes(q) ||
+        m.snippet.toLowerCase().includes(q) ||
+        (m.body || "").toLowerCase().includes(q) ||
+        (m.attachments || []).some((a) => a.filename.toLowerCase().includes(q));
+
+      return localMatch || Boolean(indexedMatchIds?.has(m.id) || (m.threadId && indexedMatchIds?.has(m.threadId)));
     });
-  }, [messages, searchQuery]);
+  }, [
+    messages,
+    searchQuery,
+    indexedMatchIds,
+    filterUnreadOnly,
+    filterHasAttachments,
+    filterStarredOnly,
+    filterCrmLink,
+    filterOwner,
+    filterStage,
+    filterPeriod,
+    readTab,
+  ]);
+
+  const handleBulkAction = async (action: EmailActionType, payload?: Record<string, any>) => {
+    if (selectedIds.length === 0) return;
+    if (action === "deleteForever") {
+      const ok = await confirm({
+        title: "Excluir permanentemente?",
+        description: `Deseja excluir definitivamente ${selectedIds.length} conversa(s)?`,
+        confirmLabel: "Sim, excluir",
+      });
+      if (!ok) return;
+    }
+
+    setBulkBusy(true);
+    try {
+      const targets = messages.filter((m) => selectedIds.includes(m.id));
+      const res = await fetch("/api/email/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          emailAccount: status.email,
+          messageIds: targets.map((t) => t.id),
+          threadIds: targets.map((t) => t.threadId || t.id),
+          action,
+          payload,
+        }),
+      });
+      if (res.ok) {
+        setBulkNotice(`Ação aplicada em ${targets.length} e-mail(s).`);
+        setTimeout(() => setBulkNotice(null), 3000);
+        setSelectedIds([]);
+        fetchInbox(status.email, activeFolder);
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkAssignOwner = async (ownerName: string) => {
+    if (selectedIds.length === 0) return;
+    const targets = messages.filter((m) => selectedIds.includes(m.id));
+    await fetch("/api/email/crm-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        threadIds: targets.map((t) => t.threadId || t.id),
+        ownerName: ownerName.trim() || null,
+      }),
+    });
+    setBulkNotice(`Responsável atualizado em ${targets.length} conversa(s).`);
+    setTimeout(() => setBulkNotice(null), 3000);
+    setSelectedIds([]);
+    fetchInbox(status.email, activeFolder, { silent: true });
+  };
+
+  const handleBulkMoveStage = (columnId: string) => {
+    if (selectedIds.length === 0) return;
+    try {
+      const raw = localStorage.getItem("@sumios:leads-data-v2");
+      const leadsList: any[] = raw ? JSON.parse(raw) : [];
+      const targets = messages.filter((m) => selectedIds.includes(m.id));
+      const targetEmails = new Set(targets.map((t) => extractAddr(t.from).toLowerCase()));
+      const targetLeadIds = new Set(targets.map((t) => t.leadId).filter(Boolean));
+      const updated = leadsList.map((l) =>
+        targetLeadIds.has(l.id) || (l.email && targetEmails.has(String(l.email).toLowerCase()))
+          ? { ...l, columnId }
+          : l
+      );
+      localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(updated));
+      setBulkNotice(`Etapa "${columnId}" aplicada aos negócios vinculados.`);
+      setTimeout(() => setBulkNotice(null), 3000);
+      setSelectedIds([]);
+    } catch {}
+  };
+
+  const handleBulkCreateLeads = () => {
+    if (selectedIds.length === 0) return;
+    try {
+      const raw = localStorage.getItem("@sumios:leads-data-v2");
+      const leadsList: any[] = raw ? JSON.parse(raw) : [];
+      const existingEmails = new Set(
+        leadsList.map((l) => String(l.email || "").toLowerCase()).filter(Boolean)
+      );
+      const targets = messages.filter((m) => selectedIds.includes(m.id));
+      let createdCount = 0;
+
+      for (const m of targets) {
+        const addr = extractAddr(m.from).toLowerCase();
+        if (
+          !addr ||
+          existingEmails.has(addr) ||
+          /^(no-?reply|noreply|mailer-daemon|notifications?|do-not-reply)@/i.test(addr)
+        ) {
+          continue;
+        }
+        const name = m.from.split("<")[0].replace(/"/g, "").trim() || addr;
+        existingEmails.add(addr);
+        leadsList.unshift({
+          id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title: m.subject || `E-mail · ${name}`,
+          clientName: name,
+          email: addr,
+          phone: "",
+          value: 0,
+          columnId: "chegou",
+          updatedAt: new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }),
+        });
+        createdCount++;
+      }
+
+      localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(leadsList));
+      setBulkNotice(`${createdCount} lead(s) criado(s) (noreply@ ignorados).`);
+      setTimeout(() => setBulkNotice(null), 3500);
+      setSelectedIds([]);
+    } catch {}
+  };
 
   const unreadCount = messages.filter(
     (m) => !m.isRead && (m.folder || "inbox") === "inbox"
@@ -761,422 +1226,570 @@ export default function EmailPage() {
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* 2. ESTADO CONECTADO (CAIXA DE ENTRADA & MENSAGENS)   */}
+      {/* 2. ESTADO CONECTADO — 3-PANE SPLIT DESIGN (SUMIOS DS) */}
       {/* ---------------------------------------------------- */}
       {status.connected && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
-          {/* Coluna Esquerda: Pastas & Filtros (3 colunas) */}
-          <div
-            className={`${
-              selectedEmail ? "hidden lg:block" : "block"
-            } lg:col-span-3 space-y-3 sm:space-y-4`}
-          >
-            {/* Search Input */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-[#8b89a6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Buscar e-mails..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[#f1effe] border border-[#e5e0fe] focus:bg-white focus:border-[#6c63ff] rounded-full pl-9 pr-4 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#8b89a6] outline-none transition-colors"
-              />
-            </div>
+        <div className="relative bg-white border border-[#eef0f6] rounded-[24px] overflow-hidden flex flex-col md:flex-row h-[calc(100dvh-165px)] md:h-[calc(100dvh-175px)] min-h-[520px]">
+          {showFoldersDrawer && (
+            <div
+              className="fixed inset-0 bg-black/35 z-40 xl:hidden"
+              onClick={() => setShowFoldersDrawer(false)}
+            />
+          )}
 
-            {/* Folders in Pill (Inbox, Sent, Archived, Spam, Trash) */}
-            <div className="bg-white border border-[#eef0f6] rounded-full lg:rounded-[24px] p-1.5 lg:p-2 flex lg:flex-col overflow-x-auto no-scrollbar gap-1.5 lg:gap-0 lg:space-y-1 shadow-sm select-none">
+          {/* PANE 1: SIDEBAR DE PASTAS (Esquerda: fixa em >=1280px, drawer em <1280px) */}
+          <aside
+            className={`${
+              showFoldersDrawer
+                ? "fixed inset-y-0 left-0 z-50 w-[min(260px,85vw)] flex shadow-2xl"
+                : "hidden xl:flex xl:w-[235px]"
+            } shrink-0 bg-[#f8f9fc] border-r border-[#eef0f6] flex-col p-3.5 gap-3 overflow-y-auto no-scrollbar`}
+          >
+            <div className="flex items-center justify-between px-2 pt-1">
+              <span className="text-lg font-extrabold text-[#18181b] tracking-tight">E-mail</span>
               <button
                 type="button"
-                onClick={() => handleSelectFolder("inbox")}
-                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  activeFolder === "inbox"
-                    ? "bg-[#6c63ff] text-white shadow-sm"
-                    : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-                }`}
+                onClick={() => fetchInbox(status.email, activeFolder)}
+                title="Sincronizar"
+                className="w-7 h-7 rounded-full hover:bg-white text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center transition-colors cursor-pointer"
               >
-                <div className="flex items-center gap-2 lg:gap-2.5">
-                  <Inbox className="w-4 h-4 shrink-0" />
-                  <span>Caixa de Entrada</span>
-                </div>
-                {unreadCount > 0 && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full font-extrabold text-[10px] ${
-                      activeFolder === "inbox"
-                        ? "bg-[#ff6b3d] text-white"
-                        : "bg-[#ff6b3d] text-white"
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSilent ? "animate-spin text-[#6c63ff]" : ""}`} />
+              </button>
+            </div>
+
+            <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible no-scrollbar">
+              {[
+                { id: "inbox" as EmailFolder, label: "Caixa de entrada", icon: Inbox, badge: unreadCount, highlightBadge: true },
+                { id: "starred" as EmailFolder, label: "Importantes", icon: Star, badge: 0 },
+                { id: "sent" as EmailFolder, label: "Enviados", icon: Send, badge: 0 },
+                { id: "drafts" as EmailFolder, label: "Rascunhos", icon: FileEdit, badge: folderCounts.drafts },
+                { id: "scheduled" as EmailFolder, label: "Agendados", icon: Clock, badge: folderCounts.scheduled },
+                { id: "snoozed" as EmailFolder, label: "Adiados", icon: Clock, badge: folderCounts.snoozed },
+                { id: "awaiting_reply" as EmailFolder, label: "Sem Resposta", icon: Clock, badge: folderCounts.awaitingReply },
+                { id: "archived" as EmailFolder, label: "Arquivados", icon: Archive, badge: 0 },
+                { id: "spam" as EmailFolder, label: "Spam / Lixo", icon: ShieldAlert, badge: 0 },
+                { id: "trash" as EmailFolder, label: "Excluídos", icon: Trash2, badge: 0 },
+                { id: "all" as EmailFolder, label: "Todos", icon: Layers, badge: 0 },
+              ].map((item) => {
+                const Icon = item.icon;
+                const isActive = activeFolder === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      handleSelectFolder(item.id);
+                      setShowFoldersDrawer(false);
+                    }}
+                    className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                      isActive
+                        ? "bg-[#f1effe] text-[#6c63ff] font-bold"
+                        : "text-[#475569] hover:bg-white hover:text-[#18181b]"
                     }`}
                   >
-                    {unreadCount}
-                  </span>
-                )}
-              </button>
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge > 0 && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          item.highlightBadge
+                            ? "bg-[#6c63ff] text-white"
+                            : "bg-white text-[#6c63ff]"
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-              <button
-                type="button"
-                onClick={() => handleSelectFolder("sent")}
-                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  activeFolder === "sent"
-                    ? "bg-[#6c63ff] text-white shadow-sm"
-                    : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-                }`}
-              >
-                <div className="flex items-center gap-2 lg:gap-2.5">
-                  <Send className="w-4 h-4 shrink-0" />
-                  <span>Enviados</span>
-                </div>
-              </button>
+            {/* Seção Pastas / Marcadores */}
+            <div className="hidden lg:block pt-3 mt-1 border-t border-[#eef0f6] space-y-1.5">
+              <div className="px-2 flex items-center justify-between">
+                <span className="text-xs font-extrabold text-[#18181b]">Pastas</span>
+                <Tag className="w-3.5 h-3.5 text-[#94a3b8]" />
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleSelectFolder("archived")}
-                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  activeFolder === "archived"
-                    ? "bg-[#6c63ff] text-white shadow-sm"
-                    : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-                }`}
-              >
-                <div className="flex items-center gap-2 lg:gap-2.5">
-                  <Archive className="w-4 h-4 shrink-0" />
-                  <span>Arquivados</span>
-                </div>
-              </button>
+              <form onSubmit={handleCreateLabel} className="flex items-center gap-1.5 px-1">
+                <Folder className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
+                <input
+                  type="text"
+                  value={newLabelName}
+                  onChange={(e) => setNewLabelName(e.target.value)}
+                  placeholder="Adicionar pasta..."
+                  className="flex-1 min-w-0 bg-transparent text-xs text-[#18181b] placeholder-[#64748b] outline-none py-1"
+                />
+              </form>
 
-              <button
-                type="button"
-                onClick={() => handleSelectFolder("spam")}
-                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  activeFolder === "spam"
-                    ? "bg-[#ffe9a8] text-[#78350f] font-bold"
-                    : "text-[#64748b] hover:text-[#78350f] hover:bg-[#ffe9a8]/40"
-                }`}
-              >
-                <div className="flex items-center gap-2 lg:gap-2.5">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Spam / Lixo</span>
+              {labels.map((lbl) => (
+                <div key={lbl.externalLabelId} className="flex items-center gap-1 group">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectFolder(`label:${lbl.externalLabelId}`)}
+                    className={`flex-1 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer truncate ${
+                      activeFolder === `label:${lbl.externalLabelId}`
+                        ? "bg-[#f1effe] text-[#6c63ff] font-bold"
+                        : "text-[#475569] hover:bg-white hover:text-[#18181b]"
+                    }`}
+                  >
+                    <Folder className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{lbl.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteLabel(lbl.externalLabelId)}
+                    title="Excluir pasta"
+                    className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-[#94a3b8] hover:text-red-500 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
                 </div>
-              </button>
+              ))}
+            </div>
+          </aside>
 
-              <button
-                type="button"
-                onClick={() => handleSelectFolder("trash")}
-                className={`whitespace-nowrap shrink-0 lg:w-full flex items-center justify-between gap-2 px-3.5 py-2 lg:px-4 lg:py-2.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  activeFolder === "trash"
-                    ? "bg-[#ffdcd5] text-[#7f1d1d] font-bold"
-                    : "text-[#64748b] hover:text-red-600 hover:bg-red-50"
-                }`}
-              >
-                <div className="flex items-center gap-2 lg:gap-2.5">
-                  <Trash2 className="w-4 h-4 shrink-0" />
-                  <span>Lixeira</span>
+          {/* PANE 2: LISTA DE MENSAGENS (Meio) */}
+          <section
+            className={`${
+              selectedEmail ? "hidden md:flex" : "flex"
+            } w-full md:w-[320px] xl:w-[355px] shrink-0 bg-white border-r border-[#eef0f6] flex-col overflow-hidden`}
+          >
+            <div className="px-4 pt-4 pb-3 space-y-3 border-b border-[#eef0f6]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowFoldersDrawer(true)}
+                    title="Abrir pastas"
+                    className="xl:hidden w-8 h-8 rounded-full bg-[#f8f9fc] hover:bg-[#f1effe] text-[#64748b] hover:text-[#6c63ff] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Folder className="w-4 h-4" />
+                  </button>
+                  <h2 className="text-lg font-extrabold text-[#18181b] tracking-tight truncate">
+                  {activeFolder === "inbox"
+                    ? "Caixa de entrada"
+                    : activeFolder === "starred"
+                    ? "Importantes"
+                    : activeFolder === "sent"
+                    ? "Enviados"
+                    : activeFolder === "drafts"
+                    ? "Rascunhos"
+                    : activeFolder === "scheduled"
+                    ? "Agendados"
+                    : activeFolder === "snoozed"
+                    ? "Adiados"
+                    : activeFolder === "awaiting_reply"
+                    ? "Sem Resposta"
+                    : activeFolder === "archived"
+                    ? "Arquivados"
+                    : activeFolder === "spam"
+                    ? "Spam / Lixo"
+                    : activeFolder === "trash"
+                    ? "Excluídos"
+                    : activeFolder.startsWith("label:")
+                    ? labels.find((l) => `label:${l.externalLabelId}` === activeFolder)?.name || "Pasta"
+                    : "Todos os E-mails"}
+                </h2>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectionMode((v) => !v);
+                      if (selectionMode) setSelectedIds([]);
+                    }}
+                    title="Selecionar vários"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      selectionMode
+                        ? "bg-[#f1effe] text-[#6c63ff]"
+                        : "bg-[#f8f9fc] hover:bg-[#eef0f6] text-[#64748b]"
+                    }`}
+                  >
+                    <CheckSquare className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowExtraFilters((v) => !v)}
+                    title="Filtros avançados"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                      showExtraFilters
+                        ? "bg-[#f1effe] text-[#6c63ff]"
+                        : "bg-[#f8f9fc] hover:bg-[#eef0f6] text-[#64748b]"
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyData(null);
+                      setIsComposeOpen(true);
+                    }}
+                    title="Novo E-mail"
+                    className="w-8 h-8 rounded-full bg-[#18181b] hover:bg-[#6c63ff] text-white flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
                 </div>
-              </button>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Pesquisar"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full pl-9 pr-4 py-2 text-xs text-[#18181b] placeholder-[#94a3b8] outline-none transition-colors"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {[
+                  { id: "all" as const, label: "Todas" },
+                  { id: "read" as const, label: "Lidas" },
+                  { id: "unread" as const, label: "Não lidas" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setReadTab(tab.id)}
+                    className={`px-3.5 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                      readTab === tab.id
+                        ? "bg-[#18181b] text-white"
+                        : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f8f9fc]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Quick Sync Pill */}
-            <button
-              type="button"
-              onClick={() =>
-                fetchInbox(status.email, activeFolder, {
-                  silent: messages.length > 0,
-                })
-              }
-              disabled={loadingMessages || isSyncingSilent}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-full bg-white border border-[#eef0f6] hover:border-[#d8dce8] text-[#64748b] hover:text-[#18181b] text-xs font-semibold transition-colors cursor-pointer select-none shadow-2xs"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${
-                  loadingMessages || isSyncingSilent
-                    ? "animate-spin text-[#6c63ff]"
-                    : ""
-                }`}
-              />
-              <span>
-                {loadingMessages || isSyncingSilent
-                  ? "Sincronizando..."
-                  : "Sincronizar caixa"}
-              </span>
-            </button>
-          </div>
+            {showExtraFilters && (
+              <div className="px-3.5 py-2.5 border-b border-[#eef0f6] bg-[#f8f9fc] flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setFilterHasAttachments((v) => !v)}
+                  className={`px-2.5 py-1 rounded-full cursor-pointer ${
+                    filterHasAttachments ? "bg-[#6c63ff] text-white" : "bg-white text-[#64748b] border border-[#eef0f6]"
+                  }`}
+                >
+                  Com anexos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterStarredOnly((v) => !v)}
+                  className={`px-2.5 py-1 rounded-full cursor-pointer ${
+                    filterStarredOnly ? "bg-[#6c63ff] text-white" : "bg-white text-[#64748b] border border-[#eef0f6]"
+                  }`}
+                >
+                  Com estrela
+                </button>
+                <select
+                  value={filterCrmLink}
+                  onChange={(e) => setFilterCrmLink(e.target.value as any)}
+                  className="px-2 py-1 rounded-full bg-white border border-[#eef0f6] text-[#475569] outline-none"
+                >
+                  <option value="all">CRM: Todos</option>
+                  <option value="linked">Com negócio</option>
+                  <option value="unlinked">Sem vínculo</option>
+                </select>
+                <select
+                  value={filterStage}
+                  onChange={(e) => setFilterStage(e.target.value)}
+                  className="px-2 py-1 rounded-full bg-white border border-[#eef0f6] text-[#475569] outline-none"
+                >
+                  <option value="">Etapa</option>
+                  <option value="chegou">Chegou</option>
+                  <option value="conversando">Conversando</option>
+                  <option value="proposta">Proposta</option>
+                  <option value="reuniao">Reunião</option>
+                  <option value="fechou">Fechou</option>
+                </select>
+                <select
+                  value={filterPeriod}
+                  onChange={(e) => setFilterPeriod(e.target.value as any)}
+                  className="px-2 py-1 rounded-full bg-white border border-[#eef0f6] text-[#475569] outline-none"
+                >
+                  <option value="all">Período</option>
+                  <option value="today">Hoje</option>
+                  <option value="7d">7 dias</option>
+                  <option value="30d">30 dias</option>
+                </select>
+                <input
+                  type="text"
+                  value={filterOwner}
+                  onChange={(e) => setFilterOwner(e.target.value)}
+                  placeholder="Responsável..."
+                  className="px-2.5 py-1 rounded-full bg-white border border-[#eef0f6] text-[#18181b] outline-none w-24"
+                />
+              </div>
+            )}
 
-          {/* Coluna Direita: Lista de Mensagens ou Visualizador Detalhado (9 colunas) */}
-          <div className="lg:col-span-9">
+            {(selectedIds.length > 0 || bulkNotice) && (
+              <div className="px-3.5 py-2 border-b border-[#e2defc] bg-[#f1effe] flex flex-wrap items-center gap-1 text-[10.5px] font-bold text-[#1e1b4b]">
+                {bulkNotice ? (
+                  <span className="text-[#16a34a]">{bulkNotice}</span>
+                ) : (
+                  <>
+                    <input
+                      type="checkbox"
+                      checked={filteredEmails.length > 0 && filteredEmails.every((m) => selectedIds.includes(m.id))}
+                      onChange={(e) => setSelectedIds(e.target.checked ? filteredEmails.map((m) => m.id) : [])}
+                      className="w-3.5 h-3.5 accent-[#6c63ff] mr-1 cursor-pointer"
+                    />
+                    <span className="mr-1">{selectedIds.length}:</span>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction("markRead")} className="px-2 py-0.5 rounded-full bg-white cursor-pointer">Lido</button>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction("markUnread")} className="px-2 py-0.5 rounded-full bg-white cursor-pointer">Não lido</button>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction(activeFolder === "archived" ? "unarchive" : "archive")} className="px-2 py-0.5 rounded-full bg-white cursor-pointer">Arquivar</button>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction("toggleStar", { starred: true })} className="px-2 py-0.5 rounded-full bg-white cursor-pointer">Estrela</button>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction("snooze", { snoozedUntil: new Date(Date.now() + 86400 * 1000).toISOString() })} className="px-2 py-0.5 rounded-full bg-white cursor-pointer">Adiar</button>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction(activeFolder === "spam" ? "notSpam" : "spam")} className="px-2 py-0.5 rounded-full bg-white cursor-pointer">Spam</button>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction(activeFolder === "trash" ? "restore" : "trash")} className="px-2 py-0.5 rounded-full bg-white cursor-pointer">Lixeira</button>
+                    <button type="button" disabled={bulkBusy} onClick={() => handleBulkAction("deleteForever")} className="px-2 py-0.5 rounded-full bg-red-600 text-white cursor-pointer">Excluir</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const owner = window.prompt("Nome do responsável:");
+                        if (owner !== null) handleBulkAssignOwner(owner);
+                      }}
+                      className="px-2 py-0.5 rounded-full bg-white cursor-pointer"
+                    >
+                      Dono
+                    </button>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => e.target.value && handleBulkMoveStage(e.target.value)}
+                      className="px-1.5 py-0.5 rounded-full bg-white outline-none cursor-pointer"
+                    >
+                      <option value="">Etapa</option>
+                      <option value="chegou">Chegou</option>
+                      <option value="conversando">Conversando</option>
+                      <option value="proposta">Proposta</option>
+                      <option value="reuniao">Reunião</option>
+                      <option value="fechou">Fechou</option>
+                    </select>
+                    {labels.length > 0 && (
+                      <select
+                        defaultValue=""
+                        onChange={(e) => e.target.value && handleBulkAction("applyLabel", { labelId: e.target.value })}
+                        className="px-1.5 py-0.5 rounded-full bg-white outline-none cursor-pointer"
+                      >
+                        <option value="">+ Pasta</option>
+                        {labels.map((l) => (
+                          <option key={l.externalLabelId} value={l.externalLabelId}>{l.name}</option>
+                        ))}
+                      </select>
+                    )}
+                    <button type="button" onClick={handleBulkCreateLeads} className="px-2 py-0.5 rounded-full bg-[#6c63ff] text-white cursor-pointer">
+                      + Leads
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto no-scrollbar py-1.5">
+              {loadingMessages ? (
+                <div className="p-4 space-y-4">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className="animate-pulse space-y-2 p-2">
+                      <div className="h-3.5 bg-[#f1effe] rounded-full w-1/2" />
+                      <div className="h-3 bg-[#f4f5f9] rounded-full w-3/4" />
+                    </div>
+                  ))}
+                </div>
+              ) : filteredEmails.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <Mail className="w-8 h-8 text-[#94a3b8] mx-auto" />
+                  <p className="text-xs font-bold text-[#18181b]">Nenhum e-mail encontrado</p>
+                </div>
+              ) : (
+                filteredEmails.map((email) => {
+                  const isSelected = selectedEmail?.id === email.id;
+                  const senderName = email.from.split("<")[0].replace(/"/g, "").trim() || email.from;
+
+                  return (
+                    <div
+                      key={email.id}
+                      onClick={() => handleOpenEmail(email)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setContextMenu({ email, x: e.clientX, y: e.clientY });
+                      }}
+                      className={`mx-2 my-0.5 px-3.5 py-3 rounded-2xl cursor-pointer transition-colors select-none border-b border-[#eef0f6] last:border-b-0 ${
+                        isSelected
+                          ? "bg-[#f1effe] border-transparent"
+                          : "bg-white hover:bg-[#f8f9fc]"
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        {selectionMode && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(email.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setSelectedIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, email.id]
+                                  : prev.filter((id) => id !== email.id)
+                              )
+                            }
+                            className="w-3.5 h-3.5 mt-1 accent-[#6c63ff] cursor-pointer shrink-0"
+                          />
+                        )}
+                        {!email.isRead && (
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#16a34a] shrink-0 mt-1" />
+                        )}
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-extrabold text-[#18181b] truncate">
+                              {senderName}
+                            </span>
+                            <span className="text-[11px] font-semibold text-[#64748b] shrink-0">
+                              {email.date}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-[#18181b] truncate flex items-center gap-1">
+                            {email.isPinned && <Pin className="w-3 h-3 text-[#6c63ff] rotate-45 shrink-0" />}
+                            <span className="truncate">{email.subject}</span>
+                          </p>
+                          <p className="text-[11.5px] text-[#64748b] line-clamp-2 leading-snug">
+                            {email.snippet}
+                          </p>
+
+                          {activeFolder === "scheduled" && (
+                            <div className="flex items-center gap-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => handleScheduledAction(email.id, "sendNow")}
+                                className="px-2 py-0.5 rounded-full bg-[#6c63ff] text-white text-[10px] font-bold cursor-pointer"
+                              >
+                                Enviar agora
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleScheduledAction(email.id, "cancelToDraft")}
+                                className="px-2 py-0.5 rounded-full bg-[#f4f5f9] text-[#475569] text-[10px] font-bold cursor-pointer"
+                              >
+                                P/ Rascunho
+                              </button>
+                            </div>
+                          )}
+
+                          {activeFolder === "drafts" && (
+                            <div
+                              className="pt-1"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReplyData({
+                                  to: email.to,
+                                  cc: email.cc,
+                                  bcc: email.bcc,
+                                  subject: email.subject === "(Sem assunto)" ? "" : email.subject,
+                                  body: email.body,
+                                  draftId: email.id,
+                                });
+                                setIsComposeOpen(true);
+                              }}
+                            >
+                              <span className="text-[10.5px] font-bold text-[#6c63ff] hover:underline">
+                                Continuar rascunho →
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+
+              {nextPageToken && (
+                <div className="p-3 text-center">
+                  <button
+                    type="button"
+                    onClick={() => fetchInbox(status.email, activeFolder, { pageToken: nextPageToken })}
+                    disabled={loadingMore}
+                    className="px-4 py-1.5 rounded-full bg-[#f8f9fc] hover:bg-[#f1effe] border border-[#eef0f6] text-xs font-bold text-[#6c63ff] cursor-pointer"
+                  >
+                    {loadingMore ? "Carregando..." : "Carregar mais"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* PANE 3: LEITURA DO E-MAIL (Direita) */}
+          <main className={`${selectedEmail ? "flex" : "hidden md:flex"} flex-1 min-w-0 bg-white flex-col overflow-hidden`}>
             {selectedEmail ? (
               <EmailViewer
                 email={selectedEmail}
                 loadingBody={loadingEmailBody}
+                availableLabels={labels}
                 onBack={() => setSelectedEmail(null)}
                 onReply={handleReply}
-                onAction={(em, act) => executeEmailAction(em, act, true)}
+                onReplyAll={handleReplyAll}
+                onForward={handleForward}
+                onAction={(em, act, payload) => executeEmailAction(em, act, true, undefined, payload)}
               />
             ) : (
-              <DarkCard variant="container" className="p-0 overflow-hidden shadow-sm">
-                {/* Header da Lista */}
-                <div className="px-6 py-4 border-b border-[#eef0f6] flex items-center justify-between bg-[#f8f9fc]">
-                  <span className="text-xs font-extrabold text-[#18181b] uppercase tracking-wider">
-                    {activeFolder === "inbox"
-                      ? "Caixa de Entrada"
-                      : activeFolder === "sent"
-                      ? "Mensagens Enviadas"
-                      : activeFolder === "spam"
-                      ? "Spam / Lixo Eletrônico"
-                      : activeFolder === "trash"
-                      ? "Lixeira"
-                      : "Mensagens Arquivadas"}{" "}
-                    ({filteredEmails.length})
-                  </span>
-
-                  <span className="text-xs text-[#64748b] flex items-center gap-2">
-                    {isSyncingSilent && (
-                      <Loader2 className="w-3 h-3 animate-spin text-[#6c63ff]" />
-                    )}
-                    <span>
-                      {status.email} · {status.provider === "google" ? "Gmail" : "Graph"}
-                    </span>
-                  </span>
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[#64748b]">
+                <div className="w-14 h-14 rounded-2xl bg-[#f1effe] flex items-center justify-center mb-3">
+                  <Mail className="w-7 h-7 text-[#6c63ff]" />
                 </div>
-
-                {/* Loading Skeleton */}
-                {loadingMessages ? (
-                  <div className="p-6 space-y-4">
-                    {[1, 2, 3].map((i) => (
-                      <div key={i} className="animate-pulse flex items-start gap-4">
-                        <div className="w-10 h-10 rounded-full bg-[#f1effe]" />
-                        <div className="flex-1 space-y-2">
-                          <div className="h-4 bg-[#f1effe] rounded-full w-1/4" />
-                          <div className="h-3 bg-[#f4f5f9] rounded-full w-3/4" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : filteredEmails.length === 0 ? (
-                  <div className="p-12 text-center space-y-3">
-                    <Mail className="w-10 h-10 text-[#94a3b8] mx-auto" strokeWidth={1.5} />
-                    <h3 className="text-[#18181b] font-bold text-base">
-                      {activeFolder === "spam"
-                        ? "Nenhum spam detectado"
-                        : activeFolder === "trash"
-                        ? "A lixeira está vazia"
-                        : "Nenhum e-mail nesta pasta"}
-                    </h3>
-                    <p className="text-xs text-[#64748b] max-w-sm mx-auto">
-                      {activeFolder === "spam"
-                        ? "Sua caixa está limpa de mensagens suspeitas."
-                        : "Nenhum e-mail correspondeu aos filtros ou termos de busca."}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[#eef0f6]">
-                    {filteredEmails.map((email) => {
-                      const isInTrashOrSpam =
-                        activeFolder === "trash" || activeFolder === "spam";
-                      const isArchived = activeFolder === "archived";
-
-                      return (
-                        <div
-                          key={email.id}
-                          onClick={() => handleOpenEmail(email)}
-                          className={`p-4 sm:p-5 flex items-start justify-between gap-4 cursor-pointer hover:bg-[#f8f9fc] transition-colors group select-none ${
-                            !email.isRead ? "bg-[#f1effe]/60" : "bg-white"
-                          }`}
-                        >
-                          <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                            {/* Star Button */}
-                            <button
-                              type="button"
-                              onClick={(e) =>
-                                executeEmailAction(email, "toggleStar", false, e)
-                              }
-                              title={email.isStarred ? "Remover estrela" : "Com estrela"}
-                              className="mt-2 text-[#94a3b8] hover:text-amber-400 transition-colors shrink-0 cursor-pointer"
-                            >
-                              <Star
-                                className={`w-4 h-4 ${
-                                  email.isStarred ? "text-amber-400 fill-amber-400" : ""
-                                }`}
-                              />
-                            </button>
-
-                            {/* Avatar Rounded-14 */}
-                            <div
-                              className={`w-9 h-9 rounded-[12px] flex items-center justify-center font-bold text-xs shrink-0 ${
-                                !email.isRead
-                                  ? "bg-[#6c63ff] text-white shadow-2xs"
-                                  : "bg-[#f4f5f9] text-[#475569]"
-                              }`}
-                            >
-                              {email.from.slice(0, 1).toUpperCase()}
-                            </div>
-
-                            <div className="min-w-0 space-y-1 flex-1">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`text-xs sm:text-[13.5px] truncate ${
-                                    !email.isRead
-                                      ? "font-extrabold text-[#18181b]"
-                                      : "font-semibold text-[#475569]"
-                                  }`}
-                                >
-                                  {email.from}
-                                </span>
-                                {!email.isRead && (
-                                  <span className="w-2 h-2 rounded-full bg-[#ff6b3d] shrink-0" />
-                                )}
-                                {email.attachments && email.attachments.length > 0 && (
-                                  <span
-                                    title={`${email.attachments.length} arquivo(s) anexado(s)`}
-                                    className="inline-flex items-center text-[#64748b] hover:text-[#6c63ff]"
-                                  >
-                                    <Paperclip className="w-3.5 h-3.5" />
-                                  </span>
-                                )}
-                              </div>
-
-                              <p
-                                className={`text-xs sm:text-[13px] truncate ${
-                                  !email.isRead
-                                    ? "font-bold text-[#18181b]"
-                                    : "font-medium text-[#334155]"
-                                }`}
-                              >
-                                {email.subject}
-                              </p>
-
-                              <p className="text-xs text-[#64748b] line-clamp-1 leading-relaxed">
-                                {email.snippet}
-                              </p>
-                            </div>
-                          </div>
-
-                          {/* Date & Minimalist Rounded-Full Hover Action Buttons */}
-                          <div className="shrink-0 text-right flex flex-col items-end gap-2">
-                            <span className="text-[11px] text-[#94a3b8] font-medium whitespace-nowrap">
-                              {email.date}
-                            </span>
-
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                              {/* Arquivar / Restaurar */}
-                              <button
-                                type="button"
-                                onClick={(e) =>
-                                  executeEmailAction(
-                                    email,
-                                    isArchived || isInTrashOrSpam
-                                      ? "unarchive"
-                                      : "archive",
-                                    true,
-                                    e
-                                  )
-                                }
-                                title={
-                                  isArchived || isInTrashOrSpam
-                                    ? "Mover para Caixa de Entrada"
-                                    : "Arquivar"
-                                }
-                                className="w-7 h-7 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
-                              >
-                                {isArchived || isInTrashOrSpam ? (
-                                  <ArchiveRestore className="w-3.5 h-3.5 text-[#16a34a]" />
-                                ) : (
-                                  <Archive className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-
-                              {/* Marcar como lida / não lida */}
-                              <button
-                                type="button"
-                                onClick={(e) =>
-                                  executeEmailAction(
-                                    email,
-                                    email.isRead ? "markUnread" : "markRead",
-                                    false,
-                                    e
-                                  )
-                                }
-                                title={
-                                  email.isRead
-                                    ? "Marcar como não lido"
-                                    : "Marcar como lido"
-                                }
-                                className="w-7 h-7 rounded-full bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#64748b] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
-                              >
-                                {email.isRead ? (
-                                  <Mail className="w-3.5 h-3.5" />
-                                ) : (
-                                  <MailOpen className="w-3.5 h-3.5 text-[#6c63ff]" />
-                                )}
-                              </button>
-
-                              {/* Mover para Spam */}
-                              {activeFolder !== "spam" && (
-                                <button
-                                  type="button"
-                                  onClick={(e) =>
-                                    executeEmailAction(email, "spam", true, e)
-                                  }
-                                  title="Mover para Spam"
-                                  className="w-7 h-7 rounded-full bg-[#f4f5f9] hover:bg-amber-100 text-[#64748b] hover:text-amber-700 flex items-center justify-center transition-colors cursor-pointer"
-                                >
-                                  <ShieldAlert className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
-                              {/* Apagar / Mover para Lixeira */}
-                              <button
-                                type="button"
-                                onClick={(e) =>
-                                  executeEmailAction(
-                                    email,
-                                    isInTrashOrSpam ? "deleteForever" : "trash",
-                                    true,
-                                    e
-                                  )
-                                }
-                                title={
-                                  isInTrashOrSpam
-                                    ? "Excluir definitivamente"
-                                    : "Mover para Lixeira"
-                                }
-                                className="w-7 h-7 rounded-full bg-[#f4f5f9] hover:bg-red-50 text-[#64748b] hover:text-red-600 flex items-center justify-center transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {/* Paginação: Botão "Carregar mais e-mails" */}
-                    {nextPageToken && (
-                      <div className="p-4 text-center bg-[#f8f9fc]">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            fetchInbox(status.email, activeFolder, {
-                              pageToken: nextPageToken,
-                            })
-                          }
-                          disabled={loadingMore}
-                          className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white hover:bg-[#f1effe] border border-[#eef0f6] text-xs font-bold text-[#6c63ff] transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
-                        >
-                          {loadingMore ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6c63ff]" />
-                          ) : (
-                            <RefreshCw className="w-3.5 h-3.5 text-[#6c63ff]" />
-                          )}
-                          <span>
-                            {loadingMore
-                              ? "Carregando mais e-mails..."
-                              : "Carregar mais e-mails"}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </DarkCard>
+                <h3 className="text-sm font-extrabold text-[#18181b]">Selecione um e-mail para ler</h3>
+                <p className="text-xs text-[#64748b] mt-1 max-w-xs">
+                  Clique em qualquer mensagem na lista ou clique com o botão direito para ações rápidas.
+                </p>
+              </div>
             )}
-          </div>
+          </main>
+        </div>
+      )}
+
+      {/* Menu de Contexto (Botão Direito) */}
+      {contextMenu && (
+        <div
+          style={{ top: Math.min(contextMenu.y, window.innerHeight - 360), left: Math.min(contextMenu.x, window.innerWidth - 230) }}
+          className="fixed z-[120] w-56 bg-white border border-[#eef0f6] rounded-2xl shadow-lg p-1.5 text-xs font-medium text-[#18181b] space-y-0.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button type="button" onClick={() => { handleOpenEmail(contextMenu.email); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-[#f1effe] hover:text-[#6c63ff] cursor-pointer"><ExternalLink className="w-3.5 h-3.5" /><span>Abrir</span></button>
+          <button type="button" onClick={() => { handleReply(contextMenu.email); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-[#f1effe] hover:text-[#6c63ff] cursor-pointer"><Reply className="w-3.5 h-3.5" /><span>Responder</span></button>
+          <button type="button" onClick={() => { handleReplyAll(contextMenu.email); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-[#f1effe] hover:text-[#6c63ff] cursor-pointer"><ReplyAll className="w-3.5 h-3.5" /><span>Responder a todos</span></button>
+          <button type="button" onClick={() => { handleForward(contextMenu.email); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-[#f1effe] hover:text-[#6c63ff] cursor-pointer"><Forward className="w-3.5 h-3.5" /><span>Encaminhar</span></button>
+          <div className="my-1 border-t border-[#eef0f6]" />
+          <button type="button" onClick={() => { executeEmailAction(contextMenu.email, contextMenu.email.isRead ? "markUnread" : "markRead", false); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-[#f8f9fc] cursor-pointer"><MailOpen className="w-3.5 h-3.5" /><span>{contextMenu.email.isRead ? "Marcar como não lido" : "Marcar como lido"}</span></button>
+          <button type="button" onClick={() => { executeEmailAction(contextMenu.email, "toggleStar", false); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-[#f8f9fc] cursor-pointer"><Star className="w-3.5 h-3.5 text-[#6c63ff]" /><span>{contextMenu.email.isStarred ? "Remover estrela" : "Marcar importante"}</span></button>
+          <button type="button" onClick={() => { executeEmailAction(contextMenu.email, "archive", true); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-[#f8f9fc] cursor-pointer"><Archive className="w-3.5 h-3.5" /><span>Arquivar</span></button>
+          <button type="button" onClick={() => { executeEmailAction(contextMenu.email, "spam", true); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-amber-50 cursor-pointer"><ShieldAlert className="w-3.5 h-3.5" /><span>Mover para Lixo eletrônico</span></button>
+          <button type="button" onClick={() => { executeEmailAction(contextMenu.email, "blockSender", true, undefined, { sender: contextMenu.email.from, matchType: "email" }); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-red-50 text-red-600 cursor-pointer"><Ban className="w-3.5 h-3.5" /><span>Bloquear remetente</span></button>
+          <button type="button" onClick={() => { executeEmailAction(contextMenu.email, activeFolder === "trash" || activeFolder === "spam" ? "deleteForever" : "trash", true); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-red-50 text-red-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Excluir</span></button>
+        </div>
+      )}
+
+      {/* Toast de Undo Send (7s) */}
+      {pendingSend && (
+        <div className="fixed bottom-6 right-6 z-[110] bg-[#18181b] text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 text-xs font-semibold">
+          <span>
+            Enviando para <strong>{pendingSend.to}</strong> ({undoSecondsLeft}s)...
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoSend}
+            className="px-3 py-1 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white font-bold flex items-center gap-1 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Desfazer</span>
+          </button>
         </div>
       )}
 
@@ -1187,14 +1800,25 @@ export default function EmailPage() {
         isOpen={isComposeOpen}
         onClose={() => setIsComposeOpen(false)}
         onSuccess={() => {
-          fetchInbox(status.email, "sent");
-          setActiveFolder("sent");
+          fetchInbox(status.email, activeFolder === "scheduled" ? "scheduled" : "sent");
         }}
+        onQueueSend={handleQueueSend}
         accounts={accountsList}
         activeAccountEmail={status.email}
+        knownContacts={messages.map((m) => ({
+          name: m.from.split("<")[0].trim() || m.from,
+          email: m.from.includes("<") ? m.from.split("<")[1].replace(">", "").trim() : m.from,
+        }))}
         initialTo={replyData?.to}
+        initialCc={replyData?.cc}
+        initialBcc={replyData?.bcc}
         initialSubject={replyData?.subject}
         initialBody={replyData?.body}
+        initialAttachments={replyData?.attachments}
+        initialThreadId={replyData?.threadId}
+        initialInReplyTo={replyData?.inReplyTo}
+        initialReferencesHeader={replyData?.referencesHeader}
+        initialDraftId={replyData?.draftId}
       />
     </div>
   );

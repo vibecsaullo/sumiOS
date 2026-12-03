@@ -4,7 +4,7 @@
 
 :root {
   --bg-canvas: #f8f9fc;
-  --bg-sidebar: #1e1f26;
+  --bg-sidebar: #5b4bff;
   --bg-card-dark: #ffffff;
   --bg-card-hover: #f4f5f9;
   --border-subtle: #eef0f6;
@@ -12,7 +12,7 @@
   --text-primary: #18181b;
   --text-secondary: #64748b;
   --text-muted: #94a3b8;
-  --accent-purple: #6c63ff;
+  --accent-purple: #5b4bff;
 }
 
 * {

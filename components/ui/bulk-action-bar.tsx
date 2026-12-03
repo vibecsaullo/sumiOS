@@ -21,8 +21,8 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="fixed bottom-20 md:bottom-6 inset-x-3 sm:inset-x-6 md:left-24 md:right-6 z-50 flex justify-center pointer-events-none select-none animate-scale-in">
-      <div className="pointer-events-auto w-fit max-w-full bg-[#1e1f26] text-white border border-white/10 rounded-[24px] px-4 py-2.5 shadow-2xl flex flex-wrap items-center justify-center gap-2">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 inset-x-3 sm:inset-x-6 md:left-24 md:right-6 z-50 flex justify-center pointer-events-none select-none animate-scale-in">
+      <div className="pointer-events-auto w-fit max-w-[calc(100vw-24px)] bg-[#1e1f26] text-white border border-white/10 rounded-[24px] px-3.5 sm:px-4 py-2.5 shadow-2xl flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
         <div className="flex items-center gap-2 shrink-0">
           <span className="bg-[#6c63ff] text-white text-xs font-extrabold px-2.5 py-0.5 rounded-full">
             {selectedCount}

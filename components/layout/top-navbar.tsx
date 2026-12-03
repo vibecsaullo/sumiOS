@@ -9,6 +9,7 @@ import {
   Bell,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DynamicCalendarPill } from "./dynamic-calendar-pill";
 
 interface TopNavbarProps {
   onOpenCreate?: () => void;
@@ -19,26 +20,21 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
   const [notifOpen, setNotifOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  const navItems = [
-    { label: "Início", href: "/" },
-    { label: "Estúdio", href: "/estudio" },
-    { label: "Leads", href: "/leads" },
-    { label: "Calendário", href: "/calendario" },
-    { label: "Financeiro", href: "/financeiro" },
-    { label: "Documentos", href: "/documentos" },
-    { label: "Clientes", href: "/clientes" },
-    { label: "Formulários", href: "/formularios" },
-    { label: "E-mail", href: "/email" },
-  ];
-
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
         setNotifOpen(false);
       }
     };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNotifOpen(false);
+    };
     document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleKey);
+    };
   }, []);
 
   useEffect(() => {
@@ -65,33 +61,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
           </Link>
         </div>
 
-        {/* Center (Desktop lg:): Floating Light Navigation Capsule */}
-        <nav
-          className="hidden lg:flex items-center gap-1 bg-white/90 backdrop-blur-md border border-[#eef0f6] rounded-full p-1.5 shadow-[0_6px_24px_rgba(24,24,27,0.05)] overflow-x-auto max-w-[calc(100vw-460px)] no-scrollbar"
-          aria-label="Navegação Central"
-        >
-          {navItems.map((item) => {
-            const isActive =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname === item.href || pathname.startsWith(item.href);
-
-            return (
-              <Link
-                key={item.label}
-                href={item.href}
-                className={cn(
-                  "px-4 py-2 rounded-full text-[13px] whitespace-nowrap transition-all duration-200",
-                  isActive
-                    ? "font-semibold bg-[#18181b] text-white shadow-sm"
-                    : "font-medium text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-                )}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+        {/* Center (Desktop lg:): Dynamic Island de Eventos */}
+        <DynamicCalendarPill />
 
         {/* Right: Global Actions */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -122,7 +93,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
 
             {/* Notifications Dropdown */}
             {notifOpen && (
-              <div className="absolute right-0 mt-3 w-72 sm:w-80 bg-white border border-[#eef0f6] rounded-[24px] p-4 shadow-2xl z-50 animate-scale-in">
+              <div className="absolute right-0 mt-3 w-72 sm:w-80 max-w-[calc(100vw-24px)] bg-white border border-[#eef0f6] rounded-[24px] p-4 shadow-2xl z-50 animate-scale-in">
                 <div className="flex items-center justify-between pb-3 border-b border-[#eef0f6]">
                   <span className="font-bold text-sm text-[#18181b]">
                     Notificações
@@ -144,36 +115,6 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({ onOpenCreate }) => {
             )}
           </div>
         </div>
-      </div>
-
-      {/* Row 2 (Tablet md..lg): Scrollable Horizontal Light Navigation Capsule */}
-      <div className="hidden md:flex lg:hidden px-3 pb-2 w-full">
-        <nav
-          className="w-full overflow-x-auto no-scrollbar bg-white/95 backdrop-blur-md border border-[#eef0f6] rounded-full p-1 flex items-center gap-1 shadow-sm"
-          aria-label="Navegação Tablet"
-        >
-          {navItems.map((item) => {
-            const isActive =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname === item.href || pathname.startsWith(item.href);
-
-            return (
-              <Link
-                key={item.label}
-                href={item.href}
-                className={cn(
-                  "px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-all duration-200",
-                  isActive
-                    ? "font-semibold bg-[#18181b] text-white shadow-sm"
-                    : "font-medium text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
-                )}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
       </div>
     </header>
   );

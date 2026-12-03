@@ -175,6 +175,15 @@ export default function FinanceiroPage() {
         ch.postMessage({ scope: "finance", ts: Date.now() });
         ch.close();
       }
+      if (monthlyGoal !== null && monthlyGoal >= 0) {
+        const now = new Date();
+        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+        void fetch("/api/leads/goals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ yearMonth: ym, amountReais: monthlyGoal }),
+        }).catch(() => {});
+      }
     } catch {}
   }, [monthlyGoal, hasLoaded]);
 

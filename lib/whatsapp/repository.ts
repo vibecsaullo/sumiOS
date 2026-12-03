@@ -1,5 +1,12 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { WhatsAppLabel, WhatsAppMessage } from "./types";
+import {
+  buildBrPhoneVariants,
+  buildJidCandidatesFromVariants,
+  isIgnoredNoiseJid,
+  isLidJid,
+  normalizeBrPhoneCanonical,
+} from "./identity";
 
 export interface ConnectionContext {
   connectionId: string;
@@ -134,9 +141,11 @@ export async function resolveOrUpsertContactAndChat(
     rawJid: string;
     altJid?: string | null;
     pushName?: string | null;
+    verifiedName?: string | null;
     crmName?: string | null;
     avatarUrl?: string | null;
     isGroup?: boolean;
+    fromMe?: boolean;
   }
 ): Promise<{ contactId: string; chatId: string; canonicalJid: string } | null> {
   const admin = createSupabaseAdminClient();
@@ -144,7 +153,7 @@ export async function resolveOrUpsertContactAndChat(
 
   try {
     const candidates = [params.rawJid, params.altJid].filter(
-      (v): v is string => typeof v === "string" && v.includes("@")
+      (v): v is string => typeof v === "string" && !isIgnoredNoiseJid(v)
     );
     if (candidates.length === 0) return null;
 
@@ -153,31 +162,51 @@ export async function resolveOrUpsertContactAndChat(
       candidates.find((j) => j.endsWith("@s.whatsapp.net") || j.endsWith("@g.us")) ||
       candidates[0];
 
-    // Check if any candidate is already mapped in whatsapp_contact_identities OR whatsapp_contacts
-    const [{ data: existingIdRows }, { data: existingContactRows }] = await Promise.all([
-      admin
-        .from("whatsapp_contact_identities")
-        .select("contact_id, raw_jid")
-        .eq("connection_id", ctx.connectionId)
-        .in("raw_jid", candidates),
-      admin
-        .from("whatsapp_contacts")
-        .select("id, canonical_jid, crm_name, wa_push_name, avatar_url")
-        .eq("connection_id", ctx.connectionId)
-        .in("canonical_jid", candidates),
-    ]);
+    const phoneCanonical = preferred.endsWith("@s.whatsapp.net")
+      ? normalizeBrPhoneCanonical(preferred)
+      : null;
+    const brVariants = phoneCanonical ? buildBrPhoneVariants(phoneCanonical) : [];
+    const jidLookupCandidates = Array.from(
+      new Set([...candidates, ...buildJidCandidatesFromVariants(brVariants)])
+    );
+    const lidCandidate = candidates.find((j) => isLidJid(j)) || null;
 
+    // Ordem estrita: 1) whatsapp_contact_identities, 2) whatsapp_contacts (canonical/lid), 3) phone_canonical (variantes BR)
+    const [{ data: existingIdRows }, { data: existingContactRows }, { data: brMatchRows }] =
+      await Promise.all([
+        admin
+          .from("whatsapp_contact_identities")
+          .select("contact_id, raw_jid")
+          .eq("connection_id", ctx.connectionId)
+          .in("raw_jid", jidLookupCandidates),
+        admin
+          .from("whatsapp_contacts")
+          .select("id, canonical_jid, crm_name, wa_push_name, avatar_url, whatsapp_lid, phone_canonical")
+          .eq("connection_id", ctx.connectionId)
+          .is("deleted_at", null)
+          .in("canonical_jid", jidLookupCandidates),
+        brVariants.length > 0
+          ? admin
+              .from("whatsapp_contacts")
+              .select("id, canonical_jid, crm_name, wa_push_name, avatar_url, whatsapp_lid, phone_canonical")
+              .eq("connection_id", ctx.connectionId)
+              .is("deleted_at", null)
+              .in("phone_canonical", brVariants)
+          : Promise.resolve({ data: [] as any[] }),
+      ]);
+
+    const mergedContactRows = [...(existingContactRows || []), ...(brMatchRows || [])];
     const candidateContactIds = Array.from(
       new Set<string>([
         ...(existingIdRows || []).map((r: any) => r.contact_id).filter(Boolean),
-        ...(existingContactRows || []).map((r: any) => r.id).filter(Boolean),
+        ...mergedContactRows.map((r: any) => r.id).filter(Boolean),
       ])
     );
 
     let contactId: string | undefined;
     if (candidateContactIds.length > 0) {
       // Prefer the contact whose canonical_jid matches preferred (@s.whatsapp.net / @g.us)
-      const preferredRow = (existingContactRows || []).find(
+      const preferredRow = mergedContactRows.find(
         (c: any) => c.canonical_jid === preferred
       );
       contactId = preferredRow?.id || candidateContactIds[0];
@@ -193,9 +222,9 @@ export async function resolveOrUpsertContactAndChat(
           .maybeSingle();
 
         for (const dupId of duplicateIds) {
-          const dupContact = (existingContactRows || []).find((c: any) => c.id === dupId);
+          const dupContact = mergedContactRows.find((c: any) => c.id === dupId);
           // Preserve crm_name / wa_push_name / avatar_url from duplicate if primary lacks them
-          const primaryContact = (existingContactRows || []).find((c: any) => c.id === contactId);
+          const primaryContact = mergedContactRows.find((c: any) => c.id === contactId);
           const mergePatch: Record<string, any> = {};
           if (!primaryContact?.crm_name && dupContact?.crm_name) {
             mergePatch.crm_name = dupContact.crm_name;
@@ -262,9 +291,14 @@ export async function resolveOrUpsertContactAndChat(
             connection_id: ctx.connectionId,
             canonical_jid: preferred,
             phone_e164: extractPhoneFromJid(preferred),
-            wa_push_name: params.pushName || null,
+            phone_canonical: phoneCanonical,
+            whatsapp_jid: preferred.endsWith("@s.whatsapp.net") ? preferred : null,
+            whatsapp_lid: lidCandidate,
+            verified_name: params.verifiedName || null,
+            wa_push_name: !params.fromMe ? params.pushName || null : null,
             crm_name: params.crmName || null,
             avatar_url: params.avatarUrl || null,
+            avatar_status: params.avatarUrl ? "ok" : "none",
             is_group: Boolean(params.isGroup || preferred.endsWith("@g.us")),
             updated_at: new Date().toISOString(),
           },
@@ -282,8 +316,17 @@ export async function resolveOrUpsertContactAndChat(
       if (preferred.endsWith("@s.whatsapp.net")) {
         updateFields.canonical_jid = preferred;
         updateFields.phone_e164 = extractPhoneFromJid(preferred);
+        updateFields.whatsapp_jid = preferred;
+        if (phoneCanonical) updateFields.phone_canonical = phoneCanonical;
       }
-      if (params.pushName && !/^\d+$/.test(params.pushName.trim())) {
+      if (lidCandidate) {
+        updateFields.whatsapp_lid = lidCandidate;
+      }
+      if (params.verifiedName && !/^\d+$/.test(params.verifiedName.trim())) {
+        updateFields.verified_name = params.verifiedName.trim();
+      }
+      // Regra estrita: jamais sobrescrever push_name quando fromMe === true
+      if (!params.fromMe && params.pushName && !/^\d+$/.test(params.pushName.trim())) {
         updateFields.wa_push_name = params.pushName.trim();
       }
       if (params.avatarUrl) {
@@ -842,4 +885,484 @@ export async function updateContactCrmNameInDb(
   } catch (err: any) {
     return { ok: false, error: err?.message || "Erro ao atualizar nome" };
   }
+}
+
+export async function createPendingOutboundMessageInDb(
+  instanceName: string,
+  params: {
+    chatJid: string;
+    clientTempId: string;
+    text: string;
+    mediaType?: string | null;
+    fileName?: string | null;
+    mimeType?: string | null;
+    replyTo?: any;
+  }
+): Promise<{ chatId?: string; messageId?: string } | null> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return null;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return null;
+
+    const resolved = await resolveOrUpsertContactAndChat(ctx, {
+      rawJid: params.chatJid,
+    });
+    if (!resolved) return null;
+
+    const nowTs = Math.floor(Date.now() / 1000);
+    const nowIso = new Date(nowTs * 1000).toISOString();
+
+    const { data, error } = await admin
+      .from("whatsapp_messages")
+      .upsert(
+        {
+          organization_id: ctx.organizationId,
+          connection_id: ctx.connectionId,
+          chat_id: resolved.chatId,
+          external_id: params.clientTempId,
+          client_temp_id: params.clientTempId,
+          sender: "me",
+          text: params.text || "",
+          media_type: params.mediaType || null,
+          media_mime_type: params.mimeType || null,
+          file_name: params.fileName || null,
+          reply_to: params.replyTo || null,
+          status: "pending",
+          status_rank: 0,
+          sent_at: nowIso,
+          message_timestamp: nowTs,
+          message_kind: "message",
+          updated_at: nowIso,
+        },
+        { onConflict: "connection_id,client_temp_id" }
+      )
+      .select("id")
+      .single();
+
+    if (error) return null;
+    return { chatId: resolved.chatId, messageId: data?.id };
+  } catch {
+    return null;
+  }
+}
+
+export async function finalizePendingOutboundMessageInDb(
+  instanceName: string,
+  params: {
+    clientTempId: string;
+    externalId?: string;
+    status: "sent" | "failed";
+    errorText?: string;
+    mediaUrl?: string | null;
+  }
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    const patch: Record<string, any> = {
+      status: params.status,
+      status_rank: params.status === "failed" ? 0 : 1,
+      updated_at: new Date().toISOString(),
+    };
+    if (params.externalId) patch.external_id = params.externalId;
+    if (params.errorText) patch.error_text = params.errorText;
+    if (params.mediaUrl) patch.media_url = params.mediaUrl;
+
+    await admin
+      .from("whatsapp_messages")
+      .update(patch)
+      .eq("connection_id", ctx.connectionId)
+      .eq("client_temp_id", params.clientTempId);
+  } catch {}
+}
+
+export async function applyReactionToMessageInDb(
+  instanceName: string,
+  params: { targetExternalId: string; senderKey: string; emoji: string }
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    const { data: msg } = await admin
+      .from("whatsapp_messages")
+      .select("id, reactions")
+      .eq("connection_id", ctx.connectionId)
+      .eq("external_id", params.targetExternalId)
+      .maybeSingle();
+
+    if (!msg?.id) return;
+    const nextReactions: Record<string, string> = { ...(msg.reactions || {}) };
+    if (!params.emoji) {
+      delete nextReactions[params.senderKey];
+    } else {
+      nextReactions[params.senderKey] = params.emoji;
+    }
+
+    await admin
+      .from("whatsapp_messages")
+      .update({
+        reactions: nextReactions,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", msg.id);
+  } catch {}
+}
+
+export async function applyMessageEditInDb(
+  instanceName: string,
+  params: { externalId: string; newText: string }
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    await admin
+      .from("whatsapp_messages")
+      .update({
+        text: params.newText,
+        is_edited: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("connection_id", ctx.connectionId)
+      .eq("external_id", params.externalId);
+  } catch {}
+}
+
+export async function updateConnectionLastTimestampInDb(
+  instanceName: string,
+  tsSeconds: number
+): Promise<void> {
+  try {
+    if (!tsSeconds || tsSeconds <= 0) return;
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    const { data: conn } = await admin
+      .from("whatsapp_connections")
+      .select("last_message_timestamp")
+      .eq("id", ctx.connectionId)
+      .maybeSingle();
+
+    const cur = Number(conn?.last_message_timestamp || 0);
+    if (tsSeconds > cur) {
+      await admin
+        .from("whatsapp_connections")
+        .update({ last_message_timestamp: tsSeconds })
+        .eq("id", ctx.connectionId);
+    }
+  } catch {}
+}
+
+export async function getConnectionLastTimestampFromDb(
+  instanceName: string
+): Promise<number> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return 0;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return 0;
+
+    const { data } = await admin
+      .from("whatsapp_connections")
+      .select("last_message_timestamp")
+      .eq("id", ctx.connectionId)
+      .maybeSingle();
+    return Number(data?.last_message_timestamp || 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function listMessagesByCursorFromDb(
+  instanceName: string,
+  params: { chatJid: string; beforeTs?: number; limit?: number }
+): Promise<{ messages: WhatsAppMessage[]; hasMore: boolean }> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return { messages: [], hasMore: false };
+    const admin = createSupabaseAdminClient();
+    if (!admin) return { messages: [], hasMore: false };
+
+    const { data: chat } = await admin
+      .from("whatsapp_chats")
+      .select("id")
+      .eq("connection_id", ctx.connectionId)
+      .eq("chat_jid", params.chatJid)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (!chat?.id) return { messages: [], hasMore: false };
+
+    const limit = Math.min(100, Math.max(10, params.limit || 40));
+    let query = admin
+      .from("whatsapp_messages")
+      .select("*")
+      .eq("chat_id", chat.id)
+      .is("deleted_at", null)
+      .order("message_timestamp", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(limit + 1);
+
+    if (params.beforeTs && params.beforeTs > 0) {
+      query = query.lt("message_timestamp", params.beforeTs);
+    }
+
+    const { data, error } = await query;
+    if (error || !data) return { messages: [], hasMore: false };
+
+    const hasMore = data.length > limit;
+    const slice = data.slice(0, limit).reverse();
+
+    const mapped: WhatsAppMessage[] = slice.map((m: any) => {
+      const ts = Number(m.message_timestamp || 0) || Math.floor(new Date(m.sent_at).getTime() / 1000);
+      const d = new Date(ts * 1000);
+      return {
+        id: m.external_id,
+        chatId: params.chatJid,
+        sender: m.sender === "me" ? "me" : "client",
+        text: m.text || "",
+        mediaType: m.media_type || null,
+        mediaUrl: m.media_url || undefined,
+        fileName: m.file_name || null,
+        replyTo: m.reply_to || undefined,
+        contactCard: m.contact_card || undefined,
+        timestamp: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
+        _ts: ts,
+        status: m.status || "sent",
+        errorText: m.error_text || undefined,
+        messageKind:
+          m.message_kind === "internal_note" || m.message_kind === "system"
+            ? m.message_kind
+            : "whatsapp",
+        isInternalNote: m.message_kind === "internal_note",
+      };
+    });
+
+    return { messages: mapped, hasMore };
+  } catch {
+    return { messages: [], hasMore: false };
+  }
+}
+
+export async function saveInternalNoteInDb(
+  instanceName: string,
+  params: { chatJid: string; text: string }
+): Promise<WhatsAppMessage | null> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return null;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return null;
+
+    const resolved = await resolveOrUpsertContactAndChat(ctx, { rawJid: params.chatJid });
+    if (!resolved) return null;
+
+    const nowTs = Math.floor(Date.now() / 1000);
+    const nowIso = new Date(nowTs * 1000).toISOString();
+    const noteId = `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const { error } = await admin.from("whatsapp_messages").insert({
+      organization_id: ctx.organizationId,
+      connection_id: ctx.connectionId,
+      chat_id: resolved.chatId,
+      external_id: noteId,
+      client_temp_id: noteId,
+      sender: "me",
+      text: params.text.trim(),
+      status: "sent",
+      status_rank: 1,
+      sent_at: nowIso,
+      message_timestamp: nowTs,
+      message_kind: "internal_note",
+      updated_at: nowIso,
+    });
+
+    if (error) return null;
+
+    const d = new Date(nowTs * 1000);
+    return {
+      id: noteId,
+      chatId: params.chatJid,
+      sender: "me",
+      text: params.text.trim(),
+      timestamp: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
+      _ts: nowTs,
+      status: "sent",
+      messageKind: "internal_note",
+      isInternalNote: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSystemEventInDb(
+  instanceName: string,
+  params: { chatJid: string; text: string }
+): Promise<WhatsAppMessage | null> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return null;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return null;
+
+    const resolved = await resolveOrUpsertContactAndChat(ctx, { rawJid: params.chatJid });
+    if (!resolved) return null;
+
+    const nowTs = Math.floor(Date.now() / 1000);
+    const nowIso = new Date(nowTs * 1000).toISOString();
+    const sysId = `sys-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const { error } = await admin.from("whatsapp_messages").insert({
+      organization_id: ctx.organizationId,
+      connection_id: ctx.connectionId,
+      chat_id: resolved.chatId,
+      external_id: sysId,
+      client_temp_id: sysId,
+      sender: "me",
+      text: params.text.trim(),
+      status: "sent",
+      status_rank: 1,
+      sent_at: nowIso,
+      message_timestamp: nowTs,
+      message_kind: "system",
+      updated_at: nowIso,
+    });
+
+    if (error) return null;
+
+    const d = new Date(nowTs * 1000);
+    return {
+      id: sysId,
+      chatId: params.chatJid,
+      sender: "me",
+      text: params.text.trim(),
+      timestamp: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
+      _ts: nowTs,
+      status: "sent",
+      messageKind: "system",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function searchConversationsAndMessagesInDb(
+  instanceName: string,
+  queryText: string
+): Promise<{ chatJids: string[]; snippets: Record<string, string> }> {
+  try {
+    const q = queryText.trim();
+    if (!q) return { chatJids: [], snippets: {} };
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx) return { chatJids: [], snippets: {} };
+    const admin = createSupabaseAdminClient();
+    if (!admin) return { chatJids: [], snippets: {} };
+
+    const digits = q.replace(/\D/g, "");
+    const likePattern = `%${q}%`;
+
+    const [contactsRes, msgsRes] = await Promise.all([
+      admin
+        .from("whatsapp_contacts")
+        .select("canonical_jid")
+        .eq("connection_id", ctx.connectionId)
+        .is("deleted_at", null)
+        .or(
+          digits.length >= 3
+            ? `crm_name.ilike.${likePattern},wa_push_name.ilike.${likePattern},phone_canonical.ilike.%${digits}%`
+            : `crm_name.ilike.${likePattern},wa_push_name.ilike.${likePattern}`
+        )
+        .limit(30),
+      admin
+        .from("whatsapp_messages")
+        .select("chat_id, text, whatsapp_chats!inner(chat_jid)")
+        .eq("connection_id", ctx.connectionId)
+        .is("deleted_at", null)
+        .ilike("text", likePattern)
+        .order("message_timestamp", { ascending: false })
+        .limit(40),
+    ]);
+
+    const chatSet = new Set<string>();
+    const snippets: Record<string, string> = {};
+
+    for (const c of contactsRes.data || []) {
+      if (c.canonical_jid) chatSet.add(c.canonical_jid);
+    }
+    for (const m of (msgsRes.data || []) as any[]) {
+      const jid = m?.whatsapp_chats?.chat_jid;
+      if (jid) {
+        chatSet.add(jid);
+        if (!snippets[jid] && m.text) snippets[jid] = String(m.text).slice(0, 120);
+      }
+    }
+
+    return { chatJids: Array.from(chatSet), snippets };
+  } catch {
+    return { chatJids: [], snippets: {} };
+  }
+}
+
+export async function bulkChatActionInDb(
+  instanceName: string,
+  params: {
+    chatJids: string[];
+    action: string;
+    payload?: Record<string, any>;
+  }
+): Promise<void> {
+  try {
+    const ctx = await getConnectionContextByInstance(instanceName);
+    if (!ctx || params.chatJids.length === 0) return;
+    const admin = createSupabaseAdminClient();
+    if (!admin) return;
+
+    const nowIso = new Date().toISOString();
+    if (params.action === "block" || params.action === "unblock") {
+      const isBlocked = params.action === "block";
+      await admin
+        .from("whatsapp_chats")
+        .update({ is_blocked: isBlocked, updated_at: nowIso })
+        .eq("connection_id", ctx.connectionId)
+        .in("chat_jid", params.chatJids);
+      await admin
+        .from("whatsapp_contacts")
+        .update({ is_blocked: isBlocked, updated_at: nowIso })
+        .eq("connection_id", ctx.connectionId)
+        .in("canonical_jid", params.chatJids);
+    } else if (params.action === "assignOwner" && params.payload?.ownerId !== undefined) {
+      await admin
+        .from("whatsapp_chats")
+        .update({ owner_id: params.payload.ownerId || null, updated_at: nowIso })
+        .eq("connection_id", ctx.connectionId)
+        .in("chat_jid", params.chatJids);
+      const ownerLabel = String(params.payload.ownerName || params.payload.ownerId || "").trim();
+      const eventText = ownerLabel
+        ? `Responsável alterado para ${ownerLabel}`
+        : "Responsável removido da conversa";
+      await Promise.allSettled(
+        params.chatJids.map((chatJid) =>
+          saveSystemEventInDb(instanceName, { chatJid, text: eventText })
+        )
+      );
+    } else if (params.action === "delete") {
+      await admin
+        .from("whatsapp_chats")
+        .update({ deleted_at: nowIso, updated_at: nowIso })
+        .eq("connection_id", ctx.connectionId)
+        .in("chat_jid", params.chatJids);
+    }
+  } catch {}
 }

@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   LogOut,
   BarChart3,
+  Infinity as InfinityIcon,
   LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -54,8 +55,10 @@ export const SidebarDock: React.FC = () => {
   const [whatsappStatus, setWhatsappStatus] = useState<"disconnected" | "connected">("disconnected");
   const [whatsappUnread, setWhatsappUnread] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
+  const desktopMoreRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,16 +66,31 @@ export const SidebarDock: React.FC = () => {
       if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
         setMoreOpen(false);
       }
+      if (desktopMoreRef.current && !desktopMoreRef.current.contains(e.target as Node)) {
+        setDesktopMoreOpen(false);
+      }
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
         setProfileOpen(false);
       }
     };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMoreOpen(false);
+        setDesktopMoreOpen(false);
+        setProfileOpen(false);
+      }
+    };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleKey);
+    };
   }, []);
 
   useEffect(() => {
     setMoreOpen(false);
+    setDesktopMoreOpen(false);
     setProfileOpen(false);
   }, [pathname]);
 
@@ -145,13 +163,21 @@ export const SidebarDock: React.FC = () => {
 
   return (
     <>
-      {/* ─── DESKTOP VERTICAL FLOATING PILLS (hidden md:flex) ─── */}
+      {/* ─── DESKTOP FULL-HEIGHT PURPLE RAIL (hidden md:flex) ─── */}
       <aside
-        className="fixed left-4 top-20 bottom-5 w-14 hidden md:flex flex-col items-center justify-between z-20 select-none pointer-events-none"
+        className="fixed left-0 top-0 bottom-0 w-[64px] hidden md:flex flex-col items-center justify-between py-3.5 bg-[#5b4bff] z-40 select-none"
         aria-label="Barra de ferramentas lateral"
       >
-        {/* Top White Frosted Pill Rail */}
-        <div className="pointer-events-auto w-full rounded-[28px] bg-white/90 backdrop-blur-md border border-[#eef0f6] shadow-[0_10px_30px_rgba(24,24,27,0.06)] py-2.5 px-1.5 flex flex-col items-center gap-1.5">
+        {/* Top Group: Logo + Main Icons + "..." */}
+        <div className="w-full flex flex-col items-center gap-1.5 px-1.5">
+          <Link
+            href="/"
+            title="SumiOS — Início"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/15 transition-colors mb-1"
+          >
+            <InfinityIcon className="w-6 h-6 text-white" strokeWidth={2.3} />
+          </Link>
+
           {mainItems.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -165,20 +191,20 @@ export const SidebarDock: React.FC = () => {
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
                   isActive
-                    ? "bg-[#18181b] text-white shadow-md"
-                    : "text-[#64748b] hover:text-[#6c63ff] hover:bg-[#f1effe]"
+                    ? "bg-white text-[#5b4bff] shadow-md"
+                    : "text-white/85 hover:text-white hover:bg-white/15"
                 )}
               >
-                <Icon className="w-[18px] h-[18px]" strokeWidth={1.9} />
+                <Icon className="w-[18px] h-[18px]" strokeWidth={2} />
 
                 {/* Status Badge for WhatsApp */}
                 {item.label === "WhatsApp" && (
                   <>
                     {whatsappStatus === "connected" && (
-                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#16a34a] ring-2 ring-white animate-pulse" />
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#22c55e] ring-2 ring-[#5b4bff] animate-pulse" />
                     )}
                     {whatsappUnread > 0 && (
-                      <span className="absolute -top-1 -right-1 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border bg-[#ff6b3d] text-white border-white shadow-xs">
+                      <span className="absolute -top-1 -right-1 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border bg-[#ff4d2e] text-white border-[#5b4bff] shadow-xs">
                         {whatsappUnread}
                       </span>
                     )}
@@ -192,10 +218,70 @@ export const SidebarDock: React.FC = () => {
               </Link>
             );
           })}
+
+          {/* Botão "..." para abrir todas as abas e funcionalidades na lateral */}
+          <div className="relative" ref={desktopMoreRef}>
+            <button
+              type="button"
+              onClick={() => setDesktopMoreOpen((prev) => !prev)}
+              title="Mais abas e funcionalidades"
+              aria-label="Mais abas e funcionalidades"
+              className={cn(
+                "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer",
+                desktopMoreOpen || isMoreActive
+                  ? "bg-white text-[#5b4bff] shadow-md"
+                  : "text-white/85 hover:text-white hover:bg-white/15"
+              )}
+            >
+              {desktopMoreOpen ? (
+                <X className="w-[18px] h-[18px]" strokeWidth={2.2} />
+              ) : (
+                <MoreHorizontal className="w-[18px] h-[18px]" strokeWidth={2.2} />
+              )}
+
+              {!desktopMoreOpen && (
+                <span className="pointer-events-none absolute left-14 px-3 py-1 rounded-full text-xs font-semibold bg-[#18181b] text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
+                  Mais abas
+                </span>
+              )}
+            </button>
+
+            {desktopMoreOpen && (
+              <div className="fixed left-[74px] bottom-5 w-[316px] max-w-[calc(100vw-96px)] max-h-[calc(100dvh-32px)] overflow-y-auto no-scrollbar bg-white border border-[#eef0f6] rounded-[24px] p-3.5 shadow-2xl z-50 animate-scale-in">
+                <div className="px-2 pb-2 mb-2.5 border-b border-[#eef0f6] flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#18181b] tracking-wide">
+                    Abas & Funcionalidades
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {moreFunctionsItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = pathname.startsWith(item.href);
+                    return (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        onClick={() => setDesktopMoreOpen(false)}
+                        className={cn(
+                          "flex flex-col items-center justify-center gap-1.5 py-2.5 px-1.5 rounded-2xl text-[11px] font-semibold text-center leading-tight transition-all",
+                          isActive
+                            ? "bg-[#5b4bff] text-white shadow-sm"
+                            : "text-[#475569] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+                        )}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" strokeWidth={1.8} />
+                        <span className="w-full truncate">{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Bottom White Frosted Pill Rail */}
-        <div className="pointer-events-auto w-full rounded-[28px] bg-white/90 backdrop-blur-md border border-[#eef0f6] shadow-[0_10px_30px_rgba(24,24,27,0.06)] py-2.5 px-1.5 flex flex-col items-center gap-1.5">
+        {/* Bottom Group: Ajuda, Config + Avatar */}
+        <div className="w-full flex flex-col items-center gap-1.5 px-1.5">
           {bottomItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname.startsWith(item.href);
@@ -208,11 +294,11 @@ export const SidebarDock: React.FC = () => {
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
                   isActive
-                    ? "bg-[#18181b] text-white shadow-md"
-                    : "text-[#64748b] hover:text-[#6c63ff] hover:bg-[#f1effe]"
+                    ? "bg-white text-[#5b4bff] shadow-md"
+                    : "text-white/85 hover:text-white hover:bg-white/15"
                 )}
               >
-                <Icon className="w-[18px] h-[18px]" strokeWidth={1.9} />
+                <Icon className="w-[18px] h-[18px]" strokeWidth={2} />
 
                 <span className="pointer-events-none absolute left-14 px-3 py-1 rounded-full text-xs font-semibold bg-[#18181b] text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-xl z-50">
                   {item.label}
@@ -221,16 +307,16 @@ export const SidebarDock: React.FC = () => {
             );
           })}
 
-          <div className="pt-0.5 relative" ref={profileRef}>
+          <div className="pt-1 relative" ref={profileRef}>
             <button
               type="button"
               onClick={() => setProfileOpen((prev) => !prev)}
               title={displayName}
               className={cn(
-                "w-9 h-9 rounded-full bg-[#ece8fd] text-[#4c1d95] font-bold text-xs flex items-center justify-center shadow-xs ring-2 transition-all cursor-pointer overflow-hidden",
+                "w-9 h-9 rounded-full bg-white/20 text-white font-bold text-xs flex items-center justify-center shadow-sm ring-2 transition-all cursor-pointer overflow-hidden",
                 profileOpen
-                  ? "ring-[#6c63ff] scale-105"
-                  : "ring-white hover:ring-[#6c63ff]/40"
+                  ? "ring-white scale-105"
+                  : "ring-white/80 hover:ring-white"
               )}
             >
               {profile?.avatar_url ? (

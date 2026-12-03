@@ -8,12 +8,40 @@ import {
 import { sendGmailMessage } from "@/lib/email/google";
 import { sendMicrosoftGraphEmail } from "@/lib/email/microsoft";
 import { SendEmailRequest, EmailMessage, UserEmailConnection } from "@/lib/email/types";
+import {
+  deleteDraftOrScheduledInDb,
+  ensureEmailAccountInDb,
+  saveEmailInternalNoteInDb,
+  saveScheduledOrDraftEmailInDb,
+  updateThreadCrmInDb,
+} from "@/lib/email/repository";
+import { deleteGmailDraft } from "@/lib/email/google";
 import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export async function POST(req: NextRequest) {
   try {
     const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
-    const body: SendEmailRequest & { fromAccount?: string } = await req.json();
+    const body: SendEmailRequest & {
+      fromAccount?: string;
+      draftId?: string;
+      gmailDraftId?: string;
+      messageKind?: string;
+    } = await req.json();
+
+    // Trava absoluta: notas internas nunca podem sair por e-mail
+    if (body.messageKind === "internal_note") {
+      const acc = await getActiveAccount(userId);
+      const dbAcc = acc ? await ensureEmailAccountInDb(userId, acc) : null;
+      if (!dbAcc?.accountId || !body.threadId) {
+        return NextResponse.json({ error: "threadId obrigatório para nota interna" }, { status: 400 });
+      }
+      const note = await saveEmailInternalNoteInDb(dbAcc.accountId, dbAcc.organizationId, {
+        externalThreadId: body.threadId,
+        authorEmail: acc!.email,
+        text: body.body || "",
+      });
+      return NextResponse.json({ success: true, internalNote: true, note });
+    }
 
     if (!body.to || !body.subject || !body.body) {
       return NextResponse.json(
@@ -50,7 +78,53 @@ export async function POST(req: NextRequest) {
       createdAt: targetAccount.createdAt || new Date().toISOString(),
     };
 
+    const dbAcc = await ensureEmailAccountInDb(userId, targetAccount);
+
+    // Se for envio agendado (scheduledAt no futuro), salvar como pendente e não disparar agora
+    if (body.scheduledAt) {
+      const scheduledDate = new Date(body.scheduledAt);
+      if (!isNaN(scheduledDate.getTime()) && scheduledDate.getTime() > Date.now() + 5000) {
+        if (dbAcc?.accountId) {
+          const scheduledId = await saveScheduledOrDraftEmailInDb(
+            dbAcc.accountId,
+            dbAcc.organizationId,
+            {
+              senderEmail: conn.emailAddress,
+              to: body.to,
+              cc: body.cc,
+              bcc: body.bcc,
+              subject: body.subject,
+              body: body.body,
+              bodyHtml: body.bodyHtml,
+              isDraft: false,
+              scheduledAt: scheduledDate.toISOString(),
+              threadExternalId: body.threadId,
+              inReplyTo: body.inReplyTo,
+              referencesHeader: body.referencesHeader,
+              attachments: body.attachments,
+            }
+          );
+          if (body.draftId) await deleteDraftOrScheduledInDb(body.draftId);
+          return NextResponse.json({
+            success: true,
+            scheduled: true,
+            scheduledId,
+            scheduledAt: scheduledDate.toISOString(),
+          });
+        }
+      }
+    }
+
     let messageId = `msg-${Date.now()}`;
+
+    if (body.trackingEnabled && !conn.accessToken.startsWith("mock_")) {
+      const token = `trk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const origin = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+      const htmlBase =
+        body.bodyHtml ||
+        `<div style="font-family:sans-serif;white-space:pre-wrap;">${body.body.replace(/</g, "&lt;")}</div>`;
+      body.bodyHtml = `${htmlBase}<img src="${origin}/api/email/track/open?token=${token}" width="1" height="1" alt="" style="display:none;" />`;
+    }
 
     // If it's a real connection (not mock), send through provider API
     if (!conn.accessToken.startsWith("mock_")) {
@@ -69,6 +143,21 @@ export async function POST(req: NextRequest) {
           { status: 502 }
         );
       }
+    }
+
+    if (body.followUpIfNoReplyAt && dbAcc?.accountId) {
+      await updateThreadCrmInDb(dbAcc.accountId, dbAcc.organizationId, {
+        externalThreadId: body.threadId || messageId,
+        followUpIfNoReplyAt: body.followUpIfNoReplyAt,
+      });
+    }
+
+    // Limpar rascunho se veio de um draft salvo
+    if (body.draftId) {
+      await deleteDraftOrScheduledInDb(body.draftId).catch(() => {});
+    }
+    if (body.gmailDraftId && conn.provider === "google" && !conn.accessToken.startsWith("mock_")) {
+      await deleteGmailDraft(conn, body.gmailDraftId).catch(() => {});
     }
 
     // Record sent message locally

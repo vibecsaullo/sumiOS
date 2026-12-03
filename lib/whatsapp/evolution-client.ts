@@ -4,6 +4,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import QRCode from 'qrcode'
+import { buildBrPhoneVariants, isIgnoredNoiseJid } from './identity'
+import { mirrorWhatsAppMediaToStorage } from './media-mirror'
 import {
   createSupabaseAdminClient,
   getAuthenticatedUserId,
@@ -11,7 +13,12 @@ import {
 } from '@/lib/supabase/admin'
 import type { WhatsAppDeletedScope, WhatsAppLabel, WhatsAppMessage, WhatsAppReplyInfo } from './types'
 import {
+  applyMessageEditInDb,
+  applyReactionToMessageInDb,
+  createPendingOutboundMessageInDb,
+  finalizePendingOutboundMessageInDb,
   getConnectionContextByInstance,
+  getConnectionLastTimestampFromDb,
   getDeletedMessagesMapFromDb,
   loadPersistedChatStatesFromDb,
   mapDbDeletedScopeToUi,
@@ -24,6 +31,7 @@ import {
   softDeleteMessageInDb,
   syncConnectionStatusToDb,
   updateChatArchiveInDb,
+  updateConnectionLastTimestampInDb,
   updateContactCrmNameInDb,
   updateMessageStatusMonotonic,
 } from './repository'
@@ -615,6 +623,50 @@ async function ensureWebhookConfigured() {
   } catch {}
 }
 
+function renderRoundedBlackQrDataUrl(qrText: string): string {
+  const qr = QRCode.create(qrText, { errorCorrectionLevel: 'M' })
+  const size = qr.modules.size
+  const data = qr.modules.data
+  const margin = 2
+  const viewSize = size + margin * 2
+
+  const isFinder = (r: number, c: number) =>
+    (r < 7 && c < 7) ||
+    (r < 7 && c >= size - 7) ||
+    (r >= size - 7 && c < 7)
+
+  const rects: string[] = []
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (isFinder(r, c)) continue
+      if (data[r * size + c]) {
+        const hasRight = c + 1 < size && !isFinder(r, c + 1) && !!data[r * size + (c + 1)]
+        const hasDown = r + 1 < size && !isFinder(r + 1, c) && !!data[(r + 1) * size + c]
+        const w = hasRight ? 1.08 : 0.94
+        const h = hasDown ? 1.08 : 0.94
+        const x = c + margin + (hasRight ? 0 : 0.03)
+        const y = r + margin + (hasDown ? 0 : 0.03)
+        rects.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="0.34" fill="#000000"/>`)
+      }
+    }
+  }
+
+  const drawEye = (ox: number, oy: number) =>
+    `<rect x="${ox + margin + 0.5}" y="${oy + margin + 0.5}" width="6" height="6" rx="1.6" fill="none" stroke="#000000" stroke-width="1"/>` +
+    `<rect x="${ox + margin + 2}" y="${oy + margin + 2}" width="3" height="3" rx="0.85" fill="#000000"/>`
+
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewSize} ${viewSize}" shape-rendering="geometricPrecision">` +
+    `<rect width="${viewSize}" height="${viewSize}" fill="#ffffff"/>` +
+    drawEye(0, 0) +
+    drawEye(size - 7, 0) +
+    drawEye(0, size - 7) +
+    rects.join('') +
+    `</svg>`
+
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
 export async function startConnection(): Promise<void> {
   // 1. Verificar estado atual da instância
   const stateRes = await evoFetch(`/instance/connectionState/${getCurrentInstanceName()}`)
@@ -660,10 +712,10 @@ export async function startConnection(): Promise<void> {
     })
     const qrBase64 = created.data?.qrcode?.base64
     const qrCodeStr = created.data?.qrcode?.code
-    if (qrBase64) {
+    if (qrCodeStr) {
+      g.evoQR = renderRoundedBlackQrDataUrl(qrCodeStr)
+    } else if (qrBase64) {
       g.evoQR = qrBase64.startsWith('data:') ? qrBase64 : `data:image/png;base64,${qrBase64}`
-    } else if (qrCodeStr) {
-      g.evoQR = await QRCode.toDataURL(qrCodeStr, { margin: 2, width: 320 })
     }
     g.evoStatus = 'connecting'
     return
@@ -673,10 +725,10 @@ export async function startConnection(): Promise<void> {
   const connRes = await evoFetch(`/instance/connect/${getCurrentInstanceName()}`)
   const qrBase64 = connRes.data?.base64
   const qrCodeStr = connRes.data?.code
-  if (qrBase64) {
+  if (qrCodeStr) {
+    g.evoQR = renderRoundedBlackQrDataUrl(qrCodeStr)
+  } else if (qrBase64) {
     g.evoQR = qrBase64.startsWith('data:') ? qrBase64 : `data:image/png;base64,${qrBase64}`
-  } else if (qrCodeStr) {
-    g.evoQR = await QRCode.toDataURL(qrCodeStr, { margin: 2, width: 320 })
   }
   g.evoStatus = 'connecting'
   void ensureWebhookConfigured()
@@ -1632,13 +1684,37 @@ export async function sendMessage(
   attachmentBase64?: string,
   attachmentName?: string,
   mimeType?: string,
-  quotedMessageId?: string
+  quotedMessageId?: string,
+  clientTempId?: string
 ) {
+  const inst = getCurrentInstanceName()
   let numberOrJid = to.trim()
   if (!numberOrJid.includes('@')) {
     const digits = numberOrJid.replace(/\D/g, '')
     numberOrJid = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits
   }
+  const canonicalTargetJid = toCanonicalChatId(
+    numberOrJid.includes('@') ? numberOrJid : `${numberOrJid}@s.whatsapp.net`
+  )
+  const tempId = clientTempId || `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  const resolvedMediaType = attachmentBase64
+    ? mimeType?.startsWith('audio/')
+      ? 'audio_ptt'
+      : mimeType?.startsWith('image/')
+      ? 'image'
+      : mimeType?.startsWith('video/')
+      ? 'video'
+      : 'document'
+    : null
+
+  await createPendingOutboundMessageInDb(inst, {
+    chatJid: canonicalTargetJid,
+    clientTempId: tempId,
+    text: text || attachmentName || (resolvedMediaType ? '📎 Mídia' : ''),
+    mediaType: resolvedMediaType,
+    fileName: attachmentName || null,
+    mimeType: mimeType || null,
+  })
 
   const quoted = quotedMessageId
     ? { key: { id: quotedMessageId, remoteJid: numberOrJid.includes('@') ? numberOrJid : `${numberOrJid}@s.whatsapp.net` } }
@@ -1648,9 +1724,9 @@ export async function sendMessage(
   if (attachmentBase64) {
     const pureBase64 = attachmentBase64.includes(',') ? attachmentBase64.split(',')[1] : attachmentBase64
     if (mimeType?.startsWith('audio/')) {
-      res = await evoFetch(`/message/sendWhatsAppAudio/${getCurrentInstanceName()}`, {
+      res = await evoFetch(`/message/sendWhatsAppAudio/${inst}`, {
         method: 'POST',
-        body: JSON.stringify({ number: numberOrJid, audio: pureBase64, quoted }),
+        body: JSON.stringify({ number: numberOrJid, audio: pureBase64, encoding: true, quoted }),
       })
     } else {
       const mediatype = mimeType?.startsWith('image/')
@@ -1658,7 +1734,7 @@ export async function sendMessage(
         : mimeType?.startsWith('video/')
         ? 'video'
         : 'document'
-      res = await evoFetch(`/message/sendMedia/${getCurrentInstanceName()}`, {
+      res = await evoFetch(`/message/sendMedia/${inst}`, {
         method: 'POST',
         body: JSON.stringify({
           number: numberOrJid,
@@ -1672,14 +1748,20 @@ export async function sendMessage(
       })
     }
   } else {
-    res = await evoFetch(`/message/sendText/${getCurrentInstanceName()}`, {
+    res = await evoFetch(`/message/sendText/${inst}`, {
       method: 'POST',
       body: JSON.stringify({ number: numberOrJid, text, quoted }),
     })
   }
 
   if (!res.ok) {
-    throw new Error(res.data?.message || res.data?.error || 'Falha ao enviar via Evolution API')
+    const errMsg = res.data?.message || res.data?.error || 'Falha ao enviar via Evolution API'
+    await finalizePendingOutboundMessageInDb(inst, {
+      clientTempId: tempId,
+      status: 'failed',
+      errorText: errMsg,
+    })
+    throw new Error(errMsg)
   }
 
   const parsed = res.data?.key
@@ -1689,12 +1771,34 @@ export async function sendMessage(
         chatId: to,
         sender: 'me',
         text: text || attachmentName || '📎 Mídia',
-        mediaType: attachmentBase64 ? (mimeType?.startsWith('image/') ? 'image' : 'document') : null,
+        mediaType: resolvedMediaType,
         fileName: attachmentName || null,
         timestamp: formatTime(Math.floor(Date.now() / 1000)),
         _ts: Math.floor(Date.now() / 1000),
         status: 'sent',
       }
+
+  await finalizePendingOutboundMessageInDb(inst, {
+    clientTempId: tempId,
+    externalId: parsed.id,
+    status: 'sent',
+  })
+
+  if (attachmentBase64) {
+    void getConnectionContextByInstance(inst).then((ctx) => {
+      if (!ctx) return
+      void mirrorWhatsAppMediaToStorage({
+        organizationId: ctx.organizationId,
+        connectionId: ctx.connectionId,
+        instanceName: inst,
+        externalMessageId: parsed.id,
+        mediaType: resolvedMediaType,
+        mimeType: mimeType || 'application/octet-stream',
+        fileName: attachmentName || null,
+        base64Override: attachmentBase64,
+      })
+    })
+  }
 
   const rawTarget = parsed.chatId || to
   const targetJid = toCanonicalChatId(rawTarget)
@@ -1772,12 +1876,14 @@ export async function resolveExistingChatId(query: string, contactName?: string)
   }
   const normalized = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits
 
+  const variants = buildBrPhoneVariants(normalized)
   const res = await evoFetch(`/chat/whatsappNumbers/${getCurrentInstanceName()}`, {
     method: 'POST',
-    body: JSON.stringify({ numbers: [normalized] }),
+    body: JSON.stringify({ numbers: variants.length > 0 ? variants : [normalized] }),
   })
 
-  const match = Array.isArray(res.data) ? res.data[0] : null
+  const rows = Array.isArray(res.data) ? res.data : []
+  const match = rows.find((r: any) => r?.exists) || rows[0] || null
   const jid = match?.jid || `${normalized}@s.whatsapp.net`
   const linkedLid = g.evoPhoneToLid[jid]
   const cleanName = (contactName || '').trim().toLowerCase()
@@ -2380,7 +2486,12 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
       g.evoStatus = 'connected'
       g.evoQR = null
       void refreshInstanceProfile().then(() => g.evoEmitter.emit('status', getStatus()))
-      void fetchChatsFromEvolution(true).then(() => g.evoEmitter.emit('chats_update'))
+      // Gap recovery: buscar conversas e mensagens recentes desde o último timestamp salvo
+      void getConnectionLastTimestampFromDb(instanceName).then(() =>
+        fetchChatsFromEvolution(true, { awaitPersistence: true }).then(() =>
+          g.evoEmitter.emit('chats_update')
+        )
+      )
     } else if (st === 'close') {
       g.evoStatus = 'disconnected'
       g.evoEmitter.emit('status', getStatus())
@@ -2546,7 +2657,28 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
     for (const item of items) {
       if (!item?.key?.remoteJid) continue
       const rawJid = item.key.remoteJid
+      if (isIgnoredNoiseJid(rawJid)) continue
       const chatId = toCanonicalChatId(rawJid, item.key.remoteJidAlt)
+
+      // Tratamento de reação (emoji): atualizar reação na mensagem alvo sem inserir nova linha
+      const reactionMsg = item?.message?.reactionMessage
+      if (reactionMsg?.key?.id) {
+        const targetExtId = String(reactionMsg.key.id)
+        const emoji = String(reactionMsg.text || '')
+        const senderKey = item.key.fromMe ? 'me' : chatId
+        void applyReactionToMessageInDb(instanceName, {
+          targetExternalId: targetExtId,
+          senderKey,
+          emoji,
+        })
+        g.evoEmitter.emit('message_reaction', {
+          chatId,
+          messageId: targetExtId,
+          senderKey,
+          emoji,
+        })
+        continue
+      }
 
       // Detectar protocolMessage REVOKE (Apagar para todos) recebido em tempo real via MESSAGES_UPSERT
       const revokeInfo = detectRevokeProtocolInfo(item)
@@ -2585,6 +2717,22 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
       if (deletedIdsForChat.includes(parsed.id)) continue
       const dbPersist = await persistIncomingOrSentMessage(instanceName, parsed, item)
       if (dbPersist.ignoredBecauseDeleted) continue
+      if (parsed._ts > 0) {
+        void updateConnectionLastTimestampInDb(instanceName, parsed._ts)
+      }
+      if (parsed.mediaType) {
+        void getConnectionContextByInstance(instanceName).then((ctx) => {
+          if (!ctx) return
+          void mirrorWhatsAppMediaToStorage({
+            organizationId: ctx.organizationId,
+            connectionId: ctx.connectionId,
+            instanceName,
+            externalMessageId: parsed.id,
+            mediaType: parsed.mediaType,
+            rawMessagePayload: item,
+          })
+        })
+      }
 
       // Só reativar chat excluído se for mensagem NOVA (não evento antigo de sync)
       const isRecentMessage = parsed._ts > Math.floor(Date.now() / 1000) - 300
@@ -2659,10 +2807,28 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
     const rank = { failed: 0, pending: 0, sent: 1, delivered: 2, read: 3 }
     for (const item of items) {
       const rawChatId = item?.key?.remoteJid || item?.remoteJid
+      if (isIgnoredNoiseJid(rawChatId)) continue
       const chatId = toCanonicalChatId(rawChatId, item?.key?.remoteJidAlt)
       const msgId = item?.key?.id || item?.id
+      if (!chatId || !msgId) continue
+
+      // Suporte a edição de mensagem
+      const editedText =
+        item?.update?.message?.editedMessage?.message?.conversation ||
+        item?.update?.message?.editedMessage?.message?.extendedTextMessage?.text ||
+        item?.update?.editedMessage?.conversation ||
+        null
+      if (typeof editedText === 'string' && editedText.trim()) {
+        void applyMessageEditInDb(instanceName, { externalId: msgId, newText: editedText })
+        for (const linkedChatId of getAllLinkedJids(chatId)) {
+          const msg = (g.evoMessages[linkedChatId] || []).find((m) => m.id === msgId)
+          if (msg) msg.text = editedText
+          g.evoEmitter.emit('message_edited', { chatId: linkedChatId, messageId: msgId, text: editedText })
+        }
+      }
+
       const st = item?.update?.status ?? item?.status
-      if (!chatId || !msgId || st === undefined) continue
+      if (st === undefined) continue
       const mapped = mapAckStatus(st, true)
       void updateMessageStatusMonotonic(instanceName, msgId, mapped)
 

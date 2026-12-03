@@ -16,6 +16,7 @@ export interface PillDropdownProps {
   onChange?: (val: string) => void;
   icon?: React.ReactNode;
   className?: string;
+  align?: "left" | "right";
 }
 
 export const PillDropdown: React.FC<PillDropdownProps> = ({
@@ -25,6 +26,7 @@ export const PillDropdown: React.FC<PillDropdownProps> = ({
   onChange,
   icon,
   className,
+  align = "left",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -46,7 +48,13 @@ export const PillDropdown: React.FC<PillDropdownProps> = ({
   }, []);
 
   return (
-    <div className="relative inline-block" ref={dropdownRef}>
+    <div
+      className={cn(
+        "relative",
+        className?.includes("w-full") ? "block w-full" : "inline-block"
+      )}
+      ref={dropdownRef}
+    >
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
@@ -68,7 +76,12 @@ export const PillDropdown: React.FC<PillDropdownProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 min-w-[180px] rounded-[20px] p-1.5 shadow-2xl z-50 animate-scale-in bg-white border border-[#eef0f6]">
+        <div
+          className={cn(
+            "absolute mt-2 min-w-[200px] w-full max-h-60 overflow-y-auto rounded-[20px] p-1.5 shadow-2xl z-[120] animate-scale-in bg-white border border-[#eef0f6]",
+            align === "right" ? "right-0" : "left-0"
+          )}
+        >
           {options.map((opt) => (
             <button
               key={opt.value}

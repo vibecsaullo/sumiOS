@@ -1,13 +1,37 @@
 import { NextResponse } from 'next/server'
-import { performChatAction, getChats, getMetaLists, getLabels, runWithCurrentUserWhatsApp } from '@/lib/whatsapp/evolution-client'
+import {
+  performChatAction,
+  getChats,
+  getMetaLists,
+  getLabels,
+  getCurrentInstanceName,
+  runWithCurrentUserWhatsApp,
+} from '@/lib/whatsapp/evolution-client'
+import { bulkChatActionInDb } from '@/lib/whatsapp/repository'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request) {
   return runWithCurrentUserWhatsApp(async () => {
     try {
-      const { chatId, action, payload } = await request.json()
-      await performChatAction(chatId, action, payload)
+      const { chatId, chatIds, action, payload } = await request.json()
+      const targets: string[] = Array.isArray(chatIds)
+        ? chatIds.filter(Boolean)
+        : chatId
+        ? [String(chatId)]
+        : []
+
+      for (const tid of targets) {
+        await performChatAction(tid, action, payload)
+      }
+      if (targets.length > 0) {
+        await bulkChatActionInDb(getCurrentInstanceName(), {
+          chatJids: targets,
+          action,
+          payload,
+        })
+      }
+
       return NextResponse.json({
         success: true,
         chats: getChats(),

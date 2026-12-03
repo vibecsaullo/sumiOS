@@ -30,19 +30,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   }
 
   return (
-    <div className="relative min-h-screen bg-[#f8f9fc] text-[#18181b] font-sans antialiased overflow-x-hidden selection:bg-[#6c63ff]/20">
-      {/* Floating Left Dock (Dark #1e1f26 rail contrast) */}
+    <div className="relative min-h-dvh bg-[#f8f9fc] md:bg-[#5b4bff] text-[#18181b] font-sans antialiased overflow-x-hidden selection:bg-[#5b4bff]/20">
+      {/* Full-Height Saturated Purple Left Rail */}
       <SidebarDock />
 
-      {/* Main Content Area */}
-      <div className="relative flex flex-col min-h-screen pl-0 md:pl-24 pb-24 md:pb-16">
-        {/* Top Floating Navbar (Light Capsule) */}
-        <TopNavbar onOpenCreate={() => setCreateModalOpen(true)} />
+      {/* Main Content Area with Rounded Inner Cutout */}
+      <div className="relative flex flex-col min-h-dvh min-w-0 pl-0 md:pl-[64px]">
+        <div className="flex-1 flex flex-col min-h-dvh min-w-0 bg-[#f8f9fc] md:rounded-l-[26px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-12">
+          {/* Top Floating Navbar */}
+          <TopNavbar onOpenCreate={() => setCreateModalOpen(true)} />
 
-        {/* Page Children */}
-        <main className="flex-1 px-3 sm:px-6 lg:px-8 pb-8 md:pb-16 pt-2 max-w-[1600px] w-full mx-auto">
-          {children}
-        </main>
+          {/* Page Children */}
+          <main className="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 pb-8 md:pb-12 pt-2 max-w-[1600px] w-full mx-auto">
+            {children}
+          </main>
+        </div>
       </div>
 
       {/* Global Quick Create Modal */}

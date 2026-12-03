@@ -1,20 +1,28 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   X,
-  Video,
   Link as LinkIcon,
   Trash2,
-  Package,
-  Users,
-  DollarSign,
   Sparkles,
+  Ban,
+  Calendar as CalendarIcon,
+  Clock,
+  ChevronDown,
+  Repeat,
 } from "lucide-react";
-import { CalendarEvent } from "./types";
+import type {
+  CalendarEvent,
+  CalendarEventKind,
+  CalendarRecurrence,
+} from "./types";
+import type { Lead } from "@/components/leads/types";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { PillDropdown } from "@/components/ui/dropdown";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { getEventLocalRange, toLocalDateKey } from "@/lib/calendar/layout";
 
 interface EventModalProps {
   isOpen: boolean;
@@ -23,21 +31,117 @@ interface EventModalProps {
   onDelete?: (id: string) => void;
   eventToEdit?: CalendarEvent | null;
   defaultDate?: string;
+  defaultTime?: string;
+  defaultDurationMinutes?: number;
+  defaultKind?: CalendarEventKind;
+  crmLeads?: Lead[];
 }
 
-const EVENT_TYPES = [
-  { id: "call", label: "Call com Cliente", icon: Video },
-  { id: "delivery", label: "Entrega de Projeto", icon: Package },
-  { id: "meeting", label: "Reunião de Alinhamento", icon: Users },
-  { id: "payment", label: "Vencimento / Parcela", icon: DollarSign },
+const CATEGORIES = [
+  "Reunião",
+  "Follow-up",
+  "Demonstração",
+  "Retorno",
+  "Sessão",
+  "Entrega",
 ];
 
-const CLIENT_SUGGESTIONS = [
-  "Studio Lumina",
-  "Juliana Rocha",
-  "Marcos Andrade",
-  "Nexura Tech",
+const RECURRENCE_OPTIONS: { label: string; value: CalendarRecurrence }[] = [
+  { label: "Não se repete", value: "none" },
+  { label: "Todos os dias", value: "daily" },
+  { label: "Semanalmente", value: "weekly" },
+  { label: "Mensalmente", value: "monthly" },
+  { label: "Anualmente", value: "yearly" },
 ];
+
+export const EVENT_COLORS = [
+  { label: "Lavanda", hex: "#6c63ff" },
+  { label: "Esmeralda", hex: "#16a34a" },
+  { label: "Azul", hex: "#0284c7" },
+  { label: "Âmbar", hex: "#f59e0b" },
+  { label: "Coral", hex: "#ef4444" },
+  { label: "Rosa", hex: "#ec4899" },
+  { label: "Grafite", hex: "#18181b" },
+];
+
+const TIME_SLOTS: string[] = [];
+for (let h = 0; h < 24; h++) {
+  for (let m = 0; m < 60; m += 15) {
+    TIME_SLOTS.push(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+  }
+}
+
+const SumiosTimePicker: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+}> = ({ value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  return (
+    <div className="relative w-full" ref={wrapRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center justify-between gap-2 bg-[#f8f9fc] border rounded-2xl px-3.5 py-2 text-sm font-bold text-[#18181b] transition-colors cursor-pointer ${
+          open ? "border-[#6c63ff] bg-[#f1effe]/40" : "border-[#eef0f6] hover:border-[#d8dce8]"
+        }`}
+      >
+        <span className="flex items-center gap-2">
+          <Clock className="w-3.5 h-3.5 text-[#6c63ff]" />
+          <span>{value || "10:00"}</span>
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[#64748b] transition-transform ${
+            open ? "rotate-180 text-[#6c63ff]" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 mt-1.5 max-h-56 overflow-y-auto rounded-[20px] p-1.5 shadow-2xl z-[130] bg-white border border-[#eef0f6] space-y-0.5">
+          {TIME_SLOTS.map((slot) => {
+            const active = slot === value;
+            return (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => {
+                  onChange(slot);
+                  setOpen(false);
+                }}
+                className={`w-full text-left px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between cursor-pointer ${
+                  active
+                    ? "bg-[#f1effe] text-[#6c63ff] font-bold"
+                    : "text-[#475569] hover:bg-[#f4f5f9] hover:text-[#18181b]"
+                }`}
+              >
+                <span>{slot}</span>
+                {active && <span className="w-1.5 h-1.5 rounded-full bg-[#6c63ff]" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+function addMinutesHm(hm: string, mins: number): string {
+  const [h, m] = hm.split(":").map(Number);
+  const total = ((h || 0) * 60 + (m || 0) + mins) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
 
 export const EventModal: React.FC<EventModalProps> = ({
   isOpen,
@@ -46,52 +150,113 @@ export const EventModal: React.FC<EventModalProps> = ({
   onDelete,
   eventToEdit,
   defaultDate,
+  defaultTime = "10:00",
+  defaultDurationMinutes = 60,
+  defaultKind = "appointment",
+  crmLeads = [],
 }) => {
   const confirm = useConfirm();
+  const [kind, setKind] = useState<CalendarEventKind>("appointment");
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
-  const [type, setType] = useState<"call" | "delivery" | "meeting" | "payment">("call");
+  const [leadId, setLeadId] = useState<string>("");
+  const [ownerName, setOwnerName] = useState("");
+  const [category, setCategory] = useState("Reunião");
   const [date, setDate] = useState("");
-  const [time, setTime] = useState("14:00");
+  const [allDay, setAllDay] = useState(false);
+  const [startTime, setStartTime] = useState("10:00");
+  const [endTime, setEndTime] = useState("11:00");
+  const [recurrence, setRecurrence] = useState<CalendarRecurrence>("none");
+  const [recurrenceCount, setRecurrenceCount] = useState(4);
+  const [color, setColor] = useState("#6c63ff");
   const [meetingLink, setMeetingLink] = useState("");
   const [notes, setNotes] = useState("");
 
   useEffect(() => {
+    if (!isOpen) return;
     if (eventToEdit) {
+      const range = getEventLocalRange(eventToEdit);
+      const sHm = `${String(range.start.getHours()).padStart(2, "0")}:${String(
+        range.start.getMinutes()
+      ).padStart(2, "0")}`;
+      const eHm = `${String(range.end.getHours()).padStart(2, "0")}:${String(
+        range.end.getMinutes()
+      ).padStart(2, "0")}`;
+      setKind(eventToEdit.kind || "appointment");
       setTitle(eventToEdit.title);
-      setClientName(eventToEdit.clientName);
-      setType(eventToEdit.type);
-      setDate(eventToEdit.date);
-      setTime(eventToEdit.time);
+      setClientName(eventToEdit.clientName || "");
+      setLeadId(eventToEdit.lead_id || "");
+      setOwnerName(eventToEdit.owner_name || "");
+      setCategory(eventToEdit.category || "Reunião");
+      setDate(toLocalDateKey(range.start));
+      setAllDay(Boolean(eventToEdit.all_day || (sHm === "00:00" && eHm === "23:59")));
+      setStartTime(sHm);
+      setEndTime(eHm);
+      setRecurrence(eventToEdit.recurrence || "none");
+      setRecurrenceCount(eventToEdit.total_sessions || 4);
+      setColor(eventToEdit.color || "#6c63ff");
       setMeetingLink(eventToEdit.meetingLink || "");
       setNotes(eventToEdit.notes || "");
     } else {
-      setTitle("");
+      const initStart = defaultTime || "10:00";
+      setKind(defaultKind);
+      setTitle(defaultKind === "block" ? "Horário Bloqueado" : "");
       setClientName("");
-      setType("call");
-      const d = new Date();
-      const fallbackToday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      setDate(defaultDate || fallbackToday);
-      setTime("14:00");
+      setLeadId("");
+      setOwnerName("");
+      setCategory(defaultKind === "block" ? "Bloqueio" : "Reunião");
+      setDate(defaultDate || toLocalDateKey(new Date()));
+      setAllDay(false);
+      setStartTime(initStart);
+      setEndTime(addMinutesHm(initStart, defaultDurationMinutes || 60));
+      setRecurrence("none");
+      setRecurrenceCount(4);
+      setColor(defaultKind === "block" ? "#18181b" : "#6c63ff");
       setMeetingLink("");
       setNotes("");
     }
-  }, [eventToEdit, defaultDate, isOpen]);
+  }, [eventToEdit, defaultDate, defaultTime, defaultDurationMinutes, defaultKind, isOpen]);
 
   if (!isOpen) return null;
 
+  const handleStartTimeChange = (nextStart: string) => {
+    setStartTime(nextStart);
+    if (nextStart >= endTime) {
+      setEndTime(addMinutesHm(nextStart, 60));
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !clientName.trim() || !date) return;
+    if (!title.trim() || !date) return;
+    if (kind === "appointment" && !clientName.trim()) return;
+
+    const sTime = allDay ? "00:00" : startTime || "10:00";
+    const eTime = allDay ? "23:59" : endTime > sTime ? endTime : addMinutesHm(sTime, 30);
+    const startLocal = new Date(`${date}T${sTime}:00`);
+    const endLocal = new Date(`${date}T${eTime}:00`);
 
     onSave({
       id: eventToEdit?.id,
       title: title.trim(),
-      clientName: clientName.trim(),
-      type,
+      clientName: kind === "block" ? "Bloqueio de Agenda" : clientName.trim(),
+      type: "meeting",
       date,
-      time: time || "10:00",
-      meetingLink: meetingLink.trim() || undefined,
+      time: sTime,
+      start_at: startLocal.toISOString(),
+      end_at: endLocal.toISOString(),
+      kind,
+      status: eventToEdit?.status || "scheduled",
+      category: kind === "block" ? "Bloqueio" : category,
+      owner_name: ownerName.trim(),
+      lead_id: kind === "appointment" && leadId ? leadId : null,
+      all_day: allDay,
+      color,
+      recurrence: !eventToEdit ? recurrence : eventToEdit.recurrence,
+      recurrence_count: !eventToEdit && recurrence !== "none" ? recurrenceCount : undefined,
+      total_sessions:
+        !eventToEdit && recurrence !== "none" ? recurrenceCount : eventToEdit?.total_sessions,
+      meetingLink: kind === "appointment" ? meetingLink.trim() || undefined : undefined,
       notes: notes.trim() || undefined,
       completed: eventToEdit?.completed ?? false,
     });
@@ -116,21 +281,20 @@ export const EventModal: React.FC<EventModalProps> = ({
         onClick={onClose}
       />
 
-      <div className="relative w-[calc(100vw-24px)] max-w-lg bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in max-h-[90dvh] overflow-y-auto no-scrollbar text-[#18181b]">
+      <div className="relative w-[calc(100vw-24px)] max-w-lg bg-white border border-[#eef0f6] rounded-[24px] sm:rounded-[32px] p-5 sm:p-7 shadow-2xl z-10 animate-scale-in max-h-[90dvh] overflow-y-auto no-scrollbar text-[#18181b]">
         {/* Header */}
-        <div className="flex items-center justify-between pb-5 border-b border-[#eef0f6]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#ece8fd] text-[#6c63ff] flex items-center justify-center shadow-2xs">
-              <Video className="w-5 h-5" strokeWidth={2} />
-            </div>
-            <div>
-              <h3 className="text-xl font-bold text-[#18181b] tracking-tight">
-                {eventToEdit ? "Editar compromisso" : "Marcar Call / Prazo"}
-              </h3>
-              <p className="text-xs text-[#64748b] mt-0.5">
-                Organize sua agenda e sincronize reuniões com clientes.
-              </p>
-            </div>
+        <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6]">
+          <div>
+            <h3 className="text-xl font-bold text-[#18181b] tracking-tight">
+              {eventToEdit
+                ? "Editar evento"
+                : kind === "block"
+                ? "Bloquear horário"
+                : "Novo compromisso"}
+            </h3>
+            <p className="text-xs text-[#64748b] mt-0.5">
+              Validação anti-conflito automática no servidor em UTC.
+            </p>
           </div>
           <button
             type="button"
@@ -141,163 +305,305 @@ export const EventModal: React.FC<EventModalProps> = ({
           </button>
         </div>
 
-        {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4 pt-4">
-          {/* Tipo de Compromisso */}
+          {!eventToEdit && (
+            <div className="grid grid-cols-2 gap-2 bg-[#f4f5f9] p-1 rounded-full border border-[#eef0f6]">
+              <button
+                type="button"
+                onClick={() => {
+                  setKind("appointment");
+                  if (title === "Horário Bloqueado") setTitle("");
+                }}
+                className={`py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  kind === "appointment"
+                    ? "bg-[#6c63ff] text-white shadow-sm"
+                    : "text-[#64748b]"
+                }`}
+              >
+                <CalendarIcon className="w-3.5 h-3.5" />
+                <span>Compromisso</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setKind("block");
+                  if (!title.trim()) setTitle("Horário Bloqueado");
+                }}
+                className={`py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  kind === "block"
+                    ? "bg-[#18181b] text-white shadow-sm"
+                    : "text-[#64748b]"
+                }`}
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>Bloqueio de Horário</span>
+              </button>
+            </div>
+          )}
+
+          {/* Título */}
           <div>
-            <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-2">
-              Tipo de Evento
+            <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+              {kind === "block" ? "Motivo do Bloqueio *" : "Título do Compromisso *"}
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              {EVENT_TYPES.map((t) => {
-                const Icon = t.icon;
-                const isSelected = type === t.id;
+            <input
+              type="text"
+              required
+              placeholder={
+                kind === "block"
+                  ? "ex: Almoço, Foco, Indisponível"
+                  : "ex: Demonstração SumiOS, Reunião de Alinhamento"
+              }
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-2xl px-4 py-2.5 text-sm text-[#18181b] outline-none"
+            />
+          </div>
+
+          {kind === "appointment" && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                    Contato / Cliente *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nome do cliente"
+                    value={clientName}
+                    onChange={(e) => setClientName(e.target.value)}
+                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-2xl px-4 py-2 text-sm outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                    Vincular Lead (CRM)
+                  </label>
+                  <PillDropdown
+                    label="Sem vínculo"
+                    value={leadId}
+                    align="left"
+                    onChange={(id) => {
+                      setLeadId(id);
+                      const found = crmLeads.find((l) => l.id === id);
+                      if (found && !clientName.trim()) {
+                        setClientName(found.clientName || found.title);
+                      }
+                      if (found?.ownerName && !ownerName.trim()) {
+                        setOwnerName(found.ownerName);
+                      }
+                    }}
+                    className="w-full justify-between"
+                    options={[
+                      { label: "Sem vínculo", value: "" },
+                      ...crmLeads.slice(0, 50).map((l) => ({
+                        label: `${l.clientName || l.title}`,
+                        value: l.id,
+                      })),
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                    Categoria
+                  </label>
+                  <PillDropdown
+                    label={category}
+                    value={category}
+                    align="left"
+                    onChange={setCategory}
+                    className="w-full justify-between"
+                    options={CATEGORIES.map((c) => ({ label: c, value: c }))}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                    Responsável
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="ex: Saullo"
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-2xl px-4 py-2 text-sm outline-none"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Data + Toggle O Dia Todo */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                Data *
+              </label>
+              <DatePicker value={date} onChange={(val) => setDate(val)} />
+            </div>
+            <button
+              type="button"
+              onClick={() => setAllDay((v) => !v)}
+              className={`w-full py-2.5 px-4 rounded-2xl border text-xs font-bold flex items-center justify-between cursor-pointer transition-colors ${
+                allDay
+                  ? "bg-[#f1effe] border-[#6c63ff] text-[#6c63ff]"
+                  : "bg-[#f8f9fc] border-[#eef0f6] text-[#475569]"
+              }`}
+            >
+              <span>O dia todo</span>
+              <span
+                className={`w-8 h-4 rounded-full p-0.5 transition-colors ${
+                  allDay ? "bg-[#6c63ff]" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`block w-3 h-3 rounded-full bg-white transition-transform ${
+                    allDay ? "translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+
+          {/* Horário de Início e Fim (Design System SumiOS) */}
+          {!allDay && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                  Início
+                </label>
+                <SumiosTimePicker value={startTime} onChange={handleStartTimeChange} />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                  Fim
+                </label>
+                <SumiosTimePicker value={endTime} onChange={setEndTime} />
+              </div>
+            </div>
+          )}
+
+          {/* Recorrência estilo Google Calendar */}
+          {!eventToEdit && kind === "appointment" && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div className={recurrence !== "none" ? "sm:col-span-2" : "sm:col-span-3"}>
+                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                  Repetição
+                </label>
+                <PillDropdown
+                  label="Não se repete"
+                  value={recurrence}
+                  align="left"
+                  icon={<Repeat className="w-3.5 h-3.5" />}
+                  onChange={(v) => setRecurrence(v as CalendarRecurrence)}
+                  className="w-full justify-between"
+                  options={RECURRENCE_OPTIONS}
+                />
+              </div>
+              {recurrence !== "none" && (
+                <div>
+                  <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+                    Repetições
+                  </label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={24}
+                    value={recurrenceCount}
+                    onChange={(e) =>
+                      setRecurrenceCount(Math.max(2, Math.min(24, Number(e.target.value) || 2)))
+                    }
+                    className="w-full bg-[#f8f9fc] border border-[#eef0f6] rounded-2xl px-3 py-2 text-xs font-extrabold text-center outline-none"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Cor do Card */}
+          <div>
+            <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
+              Cor do Card
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {EVENT_COLORS.map((c) => {
+                const selected = color === c.hex;
                 return (
                   <button
-                    key={t.id}
+                    key={c.hex}
                     type="button"
-                    onClick={() => setType(t.id as any)}
-                    className={`flex items-center gap-2 p-2.5 rounded-full text-xs font-semibold border transition-all text-left cursor-pointer ${
-                      isSelected
-                        ? "bg-[#6c63ff] text-white border-[#6c63ff] shadow-sm"
-                        : "bg-[#f8f9fc] text-[#475569] border-[#eef0f6] hover:text-[#18181b] hover:border-[#d8dce8]"
+                    title={c.label}
+                    onClick={() => setColor(c.hex)}
+                    className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                      selected ? "scale-110 ring-2 ring-offset-2 ring-[#18181b]" : "hover:scale-105"
                     }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{t.label}</span>
-                  </button>
+                    style={{ backgroundColor: c.hex }}
+                  />
                 );
               })}
             </div>
           </div>
 
-          {/* Título do Evento */}
-          <div>
-            <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-              Assunto / Título *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="ex: Alinhamento de Escopo, Apresentação da Fase 1"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-all"
-            />
-          </div>
-
-          {/* Cliente Associado */}
-          <div>
-            <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-              Cliente / Contato *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="ex: Studio Lumina"
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-all mb-2"
-            />
-            {/* Sugestões rápidas de clientes */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[#94a3b8] mr-1">Sugestões:</span>
-              {CLIENT_SUGGESTIONS.map((c) => (
+          {kind === "appointment" && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider">
+                  Link da Reunião (Opcional)
+                </label>
                 <button
-                  key={c}
                   type="button"
-                  onClick={() => setClientName(c)}
-                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f4f5f9] hover:bg-[#f1effe] text-[#475569] hover:text-[#6c63ff] border border-[#eef0f6] transition-colors cursor-pointer"
+                  onClick={handleGenerateMeet}
+                  className="text-[11px] font-bold text-[#6c63ff] hover:underline flex items-center gap-1 cursor-pointer"
                 >
-                  {c}
+                  <Sparkles className="w-3 h-3" />
+                  <span>Gerar Google Meet</span>
                 </button>
-              ))}
+              </div>
+              <div className="relative">
+                <LinkIcon className="w-3.5 h-3.5 text-[#94a3b8] absolute left-4 top-1/2 -translate-y-1/2" />
+                <input
+                  type="url"
+                  placeholder="https://meet.google.com/..."
+                  value={meetingLink}
+                  onChange={(e) => setMeetingLink(e.target.value)}
+                  className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-2xl pl-10 pr-4 py-2 text-sm outline-none"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Data e Horário */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-                Data *
-              </label>
-              <DatePicker value={date} onChange={setDate} />
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-                Horário *
-              </label>
-              <input
-                type="time"
-                required
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full px-5 py-2.5 text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-all"
-              />
-            </div>
-          </div>
-
-          {/* Link da Call */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider">
-                Link da Reunião (Google Meet / Zoom)
-              </label>
-              <button
-                type="button"
-                onClick={handleGenerateMeet}
-                className="text-[11px] font-bold text-[#6c63ff] hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <Sparkles className="w-3 h-3" />
-                <span>Gerar Meet</span>
-              </button>
-            </div>
-            <div className="relative">
-              <span className="absolute left-5 top-1/2 -translate-y-1/2 text-xs text-[#94a3b8]">
-                <LinkIcon className="w-3.5 h-3.5" />
-              </span>
-              <input
-                type="url"
-                placeholder="https://meet.google.com/abc-defg-hij"
-                value={meetingLink}
-                onChange={(e) => setMeetingLink(e.target.value)}
-                className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-full pl-11 pr-5 py-2.5 text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-all"
-              />
-            </div>
-          </div>
-
-          {/* Notas da Call */}
-          <div>
-            <label className="block text-[12px] font-bold text-[#64748b] uppercase tracking-wider mb-1.5">
-              Pauta ou Observações (Opcional)
+            <label className="block text-[11px] font-bold text-[#64748b] uppercase tracking-wider mb-1">
+              Observações
             </label>
             <textarea
               rows={2}
-              placeholder="ex: Apresentar opções de navegação e colher feedback sobre a tipografia."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-[20px] p-4 text-xs sm:text-sm text-[#18181b] placeholder-[#94a3b8] outline-none transition-all resize-none"
+              className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-2xl px-4 py-2 text-sm outline-none resize-none"
             />
           </div>
 
-          {/* Footer Actions */}
-          <div className="pt-4 border-t border-[#eef0f6] flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between pt-3 border-t border-[#eef0f6]">
             {eventToEdit && onDelete ? (
               <button
                 type="button"
                 onClick={async () => {
                   const ok = await confirm({
-                    title: "Tem certeza?",
-                    description: "Deseja realmente excluir este evento?",
-                    confirmLabel: "Sim, excluir",
+                    title: "Excluir evento?",
+                    description: "Tem certeza que deseja excluir este registro?",
+                    tone: "danger",
+                    confirmLabel: "Excluir",
                   });
                   if (ok) {
                     onDelete(eventToEdit.id);
                     onClose();
                   }
                 }}
-                className="text-xs font-semibold text-red-600 hover:underline flex items-center gap-1.5 px-3 py-2 rounded-full hover:bg-red-50 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50 rounded-full cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Excluir</span>
@@ -307,11 +613,15 @@ export const EventModal: React.FC<EventModalProps> = ({
             )}
 
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={onClose} type="button">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-full bg-[#f4f5f9] text-xs font-bold text-[#64748b] cursor-pointer"
+              >
                 Cancelar
-              </Button>
-              <Button variant="primary" size="sm" type="submit">
-                {eventToEdit ? "Salvar alterações" : "Confirmar agendamento"}
+              </button>
+              <Button type="submit" size="sm" className="rounded-full px-6 py-2 text-xs font-bold">
+                {eventToEdit ? "Salvar alterações" : "Confirmar"}
               </Button>
             </div>
           </div>

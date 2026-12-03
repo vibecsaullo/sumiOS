@@ -8,9 +8,21 @@ import {
   saveCachedEmailMessages,
   applyOverridesToMessages,
 } from "@/lib/email/store";
-import { fetchGoogleInboxMessages } from "@/lib/email/google";
+import { fetchGoogleInboxMessages, syncGoogleHistoryDelta } from "@/lib/email/google";
 import { fetchMicrosoftInboxMessages } from "@/lib/email/microsoft";
 import { EmailFolder, EmailMessage, UserEmailConnection } from "@/lib/email/types";
+import {
+  applyThreadStatesToMessages,
+  cancelSnoozeAndFollowUpOnClientReplyInDb,
+  ensureEmailAccountInDb,
+  getAccountHistoryIdInDb,
+  getFolderCountsFromDb,
+  listAwaitingReplyThreadIdsInDb,
+  listDraftsFromDb,
+  listScheduledEmailsFromDb,
+  updateAccountHistoryIdInDb,
+  wakeDueSnoozedThreadsInDb,
+} from "@/lib/email/repository";
 import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -72,6 +84,64 @@ export async function GET(req: NextRequest) {
     let nextPageToken: string | undefined = undefined;
     let isCachedFallback = false;
 
+    const dbAcc = await ensureEmailAccountInDb(userId, targetAccount);
+    if (dbAcc?.accountId) {
+      await wakeDueSnoozedThreadsInDb(dbAcc.accountId);
+    }
+
+    const counts = dbAcc?.accountId
+      ? await getFolderCountsFromDb(dbAcc.accountId)
+      : { drafts: 0, scheduled: 0, snoozed: 0, awaitingReply: 0 };
+
+    if (folderParam === "scheduled" && dbAcc?.accountId) {
+      const scheduled = await listScheduledEmailsFromDb(dbAcc.accountId, false);
+      const mapped: EmailMessage[] = scheduled.map((s) => ({
+        id: s.id,
+        threadId: s.threadId || s.id,
+        from: conn.emailAddress,
+        to: s.to,
+        cc: s.cc,
+        bcc: s.bcc,
+        subject: s.subject,
+        snippet: s.body.slice(0, 120),
+        body: s.body,
+        bodyHtml: s.bodyHtml,
+        date: new Date(s.scheduledAt).toLocaleString("pt-BR", {
+          day: "2-digit",
+          month: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        scheduledAt: s.scheduledAt,
+        isRead: true,
+        bodyLoaded: true,
+        folder: "scheduled",
+        provider: conn.provider,
+      }));
+      return NextResponse.json({
+        success: true,
+        connected: true,
+        email: targetAccount.email,
+        provider: targetAccount.provider,
+        folder: folderParam,
+        messages: mapped,
+      });
+    }
+
+    if (folderParam === "drafts" && dbAcc?.accountId) {
+      const drafts = await listDraftsFromDb(dbAcc.accountId);
+      if (drafts.length > 0) {
+        return NextResponse.json({
+          success: true,
+          connected: true,
+          email: targetAccount.email,
+          provider: targetAccount.provider,
+          folder: folderParam,
+          messages: drafts,
+        });
+      }
+    }
+
     if (!conn.accessToken.startsWith("mock_")) {
       try {
         if (conn.provider === "google") {
@@ -81,6 +151,35 @@ export async function GET(req: NextRequest) {
         } else {
           const msMsgs = await fetchMicrosoftInboxMessages(conn, 15, folderParam);
           messages = applyOverridesToMessages(conn.emailAddress, folderParam, msMsgs);
+        }
+
+        if (dbAcc?.accountId) {
+          if (conn.provider === "google" && folderParam === "inbox") {
+            try {
+              const prevHist = await getAccountHistoryIdInDb(dbAcc.accountId);
+              const delta = await syncGoogleHistoryDelta(conn, prevHist);
+              if (delta.latestHistoryId) {
+                await updateAccountHistoryIdInDb(dbAcc.accountId, delta.latestHistoryId);
+              }
+            } catch {}
+          }
+          await cancelSnoozeAndFollowUpOnClientReplyInDb(
+            dbAcc.accountId,
+            conn.emailAddress,
+            messages
+          );
+          messages = await applyThreadStatesToMessages(dbAcc.accountId, messages);
+          if (folderParam === "snoozed") {
+            messages = messages.filter((m) => Boolean(m.snoozedUntil));
+          } else if (folderParam === "awaiting_reply") {
+            const awaitingSet = await listAwaitingReplyThreadIdsInDb(dbAcc.accountId);
+            messages = messages.filter((m) =>
+              awaitingSet.has(m.threadId || m.id) || Boolean(m.followUpIfNoReplyAt)
+            );
+          } else if (folderParam === "inbox") {
+            messages = messages.filter((m) => !m.snoozedUntil && m.folder !== "spam");
+          }
+          messages.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
         }
 
         // Persistir no cache em disco (.email_cache/<email>_<folder>.json)
@@ -121,6 +220,7 @@ export async function GET(req: NextRequest) {
       folder: folderParam,
       messages,
       nextPageToken,
+      counts,
     });
   } catch (err: any) {
     console.error("Erro ao listar e-mails:", err);

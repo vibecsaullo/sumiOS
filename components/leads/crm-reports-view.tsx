@@ -18,6 +18,7 @@ import {
   Pencil,
   Check,
   Calendar,
+  RefreshCw,
 } from "lucide-react";
 import type { Column, CrmActivity, CrmDeal, CrmTimelineEvent, Lead } from "./types";
 import {
@@ -27,10 +28,20 @@ import {
 } from "@/lib/leads/crm-store";
 import {
   computeCrmReport,
+  type CrmReportResult,
   type DrillDownItem,
   type KpiMetric,
   type ReportFilters,
 } from "@/lib/leads/reports-engine";
+import {
+  getWorkspaceYearMonth,
+  isCurrentYearMonth,
+  isFutureYearMonth,
+} from "@/lib/leads/report-period";
+import {
+  exportCrmReportCsv,
+  exportCrmReportPdf,
+} from "@/lib/leads/reports-export";
 
 interface CrmReportsViewProps {
   leads: Lead[];
@@ -47,10 +58,22 @@ function formatBRL(val: number): string {
   }).format(val || 0);
 }
 
-const DeltaBadge: React.FC<{ deltaPct: number | null; invertGood?: boolean }> = ({
-  deltaPct,
-  invertGood = false,
-}) => {
+const DeltaBadge: React.FC<{
+  deltaPct: number | null;
+  isNew?: boolean;
+  invertGood?: boolean;
+}> = ({ deltaPct, isNew = false, invertGood = false }) => {
+  if (isNew) {
+    return (
+      <span
+        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+          invertGood ? "bg-red-50 text-red-600" : "bg-[#f1effe] text-[#6c63ff]"
+        }`}
+      >
+        Novo
+      </span>
+    );
+  }
   if (deltaPct === null) return null;
   const isZero = deltaPct === 0;
   const isPositive = deltaPct > 0;
@@ -81,11 +104,11 @@ const DeltaBadge: React.FC<{ deltaPct: number | null; invertGood?: boolean }> = 
 };
 
 export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }) => {
-  const now = new Date();
+  const initialYm = getWorkspaceYearMonth();
   const [filters, setFilters] = useState<ReportFilters>({
     mode: "month",
-    year: now.getFullYear(),
-    month: now.getMonth(),
+    year: initialYm.year,
+    month: initialYm.month,
     owner: "all",
     funnel: "all",
     channel: "all",
@@ -95,6 +118,8 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
   const [activities, setActivities] = useState<CrmActivity[]>([]);
   const [timeline, setTimeline] = useState<CrmTimelineEvent[]>([]);
   const [goalsByMonth, setGoalsByMonth] = useState<Record<string, number>>({});
+  const [serverReport, setServerReport] = useState<CrmReportResult | null>(null);
+  const [recalculating, setRecalculating] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
   const [drillDown, setDrillDown] = useState<{
@@ -109,6 +134,12 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
     setActivities(loadCrmActivities());
     setTimeline(loadCrmTimeline());
     try {
+      const financeGoalRaw = localStorage.getItem("@sumios:finance-goal-v2");
+      const parsedFinanceGoal = financeGoalRaw ? parseInt(financeGoalRaw, 10) : NaN;
+      if (Number.isFinite(parsedFinanceGoal) && parsedFinanceGoal > 0) {
+        setGoalsByMonth((prev) => ({ ...prev, [monthKey]: parsedFinanceGoal }));
+        return;
+      }
       const rawGoals = localStorage.getItem(GOALS_KEY);
       if (rawGoals) setGoalsByMonth(JSON.parse(rawGoals));
     } catch {}
@@ -123,7 +154,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
 
   const currentGoal = goalsByMonth[monthKey] ?? 20000;
 
-  const report = useMemo(
+  const localFallbackReport = useMemo(
     () =>
       computeCrmReport({
         leads,
@@ -137,6 +168,58 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
     [leads, columns, deals, activities, timeline, filters, currentGoal]
   );
 
+  const fetchServerReport = React.useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({
+        mode: filters.mode,
+        year: String(filters.year),
+        month: String(filters.month),
+        ownerId: filters.owner,
+        funnel: filters.funnel,
+        channel: filters.channel,
+      });
+      const res = await fetch(`/api/leads/reports?${qs.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data?.report) {
+          setServerReport(data.report as CrmReportResult);
+        }
+      }
+    } catch {}
+  }, [filters]);
+
+  useEffect(() => {
+    void fetchServerReport();
+  }, [fetchServerReport, leads.length, columns.length]);
+
+  const report = serverReport || localFallbackReport;
+
+  const handleRecalculateSnapshot = async () => {
+    setRecalculating(true);
+    try {
+      const res = await fetch("/api/leads/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: filters.mode,
+          year: filters.year,
+          month: filters.month,
+          ownerId: filters.owner,
+          funnel: filters.funnel,
+          channel: filters.channel,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data?.report) {
+          setServerReport(data.report as CrmReportResult);
+        }
+      }
+    } finally {
+      setRecalculating(false);
+    }
+  };
+
   const handlePrevMonth = () => {
     const d = new Date(filters.year, filters.month - 1, 1);
     setFilters((f) => ({
@@ -147,8 +230,14 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
     }));
   };
 
+  const isAtCurrentOrFutureMonth =
+    filters.mode === "month" &&
+    (isCurrentYearMonth(filters.year, filters.month) ||
+      isFutureYearMonth(filters.year, filters.month));
+
   const handleNextMonth = () => {
     const d = new Date(filters.year, filters.month + 1, 1);
+    if (isFutureYearMonth(d.getFullYear(), d.getMonth())) return;
     setFilters((f) => ({
       ...f,
       mode: "month",
@@ -157,7 +246,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
     }));
   };
 
-  const handleSaveGoal = () => {
+  const handleSaveGoal = async () => {
     const val = parseFloat(goalDraft.replace(/\D/g, "")) || 0;
     const next = { ...goalsByMonth, [monthKey]: val };
     setGoalsByMonth(next);
@@ -165,57 +254,28 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
       localStorage.setItem(GOALS_KEY, JSON.stringify(next));
     } catch {}
     setEditingGoal(false);
+
+    try {
+      await fetch("/api/leads/goals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          yearMonth: monthKey,
+          amountReais: val,
+          ownerId: filters.owner,
+          funnel: filters.funnel,
+        }),
+      });
+      await fetchServerReport();
+    } catch {}
   };
 
   const handleExportCsv = () => {
-    const rows: string[][] = [
-      ["Tipo", "Título", "Detalhe", "Valor (R$)", "Data", "Responsável", "Status"],
-      ...report.closedRevenue.items.map((i) => [
-        "Venda Ganha",
-        i.title,
-        i.subtitle,
-        String(i.value ?? 0),
-        i.date || "",
-        i.owner || "",
-        i.statusLabel || "",
-      ]),
-      ...report.openPipeline.items.map((i) => [
-        "Pipeline Aberto",
-        i.title,
-        i.subtitle,
-        String(i.value ?? 0),
-        i.date || "",
-        i.owner || "",
-        i.statusLabel || "",
-      ]),
-      ...report.leadsArrived.items.map((i) => [
-        "Lead Recebido",
-        i.title,
-        i.subtitle,
-        String(i.value ?? 0),
-        i.date || "",
-        i.owner || "",
-        i.statusLabel || "",
-      ]),
-    ];
-
-    const csvContent =
-      "\uFEFF" +
-      rows
-        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";"))
-        .join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `sumios-relatorio-crm-${monthKey}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportCrmReportCsv(report, filters);
   };
 
   const handleExportPdf = () => {
-    window.print();
+    exportCrmReportPdf(report, filters);
   };
 
   const renderKpiCard = (
@@ -228,18 +288,22 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
     <button
       type="button"
       onClick={() => setDrillDown({ title: label, items: metric.items })}
-      className="text-left bg-white border border-[#eef0f6] hover:border-[#6c63ff]/50 rounded-[22px] p-4 sm:p-5 shadow-sm transition-all cursor-pointer group flex flex-col justify-between"
+      className="min-w-0 text-left bg-white border border-[#eef0f6] hover:border-[#6c63ff]/50 rounded-[22px] p-3.5 sm:p-5 shadow-sm transition-all cursor-pointer group flex flex-col justify-between"
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] group-hover:text-[#6c63ff] transition-colors">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] group-hover:text-[#6c63ff] transition-colors truncate">
           {label}
         </span>
-        <DeltaBadge deltaPct={metric.deltaPct} invertGood={invertGood} />
+        <DeltaBadge
+          deltaPct={metric.deltaPct}
+          isNew={metric.isNew}
+          invertGood={invertGood}
+        />
       </div>
-      <div className="font-display text-[26px] sm:text-[30px] font-extrabold text-[#18181b] tracking-[-0.03em] leading-tight my-1.5">
+      <div className="font-display text-[20px] sm:text-[26px] xl:text-[30px] font-extrabold text-[#18181b] tracking-[-0.03em] leading-tight my-1.5 tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
         {formattedValue}
       </div>
-      <span className="text-[11.5px] text-[#64748b] font-medium">{subtitle}</span>
+      <span className="text-[11.5px] text-[#64748b] font-medium truncate">{subtitle}</span>
     </button>
   );
 
@@ -266,25 +330,74 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
               <button
                 type="button"
                 onClick={handleNextMonth}
-                title="Próximo mês"
-                className="w-8 h-8 rounded-full hover:bg-white text-[#475569] flex items-center justify-center cursor-pointer"
+                disabled={isAtCurrentOrFutureMonth}
+                title={
+                  isAtCurrentOrFutureMonth
+                    ? "Relatórios futuros não são permitidos"
+                    : "Próximo mês"
+                }
+                className="w-8 h-8 rounded-full hover:bg-white text-[#475569] flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border ${
+                report.consolidationStatus === "closed"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200"
+              }`}
+              title={
+                report.snapshotMeta?.fromSnapshot && report.snapshotMeta.generatedAt
+                  ? `Snapshot congelado em ${new Date(
+                      report.snapshotMeta.generatedAt
+                    ).toLocaleString("pt-BR")}`
+                  : undefined
+              }
+            >
+              {report.consolidationStatus === "closed"
+                ? report.snapshotMeta?.fromSnapshot
+                  ? "Consolidado (Snapshot)"
+                  : "Consolidado (Fechado)"
+                : "Em andamento (Parcial)"}
+            </span>
+
+            {report.consolidationStatus === "closed" && (
+              <button
+                type="button"
+                onClick={() => void handleRecalculateSnapshot()}
+                disabled={recalculating}
+                title="Recalcular snapshot administrativo deste mês fechado"
+                className="p-1.5 rounded-full bg-[#f8f9fc] border border-[#eef0f6] hover:border-[#6c63ff] text-[#64748b] hover:text-[#6c63ff] transition-colors cursor-pointer disabled:opacity-50 print:hidden"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${recalculating ? "animate-spin" : ""}`}
+                />
+              </button>
+            )}
+
             <select
               aria-label="Selecionar mês"
-              value={filters.month}
-              onChange={(e) =>
+              value={filters.mode === "last30" ? "" : filters.month}
+              onChange={(e) => {
+                const nextMonth = Number(e.target.value);
+                if (Number.isNaN(nextMonth) || isFutureYearMonth(filters.year, nextMonth)) return;
                 setFilters((f) => ({
                   ...f,
                   mode: "month",
-                  month: Number(e.target.value),
-                }))
-              }
-              className="bg-[#f8f9fc] border border-[#eef0f6] rounded-full px-3 py-2 text-xs font-bold text-[#18181b] outline-none"
+                  month: nextMonth,
+                }));
+              }}
+              className={`bg-[#f8f9fc] border border-[#eef0f6] rounded-full px-3 py-2 text-xs font-bold outline-none ${
+                filters.mode === "last30" ? "text-[#94a3b8]" : "text-[#18181b]"
+              }`}
             >
+              {filters.mode === "last30" && (
+                <option value="" disabled>
+                  Mês (30d ativos)
+                </option>
+              )}
               {[
                 "Janeiro",
                 "Fevereiro",
@@ -299,7 +412,11 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
                 "Novembro",
                 "Dezembro",
               ].map((mName, idx) => (
-                <option key={mName} value={idx}>
+                <option
+                  key={mName}
+                  value={idx}
+                  disabled={isFutureYearMonth(filters.year, idx)}
+                >
                   {mName}
                 </option>
               ))}
@@ -308,14 +425,21 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
             <input
               type="number"
               aria-label="Selecionar ano"
+              max={initialYm.year}
               value={filters.year}
-              onChange={(e) =>
+              onChange={(e) => {
+                const rawYear = Number(e.target.value) || initialYm.year;
+                const clampedYear = Math.min(rawYear, initialYm.year);
+                const clampedMonth = isFutureYearMonth(clampedYear, filters.month)
+                  ? initialYm.month
+                  : filters.month;
                 setFilters((f) => ({
                   ...f,
                   mode: "month",
-                  year: Number(e.target.value) || now.getFullYear(),
-                }))
-              }
+                  year: clampedYear,
+                  month: clampedMonth,
+                }));
+              }}
               className="w-20 bg-[#f8f9fc] border border-[#eef0f6] rounded-full px-3 py-2 text-xs font-bold text-[#18181b] outline-none"
             />
 
@@ -366,9 +490,12 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
             className="bg-[#f8f9fc] border border-[#eef0f6] rounded-xl px-3 py-2 text-xs font-semibold text-[#18181b] outline-none"
           >
             <option value="all">Responsável: Todos</option>
-            {report.availableOwners.map((o) => (
-              <option key={o} value={o}>
-                {o}
+            {(report.availableOwnerOptions
+              ? report.availableOwnerOptions
+              : report.availableOwners.map((o) => ({ id: o, name: o }))
+            ).map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
               </option>
             ))}
           </select>
@@ -392,9 +519,12 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
             className="bg-[#f8f9fc] border border-[#eef0f6] rounded-xl px-3 py-2 text-xs font-semibold text-[#18181b] outline-none"
           >
             <option value="all">Canal de Origem: Todos</option>
-            {report.availableChannels.map((ch) => (
-              <option key={ch} value={ch}>
-                {ch}
+            {(report.availableChannelOptions
+              ? report.availableChannelOptions
+              : report.availableChannels.map((ch) => ({ key: ch, label: ch }))
+            ).map((ch) => (
+              <option key={ch.key} value={ch.key}>
+                {ch.label}
               </option>
             ))}
           </select>
@@ -403,7 +533,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
 
       {/* ── BLOCO 1: FINANCEIRO E RECEITA ── */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#18181b] flex items-center gap-2">
             <Target className="w-4 h-4 text-[#6c63ff]" />
             <span>Bloco 1 · Financeiro e Receita</span>
@@ -421,48 +551,19 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
             `Anterior: ${formatBRL(report.closedRevenue.prevValue)}`
           )}
 
-          {/* Meta do Mês (Editável) */}
+          {/* Meta do Mês (Sincronizada com Financeiro - Somente Leitura) */}
           <div className="bg-[#f1effe] border border-[#6c63ff]/20 rounded-[22px] p-4 sm:p-5 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#4c1d95]">
                 Meta do Mês ({report.goalAttainmentPct}%)
               </span>
-              {!editingGoal ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGoalDraft(String(currentGoal));
-                    setEditingGoal(true);
-                  }}
-                  title="Definir meta do mês"
-                  className="p-1 rounded-lg hover:bg-white/60 text-[#6c63ff] cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSaveGoal}
-                  className="p-1 rounded-lg bg-[#6c63ff] text-white cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-[#6c63ff]">
+                Via Financeiro
+              </span>
             </div>
-            {editingGoal ? (
-              <input
-                type="number"
-                value={goalDraft}
-                onChange={(e) => setGoalDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSaveGoal()}
-                className="bg-white border border-[#6c63ff] rounded-xl px-3 py-1.5 text-lg font-extrabold text-[#18181b] my-1.5 outline-none"
-                autoFocus
-              />
-            ) : (
-              <div className="font-display text-[26px] sm:text-[30px] font-extrabold text-[#18181b] tracking-[-0.03em] leading-tight my-1.5">
-                {formatBRL(report.monthlyGoal)}
-              </div>
-            )}
+            <div className="font-display text-[26px] sm:text-[30px] font-extrabold text-[#18181b] tracking-[-0.03em] leading-tight my-1.5">
+              {formatBRL(report.monthlyGoal)}
+            </div>
             <div className="w-full h-2 rounded-full bg-white/80 overflow-hidden">
               <div
                 className="h-full bg-[#6c63ff] rounded-full transition-all"

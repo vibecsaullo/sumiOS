@@ -31,6 +31,8 @@ export interface WhatsAppMessage {
   _ts?: number;
   status: "pending" | "sent" | "delivered" | "read" | "failed";
   errorText?: string;
+  messageKind?: "whatsapp" | "internal_note" | "system";
+  isInternalNote?: boolean;
   deleted?: boolean;
   deletedScope?: WhatsAppDeletedScope;
   deletedAt?: string;

@@ -14,7 +14,12 @@ import {
   Check,
   GripVertical,
   BarChart3,
+  SlidersHorizontal,
+  MessageSquare,
+  Paperclip,
+  ChevronRight,
 } from "lucide-react";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudio/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,10 +73,12 @@ const DEFAULT_COLUMNS: Column[] = [
 const DEFAULT_LEADS: Lead[] = [];
 
 export default function LeadsPage() {
+  const { profile } = useAuthProfile();
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS);
   const [leads, setLeads] = useState<Lead[]>(DEFAULT_LEADS);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<"pipeline" | "reports">("pipeline");
+  const [showFilters, setShowFilters] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("todos");
 
@@ -530,30 +537,93 @@ export default function LeadsPage() {
     }
   };
 
+  const cardPastelThemes = [
+    { bg: "#dbeafe", border: "#bfdbfe", accent: "#2563eb" },
+    { bg: "#ede9fe", border: "#ddd6fe", accent: "#6c63ff" },
+    { bg: "#ffedd5", border: "#fed7aa", accent: "#ea580c" },
+    { bg: "#ffe4e6", border: "#fecdd3", accent: "#e11d48" },
+    { bg: "#d1fae5", border: "#a7f3d0", accent: "#059669" },
+    { bg: "#cffafe", border: "#a5f3fc", accent: "#0891b2" },
+  ];
+
   return (
-    <div className="space-y-8 pb-12 select-none">
-      {/* 1. Header & Quick Actions */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
-        <div>
-          <span className="text-[11.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
-            PIPELINE COMERCIAL
-          </span>
-          <h1 className="text-[34px] font-extrabold tracking-[-0.035em] text-[#18181b] leading-tight font-display mt-0.5">
-            Leads
-          </h1>
-          <p className="text-[#64748b] text-[15px] font-medium mt-1">
-            Quem te procurou, e no que deu
-          </p>
+    <div className="space-y-4 pb-12 select-none">
+      {/* 1. Barra Superior Unificada — Valores, Temperatura e Ações */}
+      <div className="bg-white border border-[#eef0f6] rounded-[24px] px-4 sm:px-6 py-3.5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        {/* Esquerda: Título + Valores e Temperatura */}
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+          <div className="pr-2">
+            <span className="text-[10.5px] font-bold uppercase tracking-widest text-[#94a3b8]">
+              PIPELINE COMERCIAL
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[#18181b] leading-tight font-display">
+              Leads
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 sm:gap-5 sm:pl-4 sm:border-l border-[#eef0f6]">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                Em jogo
+              </p>
+              <p className="text-base sm:text-lg font-extrabold text-[#18181b] leading-tight">
+                {formatBRL(metrics.emJogoSum)}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                Fechou no mês
+              </p>
+              <p className="text-base sm:text-lg font-extrabold text-[#16a34a] leading-tight">
+                {formatBRL(metrics.fechouSum)}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                Conversão
+              </p>
+              <p className="text-base sm:text-lg font-extrabold text-[#6c63ff] leading-tight">
+                {metrics.taxaFechamento}
+              </p>
+            </div>
+
+            <div className="flex flex-col">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8] flex items-center gap-1">
+                <Flame className="w-3 h-3 text-[#ff6b3d]" />
+                <span>Temperatura</span>
+              </p>
+              <div className="mt-0.5">
+                {metrics.tempVariant === "mint" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#d8f3e5] text-[#14532d] inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] animate-pulse" />
+                    {metrics.tempText}
+                  </span>
+                ) : metrics.tempVariant === "ice" ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#cff0f8] text-[#0c4a6e] inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0284c7]" />
+                    {metrics.tempText}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f4f5f9] text-[#64748b]">
+                    {metrics.tempText}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-          <div className="inline-flex items-center bg-[#f4f5f9] border border-[#eef0f6] rounded-full p-1">
+        {/* Direita: Abas, Filtros, + Criar lead e Enviar */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <div className="inline-flex items-center bg-[#f4f5f9] border border-[#eef0f6] rounded-xl p-1">
             <button
               type="button"
               onClick={() => setActiveTab("pipeline")}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === "pipeline"
-                  ? "bg-white text-[#18181b] shadow-sm"
+                  ? "bg-white text-[#18181b] shadow-2xs"
                   : "text-[#64748b] hover:text-[#18181b]"
               }`}
             >
@@ -563,9 +633,9 @@ export default function LeadsPage() {
             <button
               type="button"
               onClick={() => setActiveTab("reports")}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === "reports"
-                  ? "bg-[#6c63ff] text-white shadow-sm"
+                  ? "bg-[#6c63ff] text-white shadow-2xs"
                   : "text-[#64748b] hover:text-[#18181b]"
               }`}
             >
@@ -574,25 +644,43 @@ export default function LeadsPage() {
             </button>
           </div>
 
-          <Button
-            variant="primary"
-            icon={<Plus className="w-4 h-4 text-white" strokeWidth={2.4} />}
+          {activeTab === "pipeline" && (
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                showFilters || searchQuery || sourceFilter !== "todos"
+                  ? "bg-[#f1effe] border-[#6c63ff]/40 text-[#6c63ff]"
+                  : "bg-white border-[#eef0f6] text-[#475569] hover:text-[#18181b]"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filtros</span>
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={() => {
               setEditingLead(null);
               setTargetColumnId(sortedColumns[0]?.id || "chegou");
               setIsLeadModalOpen(true);
             }}
+            className="px-4 py-2 rounded-xl bg-[#18181b] hover:bg-[#27272a] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
           >
-            Novo lead
-          </Button>
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
+            <span>Criar lead</span>
+          </button>
 
-          <Button
-            variant="secondary"
-            icon={<Send className="w-4 h-4 text-[#475569]" strokeWidth={1.8} />}
+          <button
+            type="button"
             onClick={() => setIsSendModalOpen(true)}
+            title="Enviar para o cliente"
+            className="px-3.5 py-2 rounded-xl bg-[#f4f5f9] hover:bg-[#e2e8f0] text-[#475569] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            Enviar para o cliente
-          </Button>
+            <Send className="w-3.5 h-3.5" strokeWidth={1.8} />
+            <span className="hidden sm:inline">Enviar</span>
+          </button>
         </div>
       </div>
 
@@ -600,117 +688,47 @@ export default function LeadsPage() {
         <CrmReportsView leads={leads} columns={sortedColumns} />
       ) : (
         <>
-      {/* 2. Barra de 4 Métricas Horizontais (Cards Brancos e Pastéis no Modo Claro) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* EM JOGO */}
-        <div className="bg-white border border-[#eef0f6] rounded-[24px] p-5 shadow-sm flex flex-col justify-between">
-          <span className="text-[11.5px] font-bold uppercase tracking-wider text-[#94a3b8]">
-            EM JOGO
-          </span>
-          <div className="font-display text-[32px] sm:text-[34px] font-extrabold text-[#18181b] tracking-[-0.035em] leading-tight my-1.5">
-            {formatBRL(metrics.emJogoSum)}
+      {/* 2. Barra de Filtros Expansível */}
+      {(showFilters || searchQuery || sourceFilter !== "todos") && (
+        <div className="bg-white border border-[#eef0f6] rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 animate-scale-in">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[240px] max-w-md">
+            <Input
+              isSearch
+              placeholder="Buscar oportunidade, cliente ou nota..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
           </div>
-          <span className="text-xs text-[#64748b] font-semibold">
-            {metrics.openCount} em conversa
-          </span>
-        </div>
 
-        {/* FECHOU ESTE MÊS */}
-        <div className="bg-[#d8f3e5] border border-[#bbf0d4] rounded-[24px] p-5 shadow-sm flex flex-col justify-between text-[#14532d]">
-          <span className="text-[11.5px] font-bold uppercase tracking-wider opacity-80">
-            FECHOU ESTE MÊS
-          </span>
-          <div className="font-display text-[32px] sm:text-[34px] font-extrabold tracking-[-0.035em] leading-tight my-1.5">
-            {formatBRL(metrics.fechouSum)}
+          <div className="flex items-center gap-2 flex-wrap">
+            <PillDropdown
+              label="Origem do lead"
+              value={sourceFilter}
+              onChange={setSourceFilter}
+              options={[
+                { label: "Todas as origens", value: "todos" },
+                { label: "WhatsApp", value: "whatsapp" },
+                { label: "Instagram", value: "instagram" },
+                { label: "Indicação", value: "indicação" },
+                { label: "LinkedIn", value: "linkedin" },
+                { label: "Site", value: "site" },
+              ]}
+            />
+
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => {
+                setEditingColumn(null);
+                setIsColumnModalOpen(true);
+              }}
+            >
+              Nova etapa
+            </Button>
           </div>
-          <span className="text-xs font-semibold opacity-85">
-            {metrics.closedCount} {metrics.closedCount === 1 ? "cliente" : "clientes"}
-          </span>
         </div>
-
-        {/* TAXA DE FECHAMENTO */}
-        <div className="bg-[#ece8fd] border border-[#ddd6fe] rounded-[24px] p-5 shadow-sm flex flex-col justify-between text-[#1e1b4b]">
-          <span className="text-[11.5px] font-bold uppercase tracking-wider opacity-80">
-            TAXA DE FECHAMENTO
-          </span>
-          <div className="font-display text-[32px] sm:text-[34px] font-extrabold tracking-[-0.035em] leading-tight my-1.5">
-            {metrics.taxaFechamento}
-          </div>
-          <span className="text-xs font-semibold opacity-80 truncate">
-            {metrics.taxaFechamento === "—"
-              ? "poucas decisões ainda"
-              : "conversão média"}
-          </span>
-        </div>
-
-        {/* TEMPERATURA */}
-        <div className="bg-white border border-[#eef0f6] rounded-[24px] p-5 shadow-sm flex flex-col justify-between">
-          <span className="text-[11.5px] font-bold uppercase tracking-wider text-[#94a3b8] flex items-center gap-1.5">
-            <Flame className="w-3.5 h-3.5 text-[#ff6b3d]" />
-            TEMPERATURA
-          </span>
-          <div className="my-2 flex items-center">
-            {metrics.tempVariant === "mint" ? (
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#d8f3e5] text-[#14532d] inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#16a34a] animate-pulse" />
-                {metrics.tempText}
-              </span>
-            ) : metrics.tempVariant === "ice" ? (
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#cff0f8] text-[#0c4a6e] inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#0284c7]" />
-                {metrics.tempText}
-              </span>
-            ) : (
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#f4f5f9] text-[#64748b]">
-                {metrics.tempText}
-              </span>
-            )}
-          </div>
-          <span className="text-xs text-[#64748b] font-semibold">
-            {metrics.openCount} {metrics.openCount === 1 ? "conversa aberta" : "conversas abertas"}
-          </span>
-        </div>
-      </section>
-
-      {/* 3. Filtros Rápidos & Busca */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-2.5 flex-1 min-w-[260px] max-w-md">
-          <Input
-            isSearch
-            placeholder="Buscar oportunidade, cliente ou nota..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <PillDropdown
-            label="Origem do lead"
-            value={sourceFilter}
-            onChange={setSourceFilter}
-            options={[
-              { label: "Todas as origens", value: "todos" },
-              { label: "WhatsApp", value: "whatsapp" },
-              { label: "Instagram", value: "instagram" },
-              { label: "Indicação", value: "indicação" },
-              { label: "LinkedIn", value: "linkedin" },
-              { label: "Site", value: "site" },
-            ]}
-          />
-
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => {
-              setEditingColumn(null);
-              setIsColumnModalOpen(true);
-            }}
-          >
-            Nova etapa
-          </Button>
-        </div>
-      </div>
+      )}
 
       {/* 4. Pipeline Kanban 100% Dinâmico com Drag & Drop e Arrastar Horizontal */}
       <section
@@ -719,7 +737,7 @@ export default function LeadsPage() {
         onMouseMove={handlePanMouseMove}
         onMouseUp={stopPanning}
         onMouseLeave={stopPanning}
-        className={`flex gap-4 overflow-x-auto pb-8 pt-2 no-scrollbar items-start min-h-[480px] ${
+        className={`flex gap-4 overflow-x-auto snap-x snap-mandatory sm:snap-none pb-8 pt-2 no-scrollbar items-start min-h-[480px] ${
           isPanning ? "cursor-grabbing select-none" : "cursor-grab"
         }`}
       >
@@ -751,21 +769,30 @@ export default function LeadsPage() {
                 title="Arraste para reordenar esta etapa"
                 className="flex items-center justify-between pb-1 px-1 relative cursor-grab active:cursor-grabbing group/colhead"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <GripVertical className="w-3.5 h-3.5 text-[#94a3b8] group-hover/colhead:text-[#6c63ff] shrink-0 transition-colors" />
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs"
-                    style={{ backgroundColor: column.dotColor }}
-                  />
-                  <h3 className="text-[15px] font-extrabold text-[#18181b] tracking-tight truncate">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ChevronRight className="w-3.5 h-3.5 text-[#18181b] shrink-0" />
+                  <h3 className="text-[14.5px] font-bold text-[#18181b] tracking-tight truncate">
                     {column.title}
                   </h3>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[12px] font-bold px-2.5 py-0.5 rounded-full bg-white text-[#475569] border border-[#eef0f6] shadow-2xs">
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white text-[#475569] border border-[#eef0f6] shrink-0">
                     {colLeads.length}
                   </span>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingLead(null);
+                      setTargetColumnId(column.id);
+                      setIsLeadModalOpen(true);
+                    }}
+                    title="Adicionar lead nesta etapa"
+                    className="w-7 h-7 rounded-full hover:bg-black/5 text-[#475569] hover:text-[#18181b] flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
 
                   {/* Dropdown de Configuração da Coluna */}
                   <div className="relative">
@@ -874,8 +901,17 @@ export default function LeadsPage() {
                     </button>
                   </div>
                 ) : (
-                  colLeads.map((lead) => {
+                  colLeads.map((lead, leadIdx) => {
                     const isSelected = selectedLeadIds.includes(lead.id);
+                    const theme = cardPastelThemes[(colIndex + leadIdx) % cardPastelThemes.length];
+                    const progressPct = Math.min(
+                      100,
+                      Math.max(15, Math.round(((colIndex + 1) / Math.max(1, sortedColumns.length)) * 100))
+                    );
+                    const filledDots = Math.max(1, Math.round((progressPct / 100) * 10));
+                    const ownerAvatar = profile?.avatar_url || null;
+                    const ownerInitial = (profile?.full_name || "S").charAt(0).toUpperCase();
+
                     return (
                     <div
                       key={lead.id}
@@ -886,64 +922,100 @@ export default function LeadsPage() {
                         setTargetColumnId(column.id);
                         setIsLeadModalOpen(true);
                       }}
-                      className={`bg-white border rounded-[18px] p-4 cursor-grab active:cursor-grabbing transition-all duration-200 group shadow-2xs hover:shadow-md relative ${
+                      style={{
+                        backgroundColor: theme.bg,
+                        borderColor: isSelected ? "#6c63ff" : theme.border,
+                      }}
+                      className={`border rounded-[18px] p-3.5 cursor-grab active:cursor-grabbing transition-all duration-200 group hover:shadow-md relative ${
                         draggingLeadId === lead.id ? "opacity-40 scale-95" : ""
                       } ${
-                        isSelected
-                          ? "border-[#6c63ff] bg-[#f1effe]/50 ring-1 ring-[#6c63ff]/30"
-                          : "border-[#eef0f6] hover:border-[#6c63ff]/40"
+                        isSelected ? "ring-2 ring-[#6c63ff]/40" : ""
                       }`}
                     >
-                      {/* Topo do Card: Título e Valor */}
+                      {/* Topo do Card: #Tags brancas + botão de seleção */}
                       <div className="flex justify-between items-start gap-2">
-                        <div className="flex items-start gap-2 min-w-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleLeadSelection(lead.id);
-                            }}
-                            title={isSelected ? "Desmarcar" : "Selecionar"}
-                            className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
-                              isSelected
-                                ? "bg-[#6c63ff] border-[#6c63ff] text-white"
-                                : selectedLeadIds.length > 0
-                                ? "border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
-                                : "hidden group-hover:flex border-[#cbd5e1] bg-white text-transparent hover:border-[#6c63ff]"
-                            }`}
-                          >
-                            <Check className="w-2.5 h-2.5" strokeWidth={2.5} />
-                          </button>
-                          <h4 className="text-[14.5px] font-bold text-[#18181b] group-hover:text-[#6c63ff] transition-colors leading-snug">
-                            {lead.title}
-                          </h4>
+                        <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                          <span className="px-2 py-0.5 rounded-full bg-white/90 text-[#334155] text-[10.5px] font-semibold">
+                            #{lead.source || "lead"}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white/90 text-[#334155] text-[10.5px] font-semibold">
+                            #{lead.clientName.split(" ")[0] || "cliente"}
+                          </span>
                         </div>
-                        <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] shrink-0">
-                          {formatBRL(lead.value)}
-                        </span>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleLeadSelection(lead.id);
+                          }}
+                          title={isSelected ? "Desmarcar" : "Selecionar"}
+                          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                            isSelected
+                              ? "bg-[#6c63ff] text-white"
+                              : "bg-white/75 hover:bg-white text-[#475569]"
+                          }`}
+                        >
+                          {isSelected ? (
+                            <Check className="w-3 h-3" strokeWidth={2.5} />
+                          ) : (
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                       </div>
 
-                      {/* Nome do Cliente */}
-                      <p className="text-[13px] text-[#475569] mt-1 font-semibold">
-                        {lead.clientName}
+                      {/* Título e Observação */}
+                      <h4 className="text-[14px] font-bold text-[#18181b] leading-snug mt-2">
+                        {lead.title}
+                      </h4>
+                      <p className="text-[11.5px] text-[#475569] mt-1 font-medium line-clamp-2 leading-relaxed">
+                        {lead.notes ? `Observação: ${lead.notes}` : lead.clientName}
                       </p>
 
-                      {/* Notas de apoio rápidas se houver */}
-                      {lead.notes && (
-                        <p className="text-[11.5px] text-[#64748b] mt-2 line-clamp-2 leading-relaxed">
-                          {lead.notes}
-                        </p>
-                      )}
+                      {/* Barra de Progresso com bolinhas */}
+                      <div className="mt-3">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-[#334155] mb-1.5">
+                          <span>Progresso</span>
+                          <span>{progressPct}%</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {Array.from({ length: 10 }).map((_, dotIdx) => (
+                            <span
+                              key={dotIdx}
+                              className="w-2.5 h-2.5 rounded-full transition-colors"
+                              style={{
+                                backgroundColor:
+                                  dotIdx < filledDots ? theme.accent : "rgba(15, 23, 42, 0.12)",
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
 
-                      {/* Base: Origem do Lead e Tag de Atualização */}
-                      <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[#eef0f6] text-[11px]">
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#f1effe] text-[#6c63ff] font-bold">
-                          {lead.source}
+                      {/* Rodapé: Avatar do responsável + Contadores */}
+                      <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-black/5 text-[10.5px]">
+                        <span className="w-6 h-6 rounded-full ring-2 ring-white bg-white/80 overflow-hidden flex items-center justify-center text-[10px] font-extrabold text-[#18181b]">
+                          {ownerAvatar ? (
+                            <img
+                              src={ownerAvatar}
+                              alt={profile?.full_name || "Responsável"}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            ownerInitial
+                          )}
                         </span>
 
-                        <span className="text-[#94a3b8] text-[10.5px] font-medium">
-                          {lead.updatedAt}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/85 text-[#475569] font-bold">
+                            <MessageSquare className="w-3 h-3" />
+                            <span>{lead.updatedAt}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/85 text-[#14532d] font-extrabold">
+                            <Paperclip className="w-3 h-3" />
+                            <span>{formatBRL(lead.value)}</span>
+                          </span>
+                        </div>
                       </div>
 
                       {/* Botão Enviar para Projetos (Estúdio) na coluna Fechou */}
@@ -1027,6 +1099,7 @@ export default function LeadsPage() {
         leadToEdit={editingLead}
         columns={sortedColumns}
         defaultColumnId={targetColumnId}
+        showQuickContactActions
       />
 
       <ColumnModal

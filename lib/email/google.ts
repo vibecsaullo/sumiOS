@@ -203,6 +203,14 @@ export async function fetchGoogleInboxMessages(
     else if (folder === "spam") q = "in:spam";
     else if (folder === "trash") q = "in:trash";
     else if (folder === "archived") q = "-in:inbox -in:spam -in:trash -in:draft";
+    else if (folder === "unread") q = "in:inbox is:unread";
+    else if (folder === "starred") q = "is:starred";
+    else if (folder === "drafts") q = "in:drafts";
+    else if (folder === "all") q = "-in:spam -in:trash";
+    else if (typeof folder === "string" && folder.startsWith("label:")) {
+      const lbl = folder.slice(6).replace(/"/g, "");
+      q = `label:"${lbl}"`;
+    }
 
     const res = await gmail.users.messages.list({
       userId: "me",
@@ -228,7 +236,17 @@ export async function fetchGoogleInboxMessages(
               userId: "me",
               id: m.id,
               format: "metadata",
-              metadataHeaders: ["Subject", "From", "To", "Date"],
+              metadataHeaders: [
+                "Subject",
+                "From",
+                "To",
+                "Cc",
+                "Date",
+                "Message-ID",
+                "In-Reply-To",
+                "References",
+                "List-Unsubscribe",
+              ],
             });
 
             const headers = detail.data.payload?.headers || [];
@@ -238,7 +256,14 @@ export async function fetchGoogleInboxMessages(
             const subject = getHeader("Subject") || "(Sem assunto)";
             const from = getHeader("From") || "Desconhecido";
             const to = getHeader("To") || conn.emailAddress;
+            const cc = getHeader("Cc") || undefined;
             const dateHeader = getHeader("Date");
+            const rfcMessageId = getHeader("Message-ID") || undefined;
+            const inReplyTo = getHeader("In-Reply-To") || undefined;
+            const referencesHeader = getHeader("References") || undefined;
+            const unsubRaw = getHeader("List-Unsubscribe");
+            const unsubMatch = unsubRaw.match(/<(https?:\/\/[^>]+)>/i);
+            const listUnsubscribeUrl = unsubMatch ? unsubMatch[1] : undefined;
             const snippet = detail.data.snippet || "";
             const labelIds = detail.data.labelIds || [];
             const isRead = !labelIds.includes("UNREAD");
@@ -247,15 +272,22 @@ export async function fetchGoogleInboxMessages(
             const emailMsg: EmailMessage = {
               id: m.id,
               threadId: m.threadId || undefined,
+              rfcMessageId,
+              inReplyTo,
+              referencesHeader,
+              listUnsubscribeUrl,
               from,
               to,
+              cc,
               subject,
               snippet,
               body: snippet,
               bodyLoaded: false,
               date: formatEmailDate(dateHeader),
+              sentAtIso: dateHeader ? new Date(dateHeader).toISOString() : undefined,
               isRead,
               isStarred,
+              labels: labelIds,
               folder,
               provider: "google",
             };
@@ -365,11 +397,12 @@ export async function modifyGoogleMessageAction(
   conn: UserEmailConnection,
   messageId: string,
   action: EmailActionType,
-  payload?: { starred?: boolean }
+  payload?: { starred?: boolean; labelId?: string }
 ): Promise<{ success: boolean }> {
   return await withGmailAutoRefresh(conn, async (gmail) => {
     switch (action) {
       case "archive":
+      case "snooze":
         await gmail.users.messages.modify({
           userId: "me",
           id: messageId,
@@ -377,6 +410,9 @@ export async function modifyGoogleMessageAction(
         });
         break;
       case "unarchive":
+      case "unsnooze":
+      case "restore":
+      case "notSpam":
         await gmail.users.messages.modify({
           userId: "me",
           id: messageId,
@@ -396,6 +432,7 @@ export async function modifyGoogleMessageAction(
         });
         break;
       case "spam":
+      case "blockSender":
         await gmail.users.messages.modify({
           userId: "me",
           id: messageId,
@@ -425,9 +462,187 @@ export async function modifyGoogleMessageAction(
             : { removeLabelIds: ["STARRED"] },
         });
         break;
+      case "applyLabel":
+        if (payload?.labelId) {
+          await gmail.users.messages.modify({
+            userId: "me",
+            id: messageId,
+            requestBody: { addLabelIds: [payload.labelId] },
+          });
+        }
+        break;
+      case "removeLabel":
+        if (payload?.labelId) {
+          await gmail.users.messages.modify({
+            userId: "me",
+            id: messageId,
+            requestBody: { removeLabelIds: [payload.labelId] },
+          });
+        }
+        break;
     }
     return { success: true };
   });
+}
+
+export async function batchModifyGoogleMessages(
+  conn: UserEmailConnection,
+  messageIds: string[],
+  action: EmailActionType,
+  payload?: { starred?: boolean; labelId?: string }
+): Promise<{ success: boolean }> {
+  if (messageIds.length === 0) return { success: true };
+  return await withGmailAutoRefresh(conn, async (gmail) => {
+    if (action === "trash" || action === "deleteForever") {
+      await Promise.all(
+        messageIds.map((id) =>
+          action === "trash"
+            ? gmail.users.messages.trash({ userId: "me", id })
+            : gmail.users.messages.delete({ userId: "me", id })
+        )
+      );
+      return { success: true };
+    }
+
+    let addLabelIds: string[] = [];
+    let removeLabelIds: string[] = [];
+    if (action === "archive" || action === "snooze") removeLabelIds = ["INBOX"];
+    else if (action === "unarchive" || action === "unsnooze" || action === "restore" || action === "notSpam") {
+      addLabelIds = ["INBOX"];
+      removeLabelIds = ["TRASH", "SPAM"];
+    } else if (action === "spam" || action === "blockSender") {
+      addLabelIds = ["SPAM"];
+      removeLabelIds = ["INBOX"];
+    } else if (action === "markRead") removeLabelIds = ["UNREAD"];
+    else if (action === "markUnread") addLabelIds = ["UNREAD"];
+    else if (action === "toggleStar") {
+      if (payload?.starred) addLabelIds = ["STARRED"];
+      else removeLabelIds = ["STARRED"];
+    } else if (action === "applyLabel" && payload?.labelId) {
+      addLabelIds = [payload.labelId];
+    } else if (action === "removeLabel" && payload?.labelId) {
+      removeLabelIds = [payload.labelId];
+    }
+
+    if (addLabelIds.length > 0 || removeLabelIds.length > 0) {
+      await gmail.users.messages.batchModify({
+        userId: "me",
+        requestBody: { ids: messageIds, addLabelIds, removeLabelIds },
+      });
+    }
+    return { success: true };
+  });
+}
+
+export async function listGmailLabels(conn: UserEmailConnection) {
+  return await withGmailAutoRefresh(conn, async (gmail) => {
+    const res = await gmail.users.labels.list({ userId: "me" });
+    return (res.data.labels || [])
+      .filter((l) => l.id && l.name && l.type === "user")
+      .map((l) => ({
+        id: l.id!,
+        externalLabelId: l.id!,
+        name: l.name!,
+        color: l.color?.backgroundColor || "#6c63ff",
+        type: "user" as const,
+      }));
+  });
+}
+
+export async function createGmailLabel(conn: UserEmailConnection, name: string) {
+  return await withGmailAutoRefresh(conn, async (gmail) => {
+    const res = await gmail.users.labels.create({
+      userId: "me",
+      requestBody: {
+        name,
+        labelListVisibility: "labelShow",
+        messageListVisibility: "show",
+      },
+    });
+    return {
+      id: res.data.id || `lbl-${Date.now()}`,
+      externalLabelId: res.data.id || `lbl-${Date.now()}`,
+      name: res.data.name || name,
+      color: res.data.color?.backgroundColor || "#6c63ff",
+      type: "user" as const,
+    };
+  });
+}
+
+export async function updateGmailLabel(
+  conn: UserEmailConnection,
+  labelId: string,
+  name: string
+) {
+  return await withGmailAutoRefresh(conn, async (gmail) => {
+    await gmail.users.labels.patch({
+      userId: "me",
+      id: labelId,
+      requestBody: { name },
+    });
+    return { success: true };
+  });
+}
+
+export async function deleteGmailLabel(conn: UserEmailConnection, labelId: string) {
+  return await withGmailAutoRefresh(conn, async (gmail) => {
+    await gmail.users.labels.delete({ userId: "me", id: labelId });
+    return { success: true };
+  });
+}
+
+function buildEncodedRawMessage(fromEmail: string, request: SendEmailRequest): string {
+  let rawMessage = "";
+  const headerLines = [
+    `From: ${fromEmail}`,
+    ...(request.to ? [`To: ${request.to}`] : []),
+    ...(request.cc ? [`Cc: ${request.cc}`] : []),
+    ...(request.bcc ? [`Bcc: ${request.bcc}`] : []),
+    `Subject: =?utf-8?B?${Buffer.from(request.subject || "").toString("base64")}?=`,
+    ...(request.inReplyTo ? [`In-Reply-To: ${request.inReplyTo}`] : []),
+    ...(request.referencesHeader ? [`References: ${request.referencesHeader}`] : []),
+    `MIME-Version: 1.0`,
+  ];
+
+  if (!request.attachments || request.attachments.length === 0) {
+    rawMessage = [
+      ...headerLines,
+      `Content-Type: ${request.bodyHtml ? "text/html" : "text/plain"}; charset=utf-8`,
+      "",
+      request.bodyHtml || request.body || "",
+    ].join("\r\n");
+  } else {
+    const boundary = `boundary_${Date.now()}`;
+    const lines: string[] = [
+      ...headerLines,
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      `Content-Type: ${request.bodyHtml ? "text/html" : "text/plain"}; charset=utf-8`,
+      "",
+      request.bodyHtml || request.body || "",
+    ];
+
+    for (const att of request.attachments) {
+      lines.push(
+        `--${boundary}`,
+        `Content-Type: ${att.mimeType}; name="${att.filename}"`,
+        `Content-Disposition: attachment; filename="${att.filename}"`,
+        `Content-Transfer-Encoding: base64`,
+        "",
+        att.content
+      );
+    }
+
+    lines.push(`--${boundary}--`);
+    rawMessage = lines.join("\r\n");
+  }
+
+  return Buffer.from(rawMessage)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 export async function sendGmailMessage(
@@ -435,58 +650,13 @@ export async function sendGmailMessage(
   request: SendEmailRequest
 ): Promise<{ success: boolean; messageId: string }> {
   return await withGmailAutoRefresh(conn, async (gmail) => {
-    let rawMessage = "";
-
-    if (!request.attachments || request.attachments.length === 0) {
-      rawMessage = [
-        `From: ${conn.emailAddress}`,
-        `To: ${request.to}`,
-        `Subject: =?utf-8?B?${Buffer.from(request.subject).toString("base64")}?=`,
-        `Content-Type: text/plain; charset=utf-8`,
-        `MIME-Version: 1.0`,
-        "",
-        request.body,
-      ].join("\r\n");
-    } else {
-      const boundary = `boundary_${Date.now()}`;
-      const lines: string[] = [
-        `From: ${conn.emailAddress}`,
-        `To: ${request.to}`,
-        `Subject: =?utf-8?B?${Buffer.from(request.subject).toString("base64")}?=`,
-        `MIME-Version: 1.0`,
-        `Content-Type: multipart/mixed; boundary="${boundary}"`,
-        "",
-        `--${boundary}`,
-        `Content-Type: text/plain; charset=utf-8`,
-        "",
-        request.body,
-      ];
-
-      for (const att of request.attachments) {
-        lines.push(
-          `--${boundary}`,
-          `Content-Type: ${att.mimeType}; name="${att.filename}"`,
-          `Content-Disposition: attachment; filename="${att.filename}"`,
-          `Content-Transfer-Encoding: base64`,
-          "",
-          att.content
-        );
-      }
-
-      lines.push(`--${boundary}--`);
-      rawMessage = lines.join("\r\n");
-    }
-
-    const encoded = Buffer.from(rawMessage)
-      .toString("base64")
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
+    const encoded = buildEncodedRawMessage(conn.emailAddress, request);
 
     const res = await gmail.users.messages.send({
       userId: "me",
       requestBody: {
         raw: encoded,
+        ...(request.threadId ? { threadId: request.threadId } : {}),
       },
     });
 
@@ -494,5 +664,105 @@ export async function sendGmailMessage(
       success: true,
       messageId: res.data.id || `msg-${Date.now()}`,
     };
+  });
+}
+
+export async function upsertGmailDraft(
+  conn: UserEmailConnection,
+  request: SendEmailRequest,
+  draftId?: string
+): Promise<{ draftId: string }> {
+  return await withGmailAutoRefresh(conn, async (gmail) => {
+    const encoded = buildEncodedRawMessage(conn.emailAddress, request);
+    if (draftId) {
+      try {
+        const res = await gmail.users.drafts.update({
+          userId: "me",
+          id: draftId,
+          requestBody: {
+            message: {
+              raw: encoded,
+              ...(request.threadId ? { threadId: request.threadId } : {}),
+            },
+          },
+        });
+        return { draftId: res.data.id || draftId };
+      } catch {}
+    }
+
+    const created = await gmail.users.drafts.create({
+      userId: "me",
+      requestBody: {
+        message: {
+          raw: encoded,
+          ...(request.threadId ? { threadId: request.threadId } : {}),
+        },
+      },
+    });
+    return { draftId: created.data.id || `draft-${Date.now()}` };
+  });
+}
+
+export async function deleteGmailDraft(
+  conn: UserEmailConnection,
+  draftId: string
+): Promise<void> {
+  await withGmailAutoRefresh(conn, async (gmail) => {
+    await gmail.users.drafts.delete({ userId: "me", id: draftId });
+  });
+}
+
+export async function syncGoogleHistoryDelta(
+  conn: UserEmailConnection,
+  startHistoryId?: string | null
+): Promise<{
+  latestHistoryId: string | null;
+  changedMessageIds: string[];
+  historyExpired: boolean;
+}> {
+  return await withGmailAutoRefresh(conn, async (gmail) => {
+    if (!startHistoryId) {
+      const profile = await gmail.users.getProfile({ userId: "me" });
+      return {
+        latestHistoryId: profile.data.historyId || null,
+        changedMessageIds: [],
+        historyExpired: false,
+      };
+    }
+
+    try {
+      const res = await gmail.users.history.list({
+        userId: "me",
+        startHistoryId,
+        historyTypes: ["messageAdded", "labelAdded", "labelRemoved"],
+      });
+      const changed = new Set<string>();
+      for (const h of res.data.history || []) {
+        for (const m of h.messagesAdded || []) {
+          if (m.message?.id) changed.add(m.message.id);
+        }
+        for (const m of h.labelsAdded || []) {
+          if (m.message?.id) changed.add(m.message.id);
+        }
+        for (const m of h.labelsRemoved || []) {
+          if (m.message?.id) changed.add(m.message.id);
+        }
+      }
+      return {
+        latestHistoryId: res.data.historyId || startHistoryId,
+        changedMessageIds: Array.from(changed),
+        historyExpired: false,
+      };
+    } catch (err: any) {
+      if (err?.code === 404 || err?.status === 404) {
+        const profile = await gmail.users.getProfile({ userId: "me" });
+        return {
+          latestHistoryId: profile.data.historyId || null,
+          changedMessageIds: [],
+          historyExpired: true,
+        };
+      }
+      throw err;
+    }
   });
 }

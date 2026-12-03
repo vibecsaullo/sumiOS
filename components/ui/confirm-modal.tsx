@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { AlertTriangle, X } from "lucide-react";
 
 export interface ConfirmModalProps {
@@ -24,6 +24,15 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onCancel]);
+
   if (!isOpen) return null;
 
   return (
@@ -32,7 +41,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-sm bg-white border border-[#eef0f6] rounded-[28px] p-6 shadow-2xl relative text-center"
+        className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white border border-[#eef0f6] rounded-[28px] p-6 shadow-2xl relative text-center"
         onClick={(e) => e.stopPropagation()}
       >
         <button

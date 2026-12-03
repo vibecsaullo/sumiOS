@@ -5,7 +5,14 @@ import {
   DEFAULT_USER_ID,
   applyLocalEmailActionToCache,
 } from "@/lib/email/store";
-import { modifyGoogleMessageAction } from "@/lib/email/google";
+import {
+  batchModifyGoogleMessages,
+  modifyGoogleMessageAction,
+} from "@/lib/email/google";
+import {
+  applyThreadActionInDb,
+  ensureEmailAccountInDb,
+} from "@/lib/email/repository";
 import { EmailActionType, UserEmailConnection } from "@/lib/email/types";
 import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
@@ -14,10 +21,31 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
-    const { emailAccount, messageId, action, payload } = await req.json();
-    if (!messageId || !action) {
+    const {
+      emailAccount,
+      messageId,
+      messageIds,
+      threadId,
+      threadIds,
+      action,
+      payload,
+    } = await req.json();
+
+    const targetMessageIds: string[] = Array.isArray(messageIds)
+      ? messageIds.filter(Boolean).map(String)
+      : messageId
+      ? [String(messageId)]
+      : [];
+
+    const targetThreadIds: string[] = Array.isArray(threadIds)
+      ? threadIds.filter(Boolean).map(String)
+      : threadId
+      ? [String(threadId)]
+      : targetMessageIds;
+
+    if (targetMessageIds.length === 0 || !action) {
       return NextResponse.json(
-        { error: "messageId e action são obrigatórios" },
+        { error: "messageId(s) e action são obrigatórios" },
         { status: 400 }
       );
     }
@@ -39,17 +67,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. Atualizar cache em disco e overrides imediatamente para persistência instantânea
-    applyLocalEmailActionToCache(
-      targetAccount.email,
-      String(messageId),
-      action as EmailActionType,
-      payload?.starred
-    );
+    // 1. Atualizar cache em disco imediatamente
+    for (const mid of targetMessageIds) {
+      applyLocalEmailActionToCache(
+        targetAccount.email,
+        mid,
+        action as EmailActionType,
+        payload?.starred
+      );
+    }
 
-    // 2. Executar na API oficial do Gmail (se conta real Google)
+    // 2. Persistir estado relacional no Postgres (pin, snooze, labels, block, restore, etc.)
+    const dbAcc = await ensureEmailAccountInDb(userId, targetAccount);
+    if (dbAcc?.accountId) {
+      await applyThreadActionInDb(dbAcc.accountId, dbAcc.organizationId, {
+        externalThreadIds: targetThreadIds,
+        externalMessageIds: targetMessageIds,
+        action: action as EmailActionType,
+        payload,
+      });
+    }
+
+    // 3. Sincronizar com a API oficial do Gmail (single ou batchModify)
     let syncedWithProvider = false;
+    const localOnlyActions: EmailActionType[] = ["pin", "unpin", "unblockSender"];
     if (
+      !localOnlyActions.includes(action as EmailActionType) &&
       targetAccount.provider === "google" &&
       !targetAccount.tokens.accessToken.startsWith("mock_")
     ) {
@@ -64,16 +107,25 @@ export async function POST(req: NextRequest) {
         createdAt: targetAccount.createdAt || new Date().toISOString(),
       };
       try {
-        await modifyGoogleMessageAction(
-          conn,
-          String(messageId),
-          action as EmailActionType,
-          payload
-        );
+        if (targetMessageIds.length > 1) {
+          await batchModifyGoogleMessages(
+            conn,
+            targetMessageIds,
+            action as EmailActionType,
+            payload
+          );
+        } else {
+          await modifyGoogleMessageAction(
+            conn,
+            targetMessageIds[0],
+            action as EmailActionType,
+            payload
+          );
+        }
         syncedWithProvider = true;
       } catch (apiErr: any) {
         console.warn(
-          `Ação '${action}' salva no cache local (API retornou: ${apiErr?.message})`
+          `Ação '${action}' salva no banco/cache local (API retornou: ${apiErr?.message})`
         );
       }
     }
@@ -81,6 +133,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       syncedWithProvider,
+      affectedCount: targetMessageIds.length,
     });
   } catch (err: any) {
     return NextResponse.json(

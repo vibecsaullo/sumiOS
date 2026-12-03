@@ -64,29 +64,29 @@ export default function ConfiguracoesPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Navigation Tabs */}
-        <div className="lg:col-span-3 bg-white border border-[#eef0f6] rounded-[24px] p-2 space-y-1 shadow-sm">
+        <div className="lg:col-span-3 bg-white border border-[#eef0f6] rounded-full lg:rounded-[24px] p-1.5 lg:p-2 flex lg:flex-col overflow-x-auto lg:overflow-x-visible no-scrollbar gap-1.5 lg:gap-0 lg:space-y-1 shadow-sm">
           <button
             type="button"
             onClick={() => setActiveTab("studio")}
-            className={`w-full text-left px-4 py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+            className={`whitespace-nowrap shrink-0 lg:w-full text-left px-4 py-2 lg:py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
               activeTab === "studio"
                 ? "bg-[#6c63ff] text-white shadow-sm"
                 : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
             }`}
           >
-            <User className="w-4 h-4" />
+            <User className="w-4 h-4 shrink-0" />
             <span>Perfil & Estúdio</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("team")}
-            className={`w-full text-left px-4 py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+            className={`whitespace-nowrap shrink-0 lg:w-full text-left px-4 py-2 lg:py-2.5 rounded-full font-semibold text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
               activeTab === "team"
                 ? "bg-[#6c63ff] text-white shadow-sm"
                 : "text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
             }`}
           >
-            <Users className="w-4 h-4" />
+            <Users className="w-4 h-4 shrink-0" />
             <span>Equipe & Organizações</span>
           </button>
           <button

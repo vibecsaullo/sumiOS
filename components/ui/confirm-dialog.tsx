@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useRef, useCallback } from "react";
+import React, { createContext, useContext, useState, useRef, useCallback, useEffect } from "react";
 import { AlertTriangle, Trash2 } from "lucide-react";
 
 export interface ConfirmOptions {
@@ -44,6 +44,15 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const isDanger = (options?.tone ?? "danger") === "danger";
 
+  useEffect(() => {
+    if (!options) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleClose(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [options]);
+
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
@@ -54,7 +63,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({
           onClick={() => handleClose(false)}
         >
           <div
-            className="w-full max-w-sm bg-white border border-[#eef0f6] rounded-[28px] p-6 shadow-2xl space-y-5 animate-scale-in"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white border border-[#eef0f6] rounded-[28px] p-6 shadow-2xl space-y-5 animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3.5">
