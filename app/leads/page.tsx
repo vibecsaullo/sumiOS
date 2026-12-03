@@ -161,6 +161,8 @@ export default function LeadsPage() {
     });
   };
 
+  const prevOrgIdRef = useRef<string | null | undefined>(undefined);
+
   // Load from localStorage + relational fallback (/api/leads) and listen for workspace hydration
   useEffect(() => {
     let cancelled = false;
@@ -197,8 +199,20 @@ export default function LeadsPage() {
       }
     };
 
-    const hydrateFromServer = async () => {
+    const orgSwitched =
+      prevOrgIdRef.current !== undefined &&
+      activeOrganizationId !== undefined &&
+      prevOrgIdRef.current !== activeOrganizationId;
+    prevOrgIdRef.current = activeOrganizationId;
+
+    if (orgSwitched) {
       setLeads([]);
+    } else {
+      // Exibe imediatamente os cards em cache enquanto sincroniza com o servidor
+      readFromLocal();
+    }
+
+    const hydrateFromServer = async () => {
       try {
         const res = await fetch("/api/leads", { cache: "no-store" });
         if (res.ok && !cancelled) {
@@ -219,9 +233,7 @@ export default function LeadsPage() {
       }
     };
 
-    if (!authLoading) {
-      void hydrateFromServer();
-    }
+    void hydrateFromServer();
 
     const onSync = (ev?: Event) => {
       const detail = (ev as CustomEvent | undefined)?.detail;

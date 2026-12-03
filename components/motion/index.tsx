@@ -22,7 +22,11 @@ export const ScrollReveal: React.FC<{
   className?: string;
 }> = ({ children, delay = 0, className = "" }) => {
   const ref = useRef<HTMLDivElement>(null);
-  const isInView = useInView(ref, { once: true, amount: 0.14 });
+  const isInView = useInView(ref, {
+    once: true,
+    amount: 0.22,
+    margin: "0px 0px -80px 0px",
+  });
 
   return (
     <ScrollRevealContext.Provider value={isInView}>

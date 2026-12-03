@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
   Pencil,
   ChevronLeft,
@@ -321,7 +322,12 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
   }
 
   return (
-    <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+    <motion.section
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+      className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch"
+    >
       {/* METADE ESQUERDA (50%): Linha 1 (Meta + Fechados/A receber + Previsão) + Linha 2 (Pipeline aberto + Período quadrado) */}
       <div className="xl:col-span-6 flex flex-col gap-3.5">
         {/* Linha 1: 3 Colunas */}
@@ -690,6 +696,6 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
           </div>
         </div>
       </div>
-    </section>
+    </motion.section>
   );
 };
