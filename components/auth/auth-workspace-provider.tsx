@@ -61,6 +61,31 @@ const SYNCED_PREFIX = "@sumios:";
 const PRESERVED_KEYS = new Set(["@sumios:hide-values"]);
 const ACTIVE_USER_KEY = "__sumios_active_user_id";
 const ACTIVE_ORG_KEY = "__sumios_active_org_id";
+const SESSION_SNAPSHOT_KEY = "__sumios_session_snapshot_v1";
+
+interface SessionSnapshot {
+  userId: string;
+  profile: UserProfile | null;
+  organizations: WorkspaceSummary[];
+  activeOrganizationId: string | null;
+  activeRole: string | null;
+  allowedModules: ModulePermissions | null;
+}
+
+function clearSessionSnapshot() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SESSION_SNAPSHOT_KEY);
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i++) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith("__sumios_dashboard_swr_v1")) {
+        toRemove.push(k);
+      }
+    }
+    toRemove.forEach((k) => window.sessionStorage.removeItem(k));
+  } catch {}
+}
 
 function clearSumiosLocalStorage() {
   if (typeof window === "undefined") return;
@@ -120,16 +145,11 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       });
 
-      const { error } = await supabase.from("workspace_kv").upsert(rows, {
-        onConflict: orgId ? "organization_id,user_id,storage_key" : "user_id,storage_key",
+      if (!orgId) return;
+
+      await supabase.from("workspace_kv").upsert(rows, {
+        onConflict: "organization_id,user_id,storage_key",
       });
-      if (error && orgId) {
-        // Fallback caso migration 014 ainda não tenha sido aplicada
-        await supabase.from("workspace_kv").upsert(
-          rows.map(({ organization_id: _o, ...rest }) => rest),
-          { onConflict: "user_id,storage_key" }
-        );
-      }
     } catch {}
   }, []);
 
@@ -154,10 +174,22 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       origSetItem(key, value);
       scheduleSyncKey(key);
     };
+    const handleVisibilityOrUnload = () => {
+      if (document.visibilityState === "hidden") {
+        void flushPendingSync();
+      }
+    };
+    const handlePageHide = () => {
+      void flushPendingSync();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityOrUnload);
+    window.addEventListener("pagehide", handlePageHide);
     return () => {
       window.localStorage.setItem = origSetItem;
+      document.removeEventListener("visibilitychange", handleVisibilityOrUnload);
+      window.removeEventListener("pagehide", handlePageHide);
     };
-  }, [scheduleSyncKey]);
+  }, [scheduleSyncKey, flushPendingSync]);
 
   const loadUserAndWorkspace = useCallback(async () => {
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -165,6 +197,26 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       setLoading(false);
       return;
     }
+
+    // Hidratação otimista imediata (0ms) a partir do snapshot local enquanto valida em segundo plano
+    try {
+      const rawSnap = window.localStorage.getItem(SESSION_SNAPSHOT_KEY);
+      if (rawSnap) {
+        const snap = JSON.parse(rawSnap) as SessionSnapshot;
+        if (snap?.userId) {
+          activeUserIdRef.current = snap.userId;
+          if (snap.profile) setProfile(snap.profile);
+          if (Array.isArray(snap.organizations)) setOrganizations(snap.organizations);
+          if (snap.activeOrganizationId) {
+            activeOrgIdRef.current = snap.activeOrganizationId;
+            setActiveOrganizationId(snap.activeOrganizationId);
+          }
+          if (snap.activeRole) setActiveRole(snap.activeRole);
+          if (snap.allowedModules) setAllowedModules(snap.allowedModules);
+          setLoading(false);
+        }
+      }
+    } catch {}
 
     try {
       const supabase = createSupabaseBrowserClient();
@@ -174,10 +226,12 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (!user) {
         activeUserIdRef.current = null;
+        clearSessionSnapshot();
         setProfile(null);
         setOrganizations([]);
         setActiveOrganizationId(null);
         setActiveRole(null);
+        setAllowedModules(null);
         setLoading(false);
         return;
       }
@@ -188,16 +242,23 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       const prevUser = window.localStorage.getItem(ACTIVE_USER_KEY);
       if (prevUser && prevUser !== user.id) {
         clearSumiosLocalStorage();
+        clearSessionSnapshot();
       }
       window.localStorage.setItem(ACTIVE_USER_KEY, user.id);
 
-      // Load profile
-      const { data: prof } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .maybeSingle();
+      // Buscar profile + organizations em paralelo (quebra waterfall)
+      const [profRes, orgJson] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("id, email, full_name, studio_name, role_title, location, avatar_url, monthly_goal, onboarding_done")
+          .eq("id", user.id)
+          .maybeSingle(),
+        fetch("/api/organizations", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
 
+      const prof = profRes?.data;
       const resolvedProfile: UserProfile = prof || {
         id: user.id,
         email: user.email || "",
@@ -211,21 +272,35 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       };
       setProfile(resolvedProfile);
 
-      // Load real workspaces from /api/organizations
       let resolvedOrgId: string | null = null;
-      try {
-        const orgRes = await fetch("/api/organizations", { cache: "no-store" });
-        if (orgRes.ok) {
-          const orgJson = await orgRes.json();
-          if (Array.isArray(orgJson.organizations)) {
-            setOrganizations(orgJson.organizations);
-          }
-          resolvedOrgId = orgJson.activeOrganizationId || null;
-          activeOrgIdRef.current = resolvedOrgId;
-          setActiveOrganizationId(resolvedOrgId);
-          setActiveRole(orgJson.activeRole || null);
-          setAllowedModules(orgJson.allowedModules || null);
+      let resolvedOrgs: WorkspaceSummary[] = [];
+      let resolvedRole: string | null = null;
+      let resolvedModules: ModulePermissions | null = null;
+
+      if (orgJson) {
+        if (Array.isArray(orgJson.organizations)) {
+          resolvedOrgs = orgJson.organizations;
+          setOrganizations(resolvedOrgs);
         }
+        resolvedOrgId = orgJson.activeOrganizationId || null;
+        resolvedRole = orgJson.activeRole || null;
+        resolvedModules = orgJson.allowedModules || null;
+        activeOrgIdRef.current = resolvedOrgId;
+        setActiveOrganizationId(resolvedOrgId);
+        setActiveRole(resolvedRole);
+        setAllowedModules(resolvedModules);
+      }
+
+      try {
+        const snap: SessionSnapshot = {
+          userId: user.id,
+          profile: resolvedProfile,
+          organizations: resolvedOrgs,
+          activeOrganizationId: resolvedOrgId,
+          activeRole: resolvedRole,
+          allowedModules: resolvedModules,
+        };
+        window.localStorage.setItem(SESSION_SNAPSHOT_KEY, JSON.stringify(snap));
       } catch {}
 
       // Isolate localStorage per organization (workspace)
@@ -249,13 +324,6 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
           kvRows = kvByOrg.data;
         }
       }
-      if (kvRows === null && !resolvedOrgId) {
-        const kvLegacy = await supabase
-          .from("workspace_kv")
-          .select("storage_key, data")
-          .eq("user_id", user.id);
-        kvRows = kvLegacy.data;
-      }
 
       if (Array.isArray(kvRows) && kvRows.length > 0) {
         isHydratingRef.current = true;
@@ -273,7 +341,6 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         clearSumiosLocalStorage();
         window.dispatchEvent(new Event("storage"));
       }
-
     } catch {}
     hasHydratedOnceRef.current = true;
     setLoading(false);
@@ -310,6 +377,10 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         const json = await res.json();
         const nextOrgId = json.activeOrganizationId || organizationId;
         clearSumiosLocalStorage();
+        clearSessionSnapshot();
+        try {
+          window.sessionStorage.removeItem("__sumios_dashboard_swr_v1");
+        } catch {}
         window.localStorage.setItem(ACTIVE_ORG_KEY, nextOrgId);
         activeOrgIdRef.current = nextOrgId;
         setActiveOrganizationId(nextOrgId);
@@ -339,6 +410,10 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         if (json.organization) {
           clearSumiosLocalStorage();
+          clearSessionSnapshot();
+          try {
+            window.sessionStorage.removeItem("__sumios_dashboard_swr_v1");
+          } catch {}
           window.localStorage.setItem(ACTIVE_ORG_KEY, json.organization.id);
           activeOrgIdRef.current = json.organization.id;
           setOrganizations((prev) => [...prev, json.organization]);
@@ -363,6 +438,10 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch {}
     activeUserIdRef.current = null;
     clearSumiosLocalStorage();
+    clearSessionSnapshot();
+    try {
+      window.sessionStorage.removeItem("__sumios_dashboard_swr_v1");
+    } catch {}
     window.localStorage.removeItem(ACTIVE_USER_KEY);
     setProfile(null);
     setOrganizations([]);

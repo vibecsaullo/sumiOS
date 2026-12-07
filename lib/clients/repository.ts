@@ -55,40 +55,37 @@ export async function resolveClientOrgContext(userId: string): Promise<{
       null;
   } catch {}
 
-  if (validUuid) {
-    if (requestedOrgId) {
-      const { data: activeMember } = await admin
-        .from("organization_members")
-        .select("organization_id")
-        .eq("user_id", validUuid)
-        .eq("organization_id", requestedOrgId)
-        .limit(1)
-        .maybeSingle();
-      if (activeMember?.organization_id) {
-        return { organizationId: activeMember.organization_id, userId: validUuid };
-      }
-    }
-
-    const { data: member } = await admin
-      .from("organization_members")
-      .select("organization_id")
-      .eq("user_id", validUuid)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    if (member?.organization_id) {
-      return { organizationId: member.organization_id, userId: validUuid };
-    }
+  if (!validUuid) {
+    return { organizationId: null, userId: null };
   }
 
-  const { data: fallbackOrg } = await admin
-    .from("organizations")
-    .select("id")
+  if (requestedOrgId) {
+    const { data: activeMember } = await admin
+      .from("organization_members")
+      .select("organization_id, status")
+      .eq("user_id", validUuid)
+      .eq("organization_id", requestedOrgId)
+      .limit(1)
+      .maybeSingle();
+    if (activeMember?.organization_id && activeMember.status !== "suspended") {
+      return { organizationId: activeMember.organization_id, userId: validUuid };
+    }
+    return { organizationId: null, userId: validUuid };
+  }
+
+  const { data: member } = await admin
+    .from("organization_members")
+    .select("organization_id, status")
+    .eq("user_id", validUuid)
+    .neq("status", "suspended")
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
+  if (member?.organization_id) {
+    return { organizationId: member.organization_id, userId: validUuid };
+  }
 
-  return { organizationId: fallbackOrg?.id || null, userId: validUuid };
+  return { organizationId: null, userId: validUuid };
 }
 
 export async function recordClientAuditInDb(params: {

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   ArrowUpRight,
   Search,
@@ -26,7 +27,6 @@ import { PillDropdown } from "@/components/ui/dropdown";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
-import { InviteMemberModal } from "@/components/team/invite-member-modal";
 import {
   ROLE_LABELS,
   canAccessFinance,
@@ -34,7 +34,15 @@ import {
   canManageTeam,
   normalizeOrgRole,
 } from "@/lib/auth/rbac";
-import { GoalModal } from "@/components/financeiro/goal-modal";
+
+const InviteMemberModal = dynamic(
+  () => import("@/components/team/invite-member-modal").then((m) => m.InviteMemberModal),
+  { ssr: false }
+);
+const GoalModal = dynamic(
+  () => import("@/components/financeiro/goal-modal").then((m) => m.GoalModal),
+  { ssr: false }
+);
 import type { StudioProject } from "@/components/estudio/types";
 import { PAYMENT_STATUS_META } from "@/components/estudio/types";
 import type { Lead, Column } from "@/components/leads/types";
@@ -195,7 +203,7 @@ function formatProjectDate(dateStr?: string): string {
 }
 
 export default function HomePage() {
-  const { profile, activeRole, allowedModules } = useAuthProfile();
+  const { profile, activeRole, allowedModules, activeOrganizationId } = useAuthProfile();
   const { hideValues, toggleHideValues } = usePrivacy();
   const firstName = profile?.full_name?.trim().split(" ")[0] || "";
   const canSeeFinance = !activeRole || canAccessFinance(activeRole, allowedModules);
@@ -257,6 +265,21 @@ export default function HomePage() {
 
   const targetYearMonth = `${financeCalYear}-${String(financeCalMonth + 1).padStart(2, "0")}`;
 
+  const swrCacheKey = `__sumios_dashboard_swr_v1:${activeOrganizationId || "default"}:${leadsPeriod}:${targetYearMonth}:${financeMode}:${selectedOwnerId}`;
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(swrCacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.ok) {
+          setSummaryData(parsed);
+          setLoadingSummary(false);
+        }
+      }
+    } catch {}
+  }, [swrCacheKey]);
+
   const fetchServerSummary = async () => {
     try {
       const qs = new URLSearchParams({
@@ -265,20 +288,19 @@ export default function HomePage() {
         financeMode,
         ownerId: selectedOwnerId,
       });
-      if (leadsPeriod === "month") {
-      const prefix = targetYearMonth;
-      return leads.filter((lead) => {
-        const d = parseLeadDate(lead as Lead & { createdAt?: string });
-        return d.toISOString().slice(0, 7) === prefix;
-      });
-    } else if (leadsPeriod === "custom") {
+      if (leadsPeriod === "custom") {
         qs.set("customStart", customStartDate);
         qs.set("customEnd", customEndDate);
       }
       const res = await fetch(`/api/dashboard/summary?${qs.toString()}`, { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
-        if (json?.ok) setSummaryData(json);
+        if (json?.ok) {
+          setSummaryData(json);
+          try {
+            window.sessionStorage.setItem(swrCacheKey, JSON.stringify(json));
+          } catch {}
+        }
       }
     } catch {
       // fallback local permanece ativo

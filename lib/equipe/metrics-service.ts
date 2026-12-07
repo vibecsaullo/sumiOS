@@ -9,28 +9,35 @@ export function resolveTeamPeriodRange(
   customEnd?: string
 ): { startIso: string; endIso: string; label: string } {
   const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const todayYmd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const startOfDay = new Date(`${todayYmd}T00:00:00.000-03:00`);
+  const endOfDay = new Date(`${todayYmd}T23:59:59.999-03:00`);
 
   if (period === "today") {
     return { startIso: startOfDay.toISOString(), endIso: endOfDay.toISOString(), label: "Hoje" };
   }
 
   if (period === "week") {
-    const day = now.getDay();
-    const diff = day === 0 ? 6 : day - 1; // Segunda-feira
-    const weekStart = new Date(startOfDay);
-    weekStart.setDate(weekStart.getDate() - diff);
+    const [yy, mm, dd] = todayYmd.split("-").map(Number);
+    const utcDay = new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay();
+    const diff = utcDay === 0 ? 6 : utcDay - 1; // Segunda-feira
+    const weekStartDate = new Date(Date.UTC(yy, mm - 1, dd - diff));
+    const weekStartYmd = weekStartDate.toISOString().slice(0, 10);
     return {
-      startIso: weekStart.toISOString(),
+      startIso: new Date(`${weekStartYmd}T00:00:00.000-03:00`).toISOString(),
       endIso: endOfDay.toISOString(),
       label: "Esta semana",
     };
   }
 
   if (period === "custom" && customStart && customEnd) {
-    const s = new Date(`${customStart}T00:00:00`);
-    const e = new Date(`${customEnd}T23:59:59.999`);
+    const s = new Date(`${customStart}T00:00:00.000-03:00`);
+    const e = new Date(`${customEnd}T23:59:59.999-03:00`);
     if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
       return {
         startIso: s.toISOString(),
@@ -40,9 +47,9 @@ export function resolveTeamPeriodRange(
     }
   }
 
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const monthStartYmd = `${todayYmd.slice(0, 7)}-01`;
   return {
-    startIso: monthStart.toISOString(),
+    startIso: new Date(`${monthStartYmd}T00:00:00.000-03:00`).toISOString(),
     endIso: endOfDay.toISOString(),
     label: "Este mês",
   };

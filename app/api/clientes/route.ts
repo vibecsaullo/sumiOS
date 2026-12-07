@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireOrgContext } from "@/lib/supabase/org";
 import {
   createOrUpdateClientInDb,
   queryClientsServerSideInDb,
@@ -9,11 +9,17 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireOrgContext();
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    if (!auth.ctx.allowedModules.clients) {
+      return NextResponse.json({ error: "Sem permissão para acessar Clientes" }, { status: 403 });
+    }
     const { searchParams } = new URL(req.url);
 
     const tagsParam = searchParams.get("tags") || "";
-    const result = await queryClientsServerSideInDb(userId, {
+    const result = await queryClientsServerSideInDb(auth.ctx.userId, {
       page: Number(searchParams.get("page") || 1),
       pageSize: Number(searchParams.get("pageSize") || 25),
       q: searchParams.get("q") || "",
@@ -44,9 +50,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireOrgContext();
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    if (!auth.ctx.allowedModules.clients) {
+      return NextResponse.json({ success: false, error: "Sem permissão para acessar Clientes" }, { status: 403 });
+    }
     const body = await req.json();
-    const res = await createOrUpdateClientInDb(userId, body);
+    const res = await createOrUpdateClientInDb(auth.ctx.userId, body);
     if (!res.ok) {
       const existing = res.duplicateConflict?.existingClient;
       const isPhoneOwned =
@@ -78,12 +90,18 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireOrgContext();
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    if (!auth.ctx.allowedModules.clients) {
+      return NextResponse.json({ success: false, error: "Sem permissão para acessar Clientes" }, { status: 403 });
+    }
     const body = await req.json();
     if (!body.id) {
       return NextResponse.json({ error: "id obrigatório" }, { status: 400 });
     }
-    const res = await createOrUpdateClientInDb(userId, body);
+    const res = await createOrUpdateClientInDb(auth.ctx.userId, body);
     if (!res.ok) {
       const existing = res.duplicateConflict?.existingClient;
       const isPhoneOwned =

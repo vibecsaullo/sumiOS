@@ -17,6 +17,7 @@ export interface OrgContext {
   organizationId: string;
   role: OrgRole;
   allowedModules: ModulePermissions;
+  dataScope: "all" | "own";
   admin: SupabaseClient;
 }
 
@@ -40,7 +41,7 @@ export async function ensureDefaultOrganizationForUser(
   try {
     const { data: existingMember, error: memberErr } = await admin
       .from("organization_members")
-      .select("organization_id, role")
+      .select("organization_id, role, status")
       .eq("user_id", userId)
       .order("created_at", { ascending: true })
       .limit(1)
@@ -52,6 +53,9 @@ export async function ensureDefaultOrganizationForUser(
     }
 
     if (existingMember?.organization_id) {
+      if (existingMember.status === "suspended") {
+        return null;
+      }
       return {
         organizationId: existingMember.organization_id,
         role: existingMember.role as OrgRole,
@@ -149,17 +153,22 @@ export async function requireOrgContext(
       role: string;
       status?: string | null;
       allowed_modules?: Partial<Record<ModuleKey, unknown>> | null;
+      data_scope?: string | null;
     } | null = null;
     let error: any = null;
 
     const resFull = await admin
       .from("organization_members")
-      .select("organization_id, role, status, allowed_modules")
+      .select("organization_id, role, status, allowed_modules, data_scope")
       .eq("organization_id", requestedOrgId)
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (resFull.error?.message?.includes("allowed_modules") || resFull.error?.message?.includes("status")) {
+    if (
+      resFull.error?.message?.includes("allowed_modules") ||
+      resFull.error?.message?.includes("status") ||
+      resFull.error?.message?.includes("data_scope")
+    ) {
       const resLegacy = await admin
         .from("organization_members")
         .select("organization_id, role")
@@ -193,6 +202,8 @@ export async function requireOrgContext(
 
     const role = normalizeOrgRole(member.role);
     const allowedModules = resolveAllowedModules(role, member.allowed_modules);
+    const dataScope: "all" | "own" =
+      role !== "owner" && role !== "admin" && member.data_scope === "own" ? "own" : "all";
     if (!isRoleAllowed(role, allowedRoles)) {
       return {
         ok: false,
@@ -208,6 +219,7 @@ export async function requireOrgContext(
         organizationId: member.organization_id,
         role,
         allowedModules,
+        dataScope,
         admin,
       },
     };
@@ -237,6 +249,7 @@ export async function requireOrgContext(
       organizationId: fallback.organizationId,
       role: fallback.role,
       allowedModules: resolveAllowedModules(fallback.role, null),
+      dataScope: "all",
       admin,
     },
   };

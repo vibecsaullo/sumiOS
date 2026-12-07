@@ -40,54 +40,44 @@ export async function getOrCreateWhatsAppInstanceName(
   }
 
   const admin = createSupabaseAdminClient();
+  if (admin && !orgId) {
+    try {
+      const { data: mem } = await admin
+        .from("organization_members")
+        .select("organization_id")
+        .eq("user_id", userId)
+        .neq("status", "suspended")
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      orgId = mem?.organization_id || null;
+    } catch {}
+  }
+
   const baseId = (orgId || userId).replace(/-/g, "").slice(0, 12);
   const instanceName = `sumios_${baseId}`;
-  if (!admin) return instanceName;
+  if (!admin || !orgId) return instanceName;
 
   try {
-    if (orgId) {
-      const { data: orgConn, error: orgConnErr } = await admin
-        .from("whatsapp_connections")
-        .select("instance_name")
-        .eq("organization_id", orgId)
-        .maybeSingle();
-
-      if (!orgConnErr) {
-        if (orgConn?.instance_name) {
-          return orgConn.instance_name;
-        }
-        await admin.from("whatsapp_connections").insert({
-          organization_id: orgId,
-          user_id: userId,
-          instance_name: instanceName,
-          status: "disconnected",
-          updated_at: new Date().toISOString(),
-        });
-        return instanceName;
-      }
-      return instanceName;
-    }
-
-    const { data } = await admin
+    const { data: orgConn, error: orgConnErr } = await admin
       .from("whatsapp_connections")
       .select("instance_name")
-      .eq("user_id", userId)
+      .eq("organization_id", orgId)
       .maybeSingle();
 
-    if (data?.instance_name) {
-      return data.instance_name;
-    }
-
-    await admin.from("whatsapp_connections").upsert(
-      {
+    if (!orgConnErr) {
+      if (orgConn?.instance_name) {
+        return orgConn.instance_name;
+      }
+      await admin.from("whatsapp_connections").insert({
+        organization_id: orgId,
         user_id: userId,
-        ...(orgId ? { organization_id: orgId } : {}),
-        instance_name: `sumios_${userId.replace(/-/g, "").slice(0, 12)}`,
+        instance_name: instanceName,
         status: "disconnected",
         updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" }
-    );
+      });
+      return instanceName;
+    }
   } catch {}
 
   return instanceName;

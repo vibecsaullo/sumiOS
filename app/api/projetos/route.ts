@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireOrgContext } from "@/lib/supabase/org";
 import { createProjectInDb } from "@/lib/projects/repository";
 import { queryProjectsServerSideInDb } from "@/lib/projects/queries-and-bulk";
 
@@ -7,11 +7,17 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireOrgContext();
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    if (!auth.ctx.allowedModules.projects) {
+      return NextResponse.json({ error: "Sem permissão para acessar Projetos" }, { status: 403 });
+    }
     const { searchParams } = new URL(req.url);
     const tagsParam = searchParams.get("tags") || "";
 
-    const result = await queryProjectsServerSideInDb(userId, {
+    const result = await queryProjectsServerSideInDb(auth.ctx.userId, {
       page: Number(searchParams.get("page") || 1),
       pageSize: Number(searchParams.get("pageSize") || 50),
       q: searchParams.get("q") || "",
@@ -42,9 +48,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireOrgContext();
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    if (!auth.ctx.allowedModules.projects) {
+      return NextResponse.json({ success: false, error: "Sem permissão para acessar Projetos" }, { status: 403 });
+    }
     const body = await req.json();
-    const res = await createProjectInDb(userId, body);
+    const res = await createProjectInDb(auth.ctx.userId, body);
     if (!res.ok) {
       return NextResponse.json(
         {

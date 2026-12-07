@@ -2,13 +2,18 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { SidebarDock } from "./sidebar-dock";
 import { TopNavbar } from "./top-navbar";
-import { QuickCreateModal } from "@/components/modals/quick-create-modal";
 import { MotionRoot, RouteTransition } from "@/components/motion";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 import { canAccessRoute } from "@/lib/auth/rbac";
+
+const QuickCreateModal = dynamic(
+  () => import("@/components/modals/quick-create-modal").then((m) => m.QuickCreateModal),
+  { ssr: false }
+);
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -33,6 +38,24 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     pathname?.startsWith("/onboarding") ||
     pathname?.startsWith("/convite")
   ) {
+    if (isRouteBlocked && (pathname?.startsWith("/whatsapp") || pathname?.startsWith("/fluxograma"))) {
+      return (
+        <div className="min-h-dvh w-full bg-[#f8f9fc] text-[#18181b] font-sans antialiased flex items-center justify-center p-6">
+          <div className="bg-white border border-[#eef0f6] rounded-[24px] p-8 text-center max-w-md w-full">
+            <h2 className="text-lg font-extrabold text-[#18181b]">Acesso restrito</h2>
+            <p className="text-xs text-[#64748b] mt-1.5 leading-relaxed">
+              Seu nível de permissão neste workspace não inclui acesso a este módulo.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center mt-5 px-5 py-2 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-xs font-bold transition-colors"
+            >
+              Voltar ao Dashboard
+            </Link>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-dvh w-full bg-[#f8f9fc] text-[#18181b] font-sans antialiased overflow-hidden selection:bg-[#6c63ff]/20">
         {children}

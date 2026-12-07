@@ -1,18 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireOrgContext } from "@/lib/supabase/org";
 import { getDashboardSummaryInDb } from "@/lib/dashboard/summary-service";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireOrgContext();
+    if (!auth.ok) {
+      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    }
     const { searchParams } = new URL(req.url);
-    const res = await getDashboardSummaryInDb(userId, {
+    const effectiveOwnerId =
+      auth.ctx.dataScope === "own"
+        ? auth.ctx.userId
+        : searchParams.get("ownerId") || "all";
+    const res = await getDashboardSummaryInDb(auth.ctx.userId, {
       period: (searchParams.get("period") as any) || "all",
       month: searchParams.get("month") || undefined,
       financeMode: searchParams.get("financeMode") === "6m" ? "6m" : "month",
-      ownerId: searchParams.get("ownerId") || "all",
+      ownerId: effectiveOwnerId,
       customStart: searchParams.get("customStart") || undefined,
       customEnd: searchParams.get("customEnd") || undefined,
     });

@@ -30,7 +30,13 @@ export async function getDashboardSummaryInDb(
   const ctx = await resolveClientOrgContext(rawUserId);
   const admin = createSupabaseAdminClient();
   const now = new Date();
-  const currentYearMonth = now.toISOString().slice(0, 7);
+  const todayYmd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const currentYearMonth = todayYmd.slice(0, 7);
   const targetMonth =
     params.month && /^\d{4}-\d{2}$/.test(params.month) && params.month <= currentYearMonth
       ? params.month
@@ -46,30 +52,34 @@ export async function getDashboardSummaryInDb(
       ? params.ownerId
       : null;
 
-  // Janela do mês selecionado e mês anterior
+  // Janela do mês selecionado e mês anterior em America/Sao_Paulo (-03:00)
   const [yNum, mNum] = targetMonth.split("-").map(Number);
-  const monthStartIso = new Date(Date.UTC(yNum, mNum - 1, 1, 0, 0, 0)).toISOString();
-  const monthEndIso = new Date(Date.UTC(yNum, mNum, 0, 23, 59, 59, 999)).toISOString();
+  const lastDayOfMonth = new Date(Date.UTC(yNum, mNum, 0)).getUTCDate();
+  const monthStartIso = new Date(
+    `${targetMonth}-01T00:00:00.000-03:00`
+  ).toISOString();
+  const monthEndIso = new Date(
+    `${targetMonth}-${String(lastDayOfMonth).padStart(2, "0")}T23:59:59.999-03:00`
+  ).toISOString();
   const prevMonthDate = new Date(Date.UTC(yNum, mNum - 2, 1));
   const prevYearMonth = prevMonthDate.toISOString().slice(0, 7);
+  const prevLastDay = new Date(
+    Date.UTC(prevMonthDate.getUTCFullYear(), prevMonthDate.getUTCMonth() + 1, 0)
+  ).getUTCDate();
   const prevMonthStartIso = new Date(
-    Date.UTC(prevMonthDate.getUTCFullYear(), prevMonthDate.getUTCMonth(), 1, 0, 0, 0)
+    `${prevYearMonth}-01T00:00:00.000-03:00`
   ).toISOString();
   const prevMonthEndIso = new Date(
-    Date.UTC(prevMonthDate.getUTCFullYear(), prevMonthDate.getUTCMonth() + 1, 0, 23, 59, 59, 999)
+    `${prevYearMonth}-${String(prevLastDay).padStart(2, "0")}T23:59:59.999-03:00`
   ).toISOString();
 
-  const todayYmd = now.toISOString().slice(0, 10);
-  const todayStartIso = `${todayYmd}T00:00:00.000Z`;
-  const todayEndIso = `${todayYmd}T23:59:59.999Z`;
+  const todayStartIso = new Date(`${todayYmd}T00:00:00.000-03:00`).toISOString();
+  const todayEndIso = new Date(`${todayYmd}T23:59:59.999-03:00`).toISOString();
 
-  // Queries paralelas otimizadas (SSOT)
+  // Queries paralelas otimizadas (SSOT + RPC consolidada get_dashboard_bundle)
   const [
     membersRes,
-    dealsRes,
-    leadsRes,
-    leadColsRes,
-    goalRes,
+    bundleRes,
     billingRes,
     invoicesRes,
     projectsRes,
@@ -82,27 +92,11 @@ export async function getDashboardSummaryInDb(
       .from("organization_members")
       .select("user_id, role, status")
       .eq("organization_id", orgId),
-    admin
-      .from("crm_deals")
-      .select("id, lead_id, owner_id, title, amount_cents, stage_name, stage_probability, status, won_at, lost_at, created_at, updated_at")
-      .eq("organization_id", orgId)
-      .is("deleted_at", null),
-    admin
-      .from("leads")
-      .select("id, title, client_name, value, amount_cents, column_id, source, owner_id, assigned_to, lead_status, first_contact_at, won_at, lost_at, discarded_at, created_at, updated_at")
-      .eq("organization_id", orgId)
-      .is("deleted_at", null),
-    admin
-      .from("lead_columns")
-      .select("id, title, dot_color, sort_order, stage_probability")
-      .eq("organization_id", orgId)
-      .is("deleted_at", null)
-      .order("sort_order", { ascending: true }),
-    admin
-      .from("monthly_goals")
-      .select("id, target_amount_cents, year_month, owner_id, pipeline_id")
-      .eq("organization_id", orgId)
-      .eq("year_month", targetMonth),
+    admin.rpc("get_dashboard_bundle", {
+      p_org_id: orgId,
+      p_owner_id: ownerFilter,
+      p_target_month: targetMonth,
+    }),
     admin
       .from("project_billing_items")
       .select("id, project_id, kind, title, amount_cents, due_date, status")
@@ -116,10 +110,11 @@ export async function getDashboardSummaryInDb(
       .eq("organization_id", orgId),
     admin
       .from("projects")
-      .select("*")
+      .select("id, organization_id, title, client_name, client_id, column_id, status, priority, due_date, total_cents, owner_id, created_at, updated_at")
       .eq("organization_id", orgId)
       .is("deleted_at", null)
-      .is("archived_at", null),
+      .is("archived_at", null)
+      .limit(100),
     admin
       .from("project_tasks")
       .select("id, project_id, title, assignee_id, status, priority, due_at")
@@ -148,6 +143,17 @@ export async function getDashboardSummaryInDb(
       .is("deleted_at", null)
       .limit(100),
   ]);
+
+  const bundleData = (bundleRes?.data && typeof bundleRes.data === "object" ? bundleRes.data : {}) as {
+    deals?: any[];
+    leads?: any[];
+    lead_columns?: any[];
+    monthly_goals?: any[];
+  };
+  const dealsRes = { data: Array.isArray(bundleData.deals) ? bundleData.deals : [] };
+  const leadsRes = { data: Array.isArray(bundleData.leads) ? bundleData.leads : [] };
+  const leadColsRes = { data: Array.isArray(bundleData.lead_columns) ? bundleData.lead_columns : [] };
+  const goalRes = { data: Array.isArray(bundleData.monthly_goals) ? bundleData.monthly_goals : [] };
 
   // 1. Agenda do Dia
   const calEvents = (calendarRes.data || []).filter((ev: any) =>

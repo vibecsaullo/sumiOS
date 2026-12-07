@@ -202,6 +202,30 @@ export function canAccessReports(
   return r === "admin" || r === "sales";
 }
 
+export function canAccessClients(
+  role?: string | null,
+  allowedModules?: Partial<ModulePermissions> | null
+): boolean {
+  const r = normalizeOrgRole(role);
+  if (r === "owner") return true;
+  if (allowedModules && typeof allowedModules.clients === "boolean") {
+    return allowedModules.clients;
+  }
+  return r === "admin" || r === "sales";
+}
+
+export function canAccessProjects(
+  role?: string | null,
+  allowedModules?: Partial<ModulePermissions> | null
+): boolean {
+  const r = normalizeOrgRole(role);
+  if (r === "owner") return true;
+  if (allowedModules && typeof allowedModules.projects === "boolean") {
+    return allowedModules.projects;
+  }
+  return r === "admin" || r === "ops";
+}
+
 export function canManageTeam(
   role?: string | null,
   allowedModules?: Partial<ModulePermissions> | null
@@ -239,6 +263,7 @@ export function routeToModuleKey(pathname: string): ModuleKey | null {
   if (pathname.startsWith("/email")) return "email";
   if (pathname.startsWith("/estudio")) return "projects";
   if (pathname.startsWith("/calendario")) return "calendar";
+  if (pathname.startsWith("/configuracoes")) return "team_settings";
   return null;
 }
 

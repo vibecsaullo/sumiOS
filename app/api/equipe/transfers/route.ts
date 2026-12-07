@@ -14,7 +14,7 @@ export async function GET() {
 
   let query = ctx.admin
     .from("lead_transfer_requests")
-    .select("*")
+    .select("id, organization_id, client_id, from_owner_id, to_owner_id, requested_by, reason, status, reviewed_by, reviewed_at, created_at")
     .eq("organization_id", ctx.organizationId)
     .order("created_at", { ascending: false })
     .limit(50);

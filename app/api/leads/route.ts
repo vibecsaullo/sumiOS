@@ -354,25 +354,64 @@ export async function PATCH(request: Request) {
     updated_at: new Date().toISOString(),
   };
 
+  const updatedLeadRows: Array<{ id: string }> = [];
+
   if (uuidIds.length > 0) {
-    const { error } = await ctx.admin
+    const { data, error } = await ctx.admin
       .from("leads")
       .update(updatePayload)
       .eq("organization_id", ctx.organizationId)
-      .in("id", uuidIds);
+      .in("id", uuidIds)
+      .select("id");
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    if (Array.isArray(data)) updatedLeadRows.push(...data);
   }
 
   if (extIds.length > 0) {
-    const { error } = await ctx.admin
+    const { data, error } = await ctx.admin
       .from("leads")
       .update(updatePayload)
       .eq("organization_id", ctx.organizationId)
-      .in("external_id", extIds);
+      .in("external_id", extIds)
+      .select("id");
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    if (Array.isArray(data)) updatedLeadRows.push(...data);
   }
 
-  return NextResponse.json({ ok: true });
+  if (updatedLeadRows.length === 0) {
+    return NextResponse.json(
+      { ok: false, error: "Nenhum card foi atualizado no banco (lead não encontrado neste workspace)." },
+      { status: 404 }
+    );
+  }
+
+  // Sincronizar crm_deals vinculados para manter Dashboard/Equipe/Relatórios consistentes
+  try {
+    const { data: colRow } = await ctx.admin
+      .from("lead_columns")
+      .select("id, title, external_id")
+      .eq("id", colUuid)
+      .maybeSingle();
+    const stageName = colRow?.title || String(body.columnTitle || targetColumnId);
+    const stageLower = stageName.toLowerCase();
+    const isWon = colRow?.external_id === "fechou" || /fech|ganh/i.test(stageLower);
+    const isLost = /perd|descart/i.test(stageLower);
+    const dealStatus = isWon ? "won" : isLost ? "lost" : "open";
+    const resolvedLeadUuids = updatedLeadRows.map((r) => r.id);
+
+    await ctx.admin
+      .from("crm_deals")
+      .update({
+        stage_name: stageName,
+        status: dealStatus,
+        ...(isWon ? { won_at: new Date().toISOString() } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("organization_id", ctx.organizationId)
+      .in("lead_id", resolvedLeadUuids);
+  } catch {}
+
+  return NextResponse.json({ ok: true, updatedCount: updatedLeadRows.length });
 }
 
 export async function DELETE(request: Request) {
@@ -403,23 +442,36 @@ export async function DELETE(request: Request) {
     updated_at: new Date().toISOString(),
   };
 
+  const deletedLeadRows: Array<{ id: string }> = [];
+
   if (uuidIds.length > 0) {
-    const { error } = await ctx.admin
+    const { data, error } = await ctx.admin
       .from("leads")
       .update(softDeletePayload)
       .eq("organization_id", ctx.organizationId)
-      .in("id", uuidIds);
+      .in("id", uuidIds)
+      .select("id");
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    if (Array.isArray(data)) deletedLeadRows.push(...data);
   }
 
   if (extIds.length > 0) {
-    const { error } = await ctx.admin
+    const { data, error } = await ctx.admin
       .from("leads")
       .update(softDeletePayload)
       .eq("organization_id", ctx.organizationId)
-      .in("external_id", extIds);
+      .in("external_id", extIds)
+      .select("id");
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    if (Array.isArray(data)) deletedLeadRows.push(...data);
   }
 
-  return NextResponse.json({ ok: true });
+  if (deletedLeadRows.length === 0) {
+    return NextResponse.json(
+      { ok: false, error: "Nenhum card foi excluído no banco (lead não encontrado neste workspace)." },
+      { status: 404 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, deletedCount: deletedLeadRows.length });
 }

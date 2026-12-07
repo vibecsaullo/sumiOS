@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   Plus,
   Send,
@@ -28,11 +29,21 @@ import { PillDropdown } from "@/components/ui/dropdown";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Lead, Column } from "@/components/leads/types";
-import { LeadModal } from "@/components/leads/lead-modal";
 import { ScrollReveal } from "@/components/motion";
 import { AnimatedNumber } from "@/components/ui/animated-number";
-import { ColumnModal } from "@/components/leads/column-modal";
-import { SendClientModal } from "@/components/leads/send-client-modal";
+
+const LeadModal = dynamic(
+  () => import("@/components/leads/lead-modal").then((m) => m.LeadModal),
+  { ssr: false }
+);
+const ColumnModal = dynamic(
+  () => import("@/components/leads/column-modal").then((m) => m.ColumnModal),
+  { ssr: false }
+);
+const SendClientModal = dynamic(
+  () => import("@/components/leads/send-client-modal").then((m) => m.SendClientModal),
+  { ssr: false }
+);
 import { CrmReportsView } from "@/components/leads/crm-reports-view";
 
 const DEFAULT_COLUMNS: Column[] = [
@@ -112,6 +123,9 @@ export default function LeadsPage() {
     scrollLeft: 0,
   });
   const [isPanning, setIsPanning] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const inFlightMutationsRef = useRef(0);
+  const lastMutationAtRef = useRef(0);
   const confirm = useConfirm();
 
   const toggleLeadSelection = (id: string) => {
@@ -120,12 +134,46 @@ export default function LeadsPage() {
     );
   };
 
-  const handleBulkMoveLeads = (columnId: string) => {
+  const persistLeadMutation = async (
+    url: string,
+    method: "PATCH" | "DELETE",
+    bodyPayload: Record<string, any>,
+    rollbackLeads: Lead[],
+    fallbackErrMsg: string
+  ) => {
+    inFlightMutationsRef.current += 1;
+    lastMutationAtRef.current = Date.now();
+    setSyncError(null);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        setLeads(rollbackLeads);
+        setSyncError(json?.error || fallbackErrMsg);
+        return false;
+      }
+      lastMutationAtRef.current = Date.now();
+      return true;
+    } catch (err: any) {
+      setLeads(rollbackLeads);
+      setSyncError(err?.message || fallbackErrMsg);
+      return false;
+    } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+    }
+  };
+
+  const handleBulkMoveLeads = async (columnId: string) => {
     const todayStr = new Date().toLocaleDateString("pt-BR", {
       day: "2-digit",
       month: "short",
     });
     const movingIds = [...selectedLeadIds];
+    const rollbackSnapshot = [...leads];
     setLeads((prev) =>
       prev.map((l) =>
         movingIds.includes(l.id) ? { ...l, columnId, updatedAt: todayStr } : l
@@ -133,15 +181,17 @@ export default function LeadsPage() {
     );
     setSelectedLeadIds([]);
     const colObj = columns.find((c) => c.id === columnId);
-    void fetch("/api/leads", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    await persistLeadMutation(
+      "/api/leads",
+      "PATCH",
+      {
         leadIds: movingIds,
         columnId,
         columnTitle: colObj?.title,
-      }),
-    });
+      },
+      rollbackSnapshot,
+      "Não foi possível mover os cards selecionados."
+    );
   };
 
   const handleBulkDeleteLeads = async () => {
@@ -152,13 +202,16 @@ export default function LeadsPage() {
     });
     if (!ok) return;
     const deletingIds = [...selectedLeadIds];
+    const rollbackSnapshot = [...leads];
     setLeads((prev) => prev.filter((l) => !deletingIds.includes(l.id)));
     setSelectedLeadIds([]);
-    void fetch("/api/leads", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leadIds: deletingIds }),
-    });
+    await persistLeadMutation(
+      "/api/leads",
+      "DELETE",
+      { leadIds: deletingIds },
+      rollbackSnapshot,
+      "Não foi possível excluir os cards selecionados."
+    );
   };
 
   const prevOrgIdRef = useRef<string | null | undefined>(undefined);
@@ -238,6 +291,9 @@ export default function LeadsPage() {
     const onSync = (ev?: Event) => {
       const detail = (ev as CustomEvent | undefined)?.detail;
       if (detail?.source === "leads-page") return;
+      if (inFlightMutationsRef.current > 0 || Date.now() - lastMutationAtRef.current < 5000) {
+        return;
+      }
       readFromLocal();
     };
     window.addEventListener("storage", onSync);
@@ -432,13 +488,16 @@ export default function LeadsPage() {
     }
   };
 
-  const handleDeleteLead = (leadId: string) => {
+  const handleDeleteLead = async (leadId: string) => {
+    const rollbackSnapshot = [...leads];
     setLeads((prev) => prev.filter((l) => l.id !== leadId));
-    void fetch("/api/leads", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leadIds: [leadId] }),
-    });
+    await persistLeadMutation(
+      "/api/leads",
+      "DELETE",
+      { leadIds: [leadId] },
+      rollbackSnapshot,
+      "Não foi possível excluir o card no banco de dados."
+    );
   };
 
   // Column CRUD handlers
@@ -653,6 +712,7 @@ export default function LeadsPage() {
       e.dataTransfer.getData("text/plain") ||
       draggingLeadId;
     if (leadId) {
+      const rollbackSnapshot = [...leads];
       setLeads((prev) => {
         const dragged = prev.find((l) => l.id === leadId);
         if (!dragged) return prev;
@@ -672,15 +732,17 @@ export default function LeadsPage() {
         return [updatedLead, ...remaining];
       });
       const colObj = columns.find((c) => c.id === targetColId);
-      void fetch("/api/leads", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      void persistLeadMutation(
+        "/api/leads",
+        "PATCH",
+        {
           leadId,
           columnId: targetColId,
           columnTitle: colObj?.title,
-        }),
-      });
+        },
+        rollbackSnapshot,
+        "Não foi possível mover o card no banco de dados."
+      );
     }
     setDraggingLeadId(null);
     setDragOverColId(null);
@@ -730,6 +792,21 @@ export default function LeadsPage() {
 
   return (
     <div className="space-y-4 pb-12 select-none">
+      {syncError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800"
+        >
+          <span>Erro ao salvar no banco: {syncError}</span>
+          <button
+            type="button"
+            onClick={() => setSyncError(null)}
+            className="rounded-lg px-2 py-1 text-rose-700 hover:bg-rose-100 cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
       {/* 1. Barra Superior Unificada — Valores, Temperatura e Ações */}
       <ScrollReveal>
         <div className="bg-white border border-[#eef0f6] rounded-[24px] px-4 sm:px-6 py-3.5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">

@@ -16,8 +16,9 @@ export async function GET() {
 
   const { data: memberships, error } = await ctx.admin
     .from("organization_members")
-    .select("role, organization:organizations(id, name, slug, plan, monthly_goal, created_at)")
+    .select("role, status, organization:organizations(id, name, slug, plan, monthly_goal, created_at)")
     .eq("user_id", ctx.userId)
+    .neq("status", "suspended")
     .order("created_at", { ascending: true });
 
   if (error) {
@@ -51,12 +52,12 @@ export async function POST(request: Request) {
   if (body.action === "switch" && body.organizationId) {
     const { data: member } = await admin
       .from("organization_members")
-      .select("organization_id, role")
+      .select("organization_id, role, status")
       .eq("organization_id", String(body.organizationId))
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (!member) {
+    if (!member || member.status === "suspended") {
       return NextResponse.json({ error: "Acesso negado a esta organização" }, { status: 403 });
     }
 

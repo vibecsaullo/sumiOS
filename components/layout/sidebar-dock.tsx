@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Home,
   LayoutGrid,
@@ -46,6 +46,7 @@ interface DockItem {
 
 export const SidebarDock: React.FC = () => {
   const pathname = usePathname();
+  const router = useRouter();
   const {
     profile,
     organizations,
@@ -212,6 +213,7 @@ export const SidebarDock: React.FC = () => {
               <Link
                 key={item.label}
                 href={item.href}
+                onMouseEnter={() => router.prefetch(item.href)}
                 title={item.label}
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",
@@ -286,6 +288,7 @@ export const SidebarDock: React.FC = () => {
                       <Link
                         key={item.label}
                         href={item.href}
+                        onMouseEnter={() => router.prefetch(item.href)}
                         onClick={() => setDesktopMoreOpen(false)}
                         className={cn(
                           "flex flex-col items-center justify-center gap-1.5 py-2.5 px-1.5 rounded-2xl text-[11px] font-semibold text-center leading-tight transition-all",
@@ -315,6 +318,7 @@ export const SidebarDock: React.FC = () => {
               <Link
                 key={item.label}
                 href={item.href}
+                onMouseEnter={() => router.prefetch(item.href)}
                 title={item.label}
                 className={cn(
                   "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200",

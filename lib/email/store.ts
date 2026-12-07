@@ -396,27 +396,29 @@ export async function getConnectedAccounts(
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
-      const orgId = await getActiveOrgCookie();
-      if (orgId) {
-        const { data, error } = await admin
-          .from("email_connections")
-          .select("*")
-          .eq("organization_id", orgId)
+      let orgId = await getActiveOrgCookie();
+      if (!orgId) {
+        const { data: mem } = await admin
+          .from("organization_members")
+          .select("organization_id")
           .eq("user_id", userId)
-          .order("is_active", { ascending: false });
-        if (!error && data) {
-          return data.map(mapRowToConnectedAccount);
-        }
-        if (!error) return [];
+          .neq("status", "suspended")
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        orgId = mem?.organization_id || null;
       }
+      if (!orgId) return [];
       const { data, error } = await admin
         .from("email_connections")
         .select("*")
+        .eq("organization_id", orgId)
         .eq("user_id", userId)
         .order("is_active", { ascending: false });
       if (!error && data) {
         return data.map(mapRowToConnectedAccount);
       }
+      return [];
     }
   }
   return getUserAccountsList(userId);
@@ -487,10 +489,26 @@ export async function saveConnectedAccount(
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
-      const orgId = await getActiveOrgCookie();
+      let orgId = await getActiveOrgCookie();
+      if (!orgId) {
+        const { data: mem } = await admin
+          .from("organization_members")
+          .select("organization_id")
+          .eq("user_id", userId)
+          .neq("status", "suspended")
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        orgId = mem?.organization_id || null;
+      }
+      if (!orgId) {
+        throw new Error("Workspace ativo não encontrado para vincular a conta de e-mail.");
+      }
+
       const { data: existingRows } = await admin
         .from("email_connections")
         .select("id, account_email, refresh_token, is_active")
+        .eq("organization_id", orgId)
         .eq("user_id", userId);
 
       const shouldBeActive =
@@ -500,6 +518,7 @@ export async function saveConnectedAccount(
         await admin
           .from("email_connections")
           .update({ is_active: false })
+          .eq("organization_id", orgId)
           .eq("user_id", userId);
       }
 
@@ -511,7 +530,7 @@ export async function saveConnectedAccount(
       await admin.from("email_connections").upsert(
         {
           user_id: userId,
-          ...(orgId ? { organization_id: orgId } : {}),
+          organization_id: orgId,
           provider: account.provider,
           account_email: account.email,
           account_name: account.name || account.email,

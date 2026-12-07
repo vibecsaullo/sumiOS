@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   Users,
   UserPlus,
@@ -19,9 +20,19 @@ import { AnimatedNumber } from "@/components/ui/animated-number";
 import { DatePicker } from "@/components/ui/date-picker";
 import { ScrollReveal, SlidingSegmentedControl } from "@/components/motion";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
-import { InviteMemberModal } from "@/components/team/invite-member-modal";
-import { MemberInspectionDrawer } from "@/components/equipe/member-inspection-drawer";
 import type { TeamPeriod } from "@/lib/equipe/metrics-service";
+
+const InviteMemberModal = dynamic(
+  () => import("@/components/team/invite-member-modal").then((m) => m.InviteMemberModal),
+  { ssr: false }
+);
+const MemberInspectionDrawer = dynamic(
+  () =>
+    import("@/components/equipe/member-inspection-drawer").then(
+      (m) => m.MemberInspectionDrawer
+    ),
+  { ssr: false }
+);
 
 export default function EquipePage() {
   const router = useRouter();
