@@ -136,7 +136,7 @@ export default function LeadsPage() {
 
   const persistLeadMutation = async (
     url: string,
-    method: "PATCH" | "DELETE",
+    method: "POST" | "PATCH" | "DELETE",
     bodyPayload: Record<string, any>,
     rollbackLeads: Lead[],
     fallbackErrMsg: string
@@ -432,6 +432,7 @@ export default function LeadsPage() {
   // Lead CRUD handlers
   const handleSaveLead = (leadData: Omit<Lead, "id" | "updatedAt"> & { id?: string }) => {
     const colObj = columns.find((c) => c.id === leadData.columnId);
+    const rollbackSnapshot = [...leads];
     if (leadData.id) {
       const updatedLead = {
         ...leadData,
@@ -442,11 +443,13 @@ export default function LeadsPage() {
           l.id === leadData.id ? { ...l, ...updatedLead } : l
         )
       );
-      void fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lead: updatedLead, columnTitle: colObj?.title }),
-      });
+      void persistLeadMutation(
+        "/api/leads",
+        "POST",
+        { lead: updatedLead, columnTitle: colObj?.title },
+        rollbackSnapshot,
+        "Não foi possível salvar as alterações da ficha do lead."
+      );
 
       // Sincroniza alterações com a aba Projetos (Estúdio) caso já tenha sido enviado
       try {
@@ -480,11 +483,13 @@ export default function LeadsPage() {
         updatedAt: "Agora",
       };
       setLeads((prev) => [newLead, ...prev]);
-      void fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lead: newLead, columnTitle: colObj?.title }),
-      });
+      void persistLeadMutation(
+        "/api/leads",
+        "POST",
+        { lead: newLead, columnTitle: colObj?.title },
+        rollbackSnapshot,
+        "Não foi possível criar o lead no banco de dados."
+      );
     }
   };
 
@@ -697,9 +702,38 @@ export default function LeadsPage() {
         const fromIdx = ordered.findIndex((c) => c.id === draggedCol);
         const toIdx = ordered.findIndex((c) => c.id === targetColId);
         if (fromIdx >= 0 && toIdx >= 0) {
+          const rollbackCols = [...columns];
           const [moved] = ordered.splice(fromIdx, 1);
           ordered.splice(toIdx, 0, moved);
-          setColumns(ordered.map((c, idx) => ({ ...c, order: idx })));
+          const nextCols = ordered.map((c, idx) => ({ ...c, order: idx }));
+          setColumns(nextCols);
+          inFlightMutationsRef.current += 1;
+          lastMutationAtRef.current = Date.now();
+          setSyncError(null);
+          void fetch("/api/leads", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "reorder_columns",
+              columns: nextCols,
+            }),
+          })
+            .then(async (res) => {
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json?.ok) {
+                setColumns(rollbackCols);
+                setSyncError(json?.error || "Não foi possível salvar a nova ordem das colunas.");
+              } else {
+                lastMutationAtRef.current = Date.now();
+              }
+            })
+            .catch((err: any) => {
+              setColumns(rollbackCols);
+              setSyncError(err?.message || "Erro ao salvar a nova ordem das colunas.");
+            })
+            .finally(() => {
+              inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+            });
         }
       }
       setDraggingColumnId(null);

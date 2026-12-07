@@ -48,7 +48,8 @@ export async function GET(req: NextRequest) {
       refreshToken = `mock_refresh_token_${Date.now()}`;
       getInitialMockMessages(emailAddress, provider);
     } else if (provider === "google") {
-      const tokens = await exchangeGoogleCodeForTokens(code);
+      const redirectUri = `${baseUrl}/api/auth/email/callback`;
+      const tokens = await exchangeGoogleCodeForTokens(code, redirectUri);
       emailAddress = tokens.emailAddress;
       name = tokens.name;
       avatar = tokens.avatar;

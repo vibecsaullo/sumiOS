@@ -760,6 +760,7 @@ export async function markChatReadInDb(
 
 export async function loadPersistedChatStatesFromDb(instanceName: string): Promise<{
   archivedMap: Record<string, boolean>;
+  deletedMap: Record<string, boolean>;
   readAtMap: Record<string, number>;
   contactsMap: Record<string, { name?: string; crmName?: string; pushName?: string; avatar?: string }>;
   lidToPhone: Record<string, string>;
@@ -767,6 +768,7 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
 }> {
   const out = {
     archivedMap: {} as Record<string, boolean>,
+    deletedMap: {} as Record<string, boolean>,
     readAtMap: {} as Record<string, number>,
     contactsMap: {} as Record<string, { name?: string; crmName?: string; pushName?: string; avatar?: string }>,
     lidToPhone: {} as Record<string, string>,
@@ -781,7 +783,7 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
     const [chatsRes, contactsRes, idsRes, clientsRes, leadsRes] = await Promise.all([
       admin
         .from("whatsapp_chats")
-        .select("chat_jid, archived, read_at")
+        .select("chat_jid, archived, read_at, deleted_at")
         .eq("connection_id", ctx.connectionId),
       admin
         .from("whatsapp_contacts")
@@ -847,6 +849,9 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
 
     for (const ch of chatsRes.data || []) {
       out.archivedMap[ch.chat_jid] = Boolean(ch.archived);
+      if (ch.deleted_at) {
+        out.deletedMap[ch.chat_jid] = true;
+      }
       if (ch.read_at) {
         out.readAtMap[ch.chat_jid] = Math.floor(new Date(ch.read_at).getTime() / 1000);
       }

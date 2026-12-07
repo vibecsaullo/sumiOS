@@ -18,7 +18,8 @@ export async function GET(req: NextRequest) {
     const promptParam = isAddAccount ? "select_account consent" : "consent";
 
     if (provider === "google") {
-      const authUrl = generateGoogleAuthUrl("google", "select_account consent");
+      const redirectUri = `${req.nextUrl.origin}/api/auth/email/callback`;
+      const authUrl = generateGoogleAuthUrl("google", "select_account consent", redirectUri);
       if (authUrl) {
         return NextResponse.redirect(authUrl);
       }

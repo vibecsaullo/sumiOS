@@ -1320,7 +1320,14 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const textInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = textInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [inputText]);
 
   const QUICK_EMOJIS = [
     "👍", "❤️", "😂", "🙏", "🔥", "👏",
@@ -1681,7 +1688,7 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
       ) : (
         <form
           onSubmit={handleSubmit}
-          className="rounded-[20px] bg-[#f4f5f9] border border-[#eef0f6] focus-within:border-[#6c63ff]/50 focus-within:bg-white px-3 py-1.5 flex items-center gap-1.5 transition-all"
+          className="rounded-[20px] bg-[#f4f5f9] border border-[#eef0f6] focus-within:border-[#6c63ff]/50 focus-within:bg-white px-3 py-1.5 flex items-end gap-1.5 transition-all"
         >
           <button
             type="button"
@@ -1750,9 +1757,9 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
                 ))}
               </div>
             )}
-            <input
+            <textarea
               ref={textInputRef}
-              type="text"
+              rows={1}
               placeholder={
                 isInternalNote
                   ? "Nota interna (não será enviada ao WhatsApp)..."
@@ -1760,7 +1767,13 @@ const ChatInputFooter = React.memo(function ChatInputFooter({
               }
               value={inputText}
               onChange={(e) => handleInputChange(e.target.value)}
-              className="w-full bg-transparent px-2 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#94a3b8] outline-none"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+              className="w-full bg-transparent px-2 py-2 text-xs sm:text-sm text-[#18181b] placeholder-[#94a3b8] outline-none resize-none leading-relaxed max-h-[160px] overflow-y-auto"
             />
           </div>
 

@@ -17,11 +17,13 @@ const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/userinfo.profile",
 ];
 
-export function getGoogleOAuth2Client() {
+export function getGoogleOAuth2Client(overrideRedirectUri?: string) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const redirectUri =
-    process.env.GOOGLE_REDIRECT_URI || "http://localhost:3000/api/auth/email/callback";
+    overrideRedirectUri ||
+    process.env.GOOGLE_REDIRECT_URI ||
+    "http://localhost:3000/api/auth/email/callback";
 
   if (!clientId || !clientSecret) {
     return null;
@@ -32,9 +34,10 @@ export function getGoogleOAuth2Client() {
 
 export function generateGoogleAuthUrl(
   state?: string,
-  prompt: "consent" | "select_account consent" = "select_account consent"
+  prompt: "consent" | "select_account consent" = "select_account consent",
+  overrideRedirectUri?: string
 ): string | null {
-  const oauth2Client = getGoogleOAuth2Client();
+  const oauth2Client = getGoogleOAuth2Client(overrideRedirectUri);
   if (!oauth2Client) return null;
 
   return oauth2Client.generateAuthUrl({
@@ -45,8 +48,11 @@ export function generateGoogleAuthUrl(
   });
 }
 
-export async function exchangeGoogleCodeForTokens(code: string) {
-  const oauth2Client = getGoogleOAuth2Client();
+export async function exchangeGoogleCodeForTokens(
+  code: string,
+  overrideRedirectUri?: string
+) {
+  const oauth2Client = getGoogleOAuth2Client(overrideRedirectUri);
   if (!oauth2Client) {
     throw new Error("Credenciais do Google OAuth2 não configuradas no ambiente.");
   }

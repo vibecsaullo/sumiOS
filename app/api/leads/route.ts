@@ -130,6 +130,11 @@ export async function GET() {
     lossNotes: r.loss_notes || undefined,
     wonAt: r.won_at || undefined,
     lostAt: r.lost_at || undefined,
+    tags: Array.isArray(r.tags) ? r.tags : undefined,
+    customFields: r.custom_fields && typeof r.custom_fields === "object" ? r.custom_fields : undefined,
+    optOut: typeof r.opt_out === "boolean" ? r.opt_out : undefined,
+    whatsappOptIn: typeof r.whatsapp_opt_in === "boolean" ? r.whatsapp_opt_in : undefined,
+    emailOptIn: typeof r.email_opt_in === "boolean" ? r.email_opt_in : undefined,
   }));
 
   return NextResponse.json({
@@ -147,7 +152,7 @@ export async function POST(request: Request) {
   }
   const { ctx } = auth;
   const body = await request.json().catch(() => ({}));
-  const lead = body?.lead as (Partial<Lead> & { ownerId?: string }) | undefined;
+  const lead = body?.lead as (Partial<Lead> & Record<string, any>) | undefined;
   if (!lead || !lead.title) {
     return NextResponse.json({ ok: false, error: "Dados do lead inválidos" }, { status: 400 });
   }
@@ -161,16 +166,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Etapa do funil inválida" }, { status: 400 });
   }
 
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const leadKey = String(lead.id || `lead-${Date.now()}`);
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    leadKey
-  );
+  const isUuid = uuidRegex.test(leadKey);
+  const safeOwnerId =
+    lead.ownerId && uuidRegex.test(String(lead.ownerId)) ? String(lead.ownerId) : ctx.userId;
   const valueNum = Number(lead.value || 0);
 
   const payload: Record<string, any> = {
     organization_id: ctx.organizationId,
     column_id: colUuid,
-    owner_id: lead.ownerId || ctx.userId,
+    owner_id: safeOwnerId,
     created_by: ctx.userId,
     title: String(lead.title).trim(),
     client_name: String(lead.clientName || "").trim(),
@@ -178,11 +184,38 @@ export async function POST(request: Request) {
     amount_cents: Math.round(valueNum * 100),
     source: String(lead.source || "WhatsApp"),
     phone: String(lead.phone || ""),
+    phone_ddi: lead.phoneDdi || null,
     whatsapp_chat_jid: lead.whatsappChatId || null,
     notes: String(lead.notes || ""),
     updated_label: String(lead.updatedAt || "Agora"),
     email: lead.email || null,
+    role_title: lead.roleTitle || null,
+    linkedin_url: lead.linkedinUrl || null,
+    company_id: lead.companyId || null,
+    company_name: lead.companyName || null,
+    attribution_channel: lead.attributionChannel || lead.source || null,
+    utm_source: lead.utmSource || null,
+    utm_medium: lead.utmMedium || null,
+    utm_campaign: lead.utmCampaign || null,
+    entry_form: lead.entryForm || null,
+    timezone: lead.timezone || null,
+    lead_status: lead.leadStatus || null,
+    temperature: lead.temperature || null,
     owner_name: lead.ownerName || null,
+    lead_score: typeof lead.leadScore === "number" ? lead.leadScore : null,
+    next_step: lead.nextStep || null,
+    next_step_at: lead.nextStepAt || null,
+    funnel_name: lead.funnelName || null,
+    loss_reason: lead.lossReason || null,
+    loss_notes: lead.lossNotes || null,
+    won_at: lead.wonAt || null,
+    lost_at: lead.lostAt || null,
+    tags: Array.isArray(lead.tags) ? lead.tags : [],
+    custom_fields:
+      lead.customFields && typeof lead.customFields === "object" ? lead.customFields : {},
+    opt_out: Boolean(lead.optOut),
+    whatsapp_opt_in: lead.whatsappOptIn !== false,
+    email_opt_in: lead.emailOptIn !== false,
     updated_at: new Date().toISOString(),
   };
 
@@ -261,6 +294,7 @@ export async function PATCH(request: Request) {
   }
 
   if (body.action === "reorder_columns" && Array.isArray(body.columns)) {
+    let updatedCols = 0;
     for (const col of body.columns as Column[]) {
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         String(col.id || "")
@@ -270,9 +304,32 @@ export async function PATCH(request: Request) {
         .update({ sort_order: col.order, updated_at: new Date().toISOString() })
         .eq("organization_id", ctx.organizationId);
       q = isUuid ? q.eq("id", col.id) : q.eq("external_id", col.id);
-      await q;
+      const { data, error } = await q.select("id");
+      if (error) {
+        return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      }
+      if (Array.isArray(data) && data.length > 0) {
+        updatedCols += data.length;
+      } else if (!isUuid && col.id) {
+        const { error: upsertErr } = await ctx.admin.from("lead_columns").upsert(
+          {
+            organization_id: ctx.organizationId,
+            external_id: col.id,
+            title: col.title || col.id,
+            subtitle: col.subtitle || "",
+            dot_color: col.dotColor || "#6c63ff",
+            sort_order: typeof col.order === "number" ? col.order : 0,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "organization_id,external_id" }
+        );
+        if (upsertErr) {
+          return NextResponse.json({ ok: false, error: upsertErr.message }, { status: 500 });
+        }
+        updatedCols += 1;
+      }
     }
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, updatedCount: updatedCols });
   }
 
   if (body.action === "link_whatsapp") {

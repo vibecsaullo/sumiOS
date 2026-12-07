@@ -957,6 +957,20 @@ export async function fetchChatsFromEvolution(
     for (const [jid, rAt] of Object.entries(dbStates.readAtMap)) {
       if ((g.evoReadAt[jid] || 0) < rAt) g.evoReadAt[jid] = rAt
     }
+    const deletedFromDb = Object.keys(dbStates.deletedMap || {})
+    if (deletedFromDb.length > 0) {
+      const meta = loadMetaStore()
+      let changed = false
+      for (const delJid of deletedFromDb) {
+        for (const jid of getAllLinkedJids(delJid)) {
+          if (!meta.deleted.includes(jid)) {
+            meta.deleted.push(jid)
+            changed = true
+          }
+        }
+      }
+      if (changed) saveMetaStore(meta)
+    }
 
     // 1. Buscar chats, grupos, mensagens recentes, etiquetas e catálogo de contatos (cache 60s)
     const shouldRefreshContacts = force || !g.evoLastContactsSyncAt || Date.now() - g.evoLastContactsSyncAt > 60000
@@ -2196,6 +2210,7 @@ export async function performChatAction(chatId: string, action: string, payload?
         meta.clearedAt[jid] = Math.floor(Date.now() / 1000)
       }
       saveMetaStore(meta)
+      await syncMetaToSupabase(getCurrentInstanceName(), meta)
       g.evoChats = g.evoChats.filter((c) => c.id !== chatId)
       delete g.evoMessages[chatId]
       const delRes = await evoFetch(`/chat/deleteChat/${getCurrentInstanceName()}`, {
