@@ -64,6 +64,7 @@ interface ChatMetaStore {
   lists: Record<string, string[]>
   labels?: WhatsAppLabel[]
   chatLabels?: Record<string, string[]>
+  removedChatLabels?: Record<string, string[]>
   blocked: string[]
   archived: string[]
   deleted: string[]
@@ -203,6 +204,10 @@ function normalizeMetaStore(parsed: any): ChatMetaStore {
     labels: Array.isArray(parsed?.labels) ? parsed.labels : [],
     chatLabels:
       parsed?.chatLabels && typeof parsed.chatLabels === 'object' ? parsed.chatLabels : {},
+    removedChatLabels:
+      parsed?.removedChatLabels && typeof parsed.removedChatLabels === 'object'
+        ? parsed.removedChatLabels
+        : {},
     blocked: Array.isArray(parsed?.blocked) ? parsed.blocked : [],
     archived: Array.isArray(parsed?.archived) ? parsed.archived : [],
     deleted: Array.isArray(parsed?.deleted) ? parsed.deleted : [],
@@ -217,9 +222,12 @@ function normalizeMetaStore(parsed: any): ChatMetaStore {
   }
 }
 
-async function hydrateInstanceMetaFromSupabase(instanceName: string): Promise<void> {
+async function hydrateInstanceMetaFromSupabase(
+  instanceName: string,
+  forceRefresh = false
+): Promise<void> {
   const state = getInstanceState(instanceName)
-  if (state.evoMetaHydrated || state.evoMeta) return
+  if (!forceRefresh && (state.evoMetaHydrated || state.evoMeta)) return
   state.evoMetaHydrated = true
   try {
     const admin = createSupabaseAdminClient()
@@ -252,7 +260,7 @@ export async function runWithCurrentUserWhatsApp<T>(fn: () => Promise<T>): Promi
     return Response.json({ error: 'Não autorizado' }, { status: 401 }) as unknown as T
   }
   const instanceName = await getOrCreateWhatsAppInstanceName(userId)
-  await hydrateInstanceMetaFromSupabase(instanceName)
+  await hydrateInstanceMetaFromSupabase(instanceName, true)
   return evoInstanceAls.run(instanceName, fn)
 }
 
@@ -893,12 +901,19 @@ function decorateChats(rawChats: any[]): any[] {
       for (const [lname, members] of Object.entries(meta.lists || {})) {
         if (Array.isArray(members) && members.includes(c.id)) listNames.push(lname)
       }
+      const linkedJids = getAllLinkedJids(c.id)
+      const removedSet = new Set<string>()
+      const localAddedLabels: string[] = []
+      for (const lj of linkedJids) {
+        for (const rId of meta.removedChatLabels?.[lj] || []) removedSet.add(String(rId))
+        for (const aId of meta.chatLabels?.[lj] || []) localAddedLabels.push(String(aId))
+      }
       const chatLabelIds = Array.from(
         new Set<string>([
           ...(Array.isArray(c.labels) ? c.labels.map(String) : []),
-          ...(Array.isArray(meta.chatLabels?.[c.id]) ? meta.chatLabels![c.id] : []),
+          ...localAddedLabels,
         ])
-      )
+      ).filter((id) => !removedSet.has(id))
       return {
         ...c,
         lastMessage: wasCleared ? '' : c.lastMessage,
@@ -2174,12 +2189,33 @@ export async function performChatAction(chatId: string, action: string, payload?
       const labelId = String(payload?.labelId || '')
       if (labelId) {
         if (!meta.chatLabels) meta.chatLabels = {}
-        const current = meta.chatLabels[chatId] || []
-        const isRemoving = current.includes(labelId)
-        meta.chatLabels[chatId] = isRemoving
-          ? current.filter((id) => id !== labelId)
-          : [...current, labelId]
+        if (!meta.removedChatLabels) meta.removedChatLabels = {}
+        const linked = getAllLinkedJids(chatId)
+        const currentAll = new Set<string>(
+          linked.flatMap((j) => meta.chatLabels?.[j] || [])
+        )
+        const idxChat = g.evoChats.findIndex((c) => c.id === chatId)
+        const visibleLabels: string[] =
+          idxChat >= 0 && Array.isArray(g.evoChats[idxChat].labels)
+            ? g.evoChats[idxChat].labels.map(String)
+            : []
+        const isRemoving = currentAll.has(labelId) || visibleLabels.includes(labelId)
+
+        for (const jid of linked) {
+          const cur = meta.chatLabels[jid] || []
+          const curRemoved = meta.removedChatLabels[jid] || []
+          if (isRemoving) {
+            meta.chatLabels[jid] = cur.filter((id) => id !== labelId)
+            if (!curRemoved.includes(labelId)) {
+              meta.removedChatLabels[jid] = [...curRemoved, labelId]
+            }
+          } else {
+            meta.chatLabels[jid] = cur.includes(labelId) ? cur : [...cur, labelId]
+            meta.removedChatLabels[jid] = curRemoved.filter((id) => id !== labelId)
+          }
+        }
         saveMetaStore(meta)
+        await syncMetaToSupabase(getCurrentInstanceName(), meta)
         await evoFetch(`/label/handleLabel/${getCurrentInstanceName()}`, {
           method: 'POST',
           body: JSON.stringify({

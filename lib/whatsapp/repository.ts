@@ -780,19 +780,29 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
     const admin = createSupabaseAdminClient();
     if (!admin) return out;
 
-    const [chatsRes, contactsRes, idsRes, clientsRes, leadsRes] = await Promise.all([
+    const [chatsRes, deletedChatsRes, contactsRes, idsRes, clientsRes, leadsRes] = await Promise.all([
       admin
         .from("whatsapp_chats")
         .select("chat_jid, archived, read_at, deleted_at")
-        .eq("connection_id", ctx.connectionId),
+        .eq("connection_id", ctx.connectionId)
+        .order("last_message_at", { ascending: false })
+        .limit(2000),
+      admin
+        .from("whatsapp_chats")
+        .select("chat_jid")
+        .eq("connection_id", ctx.connectionId)
+        .not("deleted_at", "is", null)
+        .limit(5000),
       admin
         .from("whatsapp_contacts")
         .select("id, canonical_jid, crm_name, wa_push_name, avatar_url")
-        .eq("connection_id", ctx.connectionId),
+        .eq("connection_id", ctx.connectionId)
+        .limit(3000),
       admin
         .from("whatsapp_contact_identities")
         .select("contact_id, raw_jid")
-        .eq("connection_id", ctx.connectionId),
+        .eq("connection_id", ctx.connectionId)
+        .limit(3000),
       admin
         .from("clients")
         .select("name, contact_name, phone")
@@ -854,6 +864,11 @@ export async function loadPersistedChatStatesFromDb(instanceName: string): Promi
       }
       if (ch.read_at) {
         out.readAtMap[ch.chat_jid] = Math.floor(new Date(ch.read_at).getTime() / 1000);
+      }
+    }
+    for (const dch of deletedChatsRes.data || []) {
+      if (dch.chat_jid) {
+        out.deletedMap[dch.chat_jid] = true;
       }
     }
   } catch {}
