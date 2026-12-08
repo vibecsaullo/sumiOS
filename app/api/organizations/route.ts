@@ -7,32 +7,43 @@ import { createWorkspaceAtomic } from "@/lib/workspaces/genesis";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireOrgContext(ALL_ORG_ROLES);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
+  const includeKv = new URL(request.url).searchParams.get("includeKv") === "1";
 
-  const { data: memberships, error } = await ctx.admin
-    .from("organization_members")
-    .select("role, status, organization:organizations(id, name, slug, plan, monthly_goal, created_at)")
-    .eq("user_id", ctx.userId)
-    .neq("status", "suspended")
-    .order("created_at", { ascending: true });
+  const [membershipsRes, kvRes] = await Promise.all([
+    ctx.admin
+      .from("organization_members")
+      .select("role, status, organization:organizations(id, name, slug, plan, monthly_goal, created_at)")
+      .eq("user_id", ctx.userId)
+      .neq("status", "suspended")
+      .order("created_at", { ascending: true }),
+    includeKv
+      ? ctx.admin
+          .from("workspace_kv")
+          .select("storage_key, data")
+          .eq("user_id", ctx.userId)
+          .eq("organization_id", ctx.organizationId)
+      : Promise.resolve({ data: null, error: null }),
+  ]);
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  if (membershipsRes.error) {
+    return NextResponse.json({ error: membershipsRes.error.message }, { status: 500 });
   }
 
   return NextResponse.json({
     activeOrganizationId: ctx.organizationId,
     activeRole: normalizeOrgRole(ctx.role),
     allowedModules: ctx.allowedModules,
-    organizations: (memberships || []).map((m: any) => ({
+    organizations: (membershipsRes.data || []).map((m: any) => ({
       ...m.organization,
       role: normalizeOrgRole(m.role),
     })),
+    ...(includeKv && Array.isArray(kvRes.data) ? { kvRows: kvRes.data } : {}),
   });
 }
 

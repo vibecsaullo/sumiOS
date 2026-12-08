@@ -246,14 +246,14 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       window.localStorage.setItem(ACTIVE_USER_KEY, user.id);
 
-      // Buscar profile + organizations em paralelo (quebra waterfall)
+      // Buscar profile + organizations + workspace_kv em paralelo (quebra waterfall)
       const [profRes, orgJson] = await Promise.all([
         supabase
           .from("profiles")
           .select("id, email, full_name, studio_name, role_title, location, avatar_url, monthly_goal, onboarding_done")
           .eq("id", user.id)
           .maybeSingle(),
-        fetch("/api/organizations", { cache: "no-store" })
+        fetch("/api/organizations?includeKv=1", { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
       ]);
@@ -313,8 +313,8 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       // Hydrate workspace_kv into localStorage scoped by active organization
-      let kvRows: any[] | null = null;
-      if (resolvedOrgId) {
+      let kvRows: any[] | null = Array.isArray(orgJson?.kvRows) ? orgJson.kvRows : null;
+      if (kvRows === null && resolvedOrgId) {
         const kvByOrg = await supabase
           .from("workspace_kv")
           .select("storage_key, data")
@@ -334,12 +334,14 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
             }
           }
           window.dispatchEvent(new Event("storage"));
+          window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "bootstrap" } }));
         } finally {
           isHydratingRef.current = false;
         }
       } else if (resolvedOrgId) {
         clearSumiosLocalStorage();
         window.dispatchEvent(new Event("storage"));
+        window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "bootstrap" } }));
       }
     } catch {}
     hasHydratedOnceRef.current = true;
@@ -348,6 +350,28 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     loadUserAndWorkspace();
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!anonKey) return;
+    const supabase = createSupabaseBrowserClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "USER_UPDATED") {
+        void loadUserAndWorkspace();
+      } else if (event === "SIGNED_OUT") {
+        activeUserIdRef.current = null;
+        clearSumiosLocalStorage();
+        clearSessionSnapshot();
+        setProfile(null);
+        setOrganizations([]);
+        setActiveOrganizationId(null);
+        setActiveRole(null);
+        setAllowedModules(null);
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
   }, [loadUserAndWorkspace]);
 
   useEffect(() => {
