@@ -97,6 +97,29 @@ type ChatFilterTab =
   | `label:${string}`
   | `stage:${string}`;
 
+function formatWhatsAppDateLabel(ts?: number): string {
+  if (!ts || !Number.isFinite(ts)) return "";
+  const ms = ts > 1e12 ? ts : ts * 1000;
+  const msgDate = new Date(ms);
+  if (isNaN(msgDate.getTime())) return "";
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfMsg = new Date(msgDate.getFullYear(), msgDate.getMonth(), msgDate.getDate());
+  const diffDays = Math.round((startOfToday.getTime() - startOfMsg.getTime()) / 86400000);
+
+  if (diffDays === 0) return "Hoje";
+  if (diffDays === 1) return "Ontem";
+  if (diffDays > 1 && diffDays < 7) {
+    const weekday = msgDate.toLocaleDateString("pt-BR", { weekday: "long" });
+    return weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  }
+  if (msgDate.getFullYear() === now.getFullYear()) {
+    return msgDate.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+  }
+  return msgDate.toLocaleDateString("pt-BR");
+}
+
 function findLeadForChat(
   chat: { id: string; number?: string; name?: string },
   leads: Lead[]
@@ -1886,7 +1909,17 @@ export default function WhatsAppPage() {
   const [showChatSearch, setShowChatSearch] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState("");
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [floatingDateLabel, setFloatingDateLabel] = useState<string | null>(null);
+  const [showFloatingDate, setShowFloatingDate] = useState(false);
+  const scrollDateHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevScrollTopRef = useRef<number>(0);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setShowFloatingDate(false);
+    setFloatingDateLabel(null);
+    prevScrollTopRef.current = 0;
+  }, [activeChatId]);
 
   // Integração real com a aba Leads (@sumios:leads-columns-v2 & @sumios:leads-data-v2)
   const [leadsColumns, setLeadsColumns] = useState<Column[]>(DEFAULT_LEADS_COLUMNS);
@@ -5302,6 +5335,17 @@ export default function WhatsAppPage() {
 
                 {/* Área de Mensagens Clara (#f8f9fc) */}
                 <div className="relative flex-1 min-h-0 flex flex-col bg-[#f8f9fc]">
+                  {floatingDateLabel && (
+                    <div
+                      className={`pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 transition-opacity duration-200 ${
+                        showFloatingDate ? "opacity-100" : "opacity-0"
+                      }`}
+                    >
+                      <span className="inline-flex items-center px-3.5 py-1 rounded-full text-[11px] font-bold bg-[#18181b]/85 text-white shadow-md backdrop-blur-xs">
+                        {floatingDateLabel}
+                      </span>
+                    </div>
+                  )}
                   <div
                     ref={messagesContainerRef}
                     onScroll={(e) => {
@@ -5309,6 +5353,31 @@ export default function WhatsAppPage() {
                       const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
                       isNearBottomRef.current = distFromBottom <= 140;
                       setShowScrollDown(distFromBottom > 240);
+
+                      const scrolledDelta = Math.abs(el.scrollTop - prevScrollTopRef.current);
+                      prevScrollTopRef.current = el.scrollTop;
+                      if (scrolledDelta > 2) {
+                        const containerTop = el.getBoundingClientRect().top;
+                        const nodes = el.querySelectorAll<HTMLElement>("[data-msg-date]");
+                        let topVisibleDate = "";
+                        for (let i = 0; i < nodes.length; i++) {
+                          const rect = nodes[i].getBoundingClientRect();
+                          if (rect.bottom >= containerTop + 8) {
+                            topVisibleDate = nodes[i].dataset.msgDate || "";
+                            if (topVisibleDate) break;
+                          }
+                        }
+                        if (topVisibleDate) {
+                          setFloatingDateLabel(topVisibleDate);
+                          setShowFloatingDate(true);
+                          if (scrollDateHideTimerRef.current) {
+                            clearTimeout(scrollDateHideTimerRef.current);
+                          }
+                          scrollDateHideTimerRef.current = setTimeout(() => {
+                            setShowFloatingDate(false);
+                          }, 1200);
+                        }
+                      }
                     }}
                     className="flex-1 min-h-0 px-4 sm:px-7 py-5 overflow-y-auto space-y-3.5 bg-[#f8f9fc] no-scrollbar relative"
                   >
@@ -5361,23 +5430,24 @@ export default function WhatsAppPage() {
                           : (m.text || "").toLowerCase().includes(chatSearchQuery.toLowerCase().trim())
                       )
                       .map((msg) => (
-                      <MessageBubble
-                        key={msg.id}
-                        msg={msg}
-                        activeChatName={activeChat.name}
-                        activeChatAvatar={activeChat.avatar}
-                        activeChatInitials={activeChat.initials}
-                        activeChatColor={activeChat.color}
-                        localMediaData={loadedMedia[msg.id]}
-                        isHighlighted={highlightedMsgId === msg.id}
-                        onReply={setReplyingTo}
-                        onJumpToMessage={handleJumpToMessage}
-                        onDeleteMessage={handleDeleteMessage}
-                        onRetryMessage={handleRetryMessage}
-                        onStartContactChat={(phone, name) =>
-                          handleStartConversation({ number: phone, name })
-                        }
-                      />
+                      <div key={msg.id} data-msg-date={formatWhatsAppDateLabel(msg._ts) || "Hoje"}>
+                        <MessageBubble
+                          msg={msg}
+                          activeChatName={activeChat.name}
+                          activeChatAvatar={activeChat.avatar}
+                          activeChatInitials={activeChat.initials}
+                          activeChatColor={activeChat.color}
+                          localMediaData={loadedMedia[msg.id]}
+                          isHighlighted={highlightedMsgId === msg.id}
+                          onReply={setReplyingTo}
+                          onJumpToMessage={handleJumpToMessage}
+                          onDeleteMessage={handleDeleteMessage}
+                          onRetryMessage={handleRetryMessage}
+                          onStartContactChat={(phone, name) =>
+                            handleStartConversation({ number: phone, name })
+                          }
+                        />
+                      </div>
                     ))
                   )}
 
