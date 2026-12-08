@@ -103,7 +103,7 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
   onToggleMode,
   onEditGoal,
 }) => {
-  const { maskCurrency } = usePrivacy();
+  const { hideValues, maskCurrency } = usePrivacy();
   const [showWon, setShowWon] = useState(true);
   const [showLost, setShowLost] = useState(true);
   const [hoveredBucket, setHoveredBucket] = useState<number | null>(null);
@@ -226,6 +226,34 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
           });
         }
         return buckets;
+      }
+
+      const todayNow = new Date();
+      const todayYmd = `${todayNow.getFullYear()}-${String(todayNow.getMonth() + 1).padStart(2, "0")}-${String(todayNow.getDate()).padStart(2, "0")}`;
+      const currentYm = todayYmd.slice(0, 7);
+
+      if (targetYearMonth === currentYm) {
+        const dailyBuckets: FinanceBentoData["series"] = [];
+        for (let offset = 5; offset >= 0; offset -= 1) {
+          const dt = new Date(todayNow.getFullYear(), todayNow.getMonth(), todayNow.getDate() - offset);
+          const dStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+          const label = `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`;
+          const inItems = invoices.filter(
+            (inv) => (inv.kind || "income") === "income" && isPaidOrReceived(inv) && getInvDate(inv) === dStr
+          );
+          const outItems = invoices.filter(
+            (inv) => inv.kind === "expense" && isPaidOrReceived(inv) && getInvDate(inv) === dStr
+          );
+          dailyBuckets.push({
+            key: dStr,
+            label,
+            wonCents: inItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
+            wonCount: inItems.length,
+            lostCents: outItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
+            lostCount: outItems.length,
+          });
+        }
+        return dailyBuckets;
       }
 
       const daysInMonth = new Date(Date.UTC(yNum, mNum || 1, 0)).getUTCDate();
@@ -599,7 +627,11 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
         {/* Gráfico de barras listradas verticais com eixo Y estritamente linear */}
         <div className="relative flex gap-3 h-[180px] items-start">
           {/* Eixo Y linear */}
-          <div className="type-mono flex flex-col justify-between h-[152px] text-[10px] font-medium text-[#94a3b8] shrink-0 text-right w-9">
+          <div
+            className={`type-mono flex flex-col justify-between h-[152px] text-[10px] font-medium text-[#94a3b8] shrink-0 text-right w-9 transition-[filter] duration-200 ${
+              hideValues ? "blur-[5px] select-none" : ""
+            }`}
+          >
             {yTicks.map((tick, idx) => (
               <span key={idx}>{fmtCompactAxis(tick)}</span>
             ))}

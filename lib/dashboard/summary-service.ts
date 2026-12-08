@@ -419,6 +419,30 @@ export async function getDashboardSummaryInDb(
         lostCount: mLost.length,
       });
     }
+  } else if (targetMonth === currentYearMonth) {
+    const [ty, tm, td] = todayYmd.split("-").map(Number);
+    for (let offset = 5; offset >= 0; offset -= 1) {
+      const dt = new Date(Date.UTC(ty, tm - 1, td - offset));
+      const dStr = dt.toISOString().slice(0, 10);
+      const label = `${String(dt.getUTCDate()).padStart(2, "0")}/${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+      const bWon = deals.filter(
+        (d: any) => d.status === "won" && d.won_at && d.won_at.slice(0, 10) === dStr
+      );
+      const bInv = receivedInvoices.filter((inv: any) => inv.dateStr === dStr);
+      const bLost = deals.filter(
+        (d: any) => d.status === "lost" && d.lost_at && d.lost_at.slice(0, 10) === dStr
+      );
+      financeSeries.push({
+        key: dStr,
+        label,
+        wonCents:
+          bWon.reduce((s: number, d: any) => s + Number(d.amount_cents || 0), 0) +
+          bInv.reduce((s: number, inv: any) => s + inv.amountCents, 0),
+        wonCount: bWon.length + bInv.length,
+        lostCents: bLost.reduce((s: number, d: any) => s + Number(d.amount_cents || 0), 0),
+        lostCount: bLost.length,
+      });
+    }
   } else {
     const daysInMonth = new Date(Date.UTC(yNum, mNum, 0)).getUTCDate();
     const bucketRanges = [
