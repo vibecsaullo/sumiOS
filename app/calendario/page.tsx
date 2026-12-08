@@ -1262,6 +1262,7 @@ export default function CalendarioPage() {
 
                           const st = getCalendarStatusMeta(ev.status, ev.completed);
                           const isBlock = ev.kind === "block";
+                          const isCompleted = Boolean(ev.completed || ev.status === "completed");
                           const CategoryIcon = getCategoryIcon(ev.category, isBlock);
                           const cardTheme = !isBlock
                             ? getFlatCardTheme(ev.color, ev.category)
@@ -1273,20 +1274,22 @@ export default function CalendarioPage() {
                                 e.stopPropagation();
                                 setDetailEvent(ev);
                               }}
-                              style={
-                                !isBlock && cardTheme
+                              style={{
+                                ...( !isBlock && cardTheme
                                   ? {
                                       backgroundColor: cardTheme.bg,
                                       borderColor: cardTheme.border,
-                                      opacity: ev.status === "cancelled" ? 0.6 : 1,
                                     }
-                                  : undefined
-                              }
-                              className={`relative overflow-hidden px-1.5 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 shadow-xs ${
+                                  : {}),
+                                opacity: isCompleted ? 0.48 : ev.status === "cancelled" ? 0.6 : 1,
+                              }}
+                              className={`relative overflow-hidden px-1.5 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 shadow-xs transition-opacity ${
                                 isBlock
                                   ? "bg-slate-200/80 border-slate-300 text-slate-600"
                                   : "text-white"
-                              } ${ev.status === "cancelled" ? "line-through" : ""}`}
+                              } ${isCompleted ? "saturate-[0.7]" : ""} ${
+                                ev.status === "cancelled" ? "line-through" : ""
+                              }`}
                             >
                               <CategoryIcon className="w-2.5 h-2.5 shrink-0" />
                               <span className="truncate">
@@ -1570,6 +1573,7 @@ export default function CalendarioPage() {
                           }
 
                           const isBlock = ev.kind === "block";
+                          const isCompleted = Boolean(ev.completed || ev.status === "completed");
                           const st = getCalendarStatusMeta(ev.status, ev.completed);
                           const CategoryIcon = getCategoryIcon(ev.category, isBlock);
 
@@ -1625,13 +1629,15 @@ export default function CalendarioPage() {
                                   : undefined,
                                 backgroundColor: !isBlock && cardTheme ? cardTheme.bg : undefined,
                                 borderColor: !isBlock && cardTheme ? cardTheme.border : undefined,
-                                opacity: ev.status === "cancelled" ? 0.62 : 1,
+                                opacity: isCompleted ? 0.48 : ev.status === "cancelled" ? 0.62 : 1,
                               }}
                               className={`group absolute rounded-[20px] border px-3 pt-2.5 pb-3 overflow-hidden cursor-grab active:cursor-grabbing transition-all hover:shadow-xl z-10 ${
                                 isBlock
                                   ? "border-slate-300 text-slate-600 shadow-xs"
                                   : "text-white shadow-[0_10px_24px_-6px_rgba(0,0,0,0.16)]"
-                              } ${ev.status === "cancelled" ? "line-through" : ""}`}
+                              } ${isCompleted ? "saturate-[0.7]" : ""} ${
+                                ev.status === "cancelled" ? "line-through" : ""
+                              }`}
                             >
                               {isCompact ? (
                                 <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold leading-tight">
