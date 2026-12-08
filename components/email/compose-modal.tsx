@@ -69,6 +69,9 @@ interface ComposeModalProps {
 
 const MAX_GMAIL_ENCODED_BYTES = 25 * 1024 * 1024;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMPTY_ACCOUNTS: NonNullable<ComposeModalProps["accounts"]> = [];
+const EMPTY_CONTACTS: { name: string; email: string }[] = [];
+const EMPTY_ATTACHMENTS: LocalAttachment[] = [];
 
 function validateEmailList(raw: string): boolean {
   const parts = raw
@@ -87,15 +90,15 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   onClose,
   onSuccess,
   onQueueSend,
-  accounts = [],
+  accounts = EMPTY_ACCOUNTS,
   activeAccountEmail,
-  knownContacts = [],
+  knownContacts = EMPTY_CONTACTS,
   initialTo = "",
   initialCc = "",
   initialBcc = "",
   initialSubject = "",
   initialBody = "",
-  initialAttachments = [],
+  initialAttachments = EMPTY_ATTACHMENTS,
   initialThreadId,
   initialInReplyTo,
   initialReferencesHeader,
@@ -137,9 +140,15 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const [previewAtt, setPreviewAtt] = useState<LocalAttachment | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setFromAccount(activeAccountEmail || accounts[0]?.email || "");
     setTo(initialTo);
     setCc(initialCc);
@@ -147,7 +156,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     setShowCcBcc(Boolean(initialCc || initialBcc));
     setSubject(initialSubject);
     setBody(initialBody);
-    setAttachments(initialAttachments || []);
+    setAttachments(initialAttachments || EMPTY_ATTACHMENTS);
     setDraftId(initialDraftId);
     setGmailDraftId(undefined);
     setDraftStatus(null);
@@ -466,7 +475,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 animate-fade-in"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
