@@ -4,6 +4,46 @@ import type { Column, Lead } from "@/components/leads/types";
 
 export const dynamic = "force-dynamic";
 
+function parseLeadMoneyNumber(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const cleaned = trimmed.replace(/[R$\s]/g, "");
+    const normalized =
+      cleaned.includes(",") && cleaned.includes(".")
+        ? cleaned.replace(/\./g, "").replace(",", ".")
+        : cleaned.includes(",")
+        ? cleaned.replace(",", ".")
+        : cleaned;
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function resolveLeadValueAndCents(r: Record<string, any>): { value: number; amountCents: number } {
+  const centsCandidates = [r.amount_cents, r.amountCents, r.total_cents, r.totalCents];
+  const reaisCandidates = [r.value, r.amount];
+
+  for (const valRaw of reaisCandidates) {
+    const n = parseLeadMoneyNumber(valRaw);
+    if (n !== null && n > 0) {
+      return { value: Number(n.toFixed(2)), amountCents: Math.round(n * 100) };
+    }
+  }
+  for (const centsRaw of centsCandidates) {
+    const c = parseLeadMoneyNumber(centsRaw);
+    if (c !== null && c > 0) {
+      const cents = Math.round(c);
+      return { value: Number((cents / 100).toFixed(2)), amountCents: cents };
+    }
+  }
+  return { value: 0, amountCents: 0 };
+}
+
 async function resolveColumnUuid(
   ctx: { admin: any; organizationId: string },
   colKey: string,
@@ -88,11 +128,13 @@ export async function GET() {
     };
   });
 
-  const leads: Lead[] = (leadsRes.data || []).map((r: any) => ({
-    id: r.external_id || r.id,
-    title: r.title || "",
-    clientName: r.client_name || "",
-    value: Number(r.value || 0),
+  const leads: Lead[] = (leadsRes.data || []).map((r: any) => {
+    const { value: resolvedValue } = resolveLeadValueAndCents(r);
+    return {
+      id: r.external_id || r.id,
+      title: r.title || "",
+      clientName: r.client_name || "",
+      value: resolvedValue,
     columnId: colIdToExt.get(r.column_id) || r.column_id,
     source: r.source || "WhatsApp",
     updatedAt:
@@ -144,7 +186,8 @@ export async function GET() {
     optOut: typeof r.opt_out === "boolean" ? r.opt_out : undefined,
     whatsappOptIn: typeof r.whatsapp_opt_in === "boolean" ? r.whatsapp_opt_in : undefined,
     emailOptIn: typeof r.email_opt_in === "boolean" ? r.email_opt_in : undefined,
-  }));
+    };
+  });
 
   return NextResponse.json({
     ok: true,
@@ -182,7 +225,14 @@ export async function POST(request: Request) {
     lead.ownerId && uuidRegex.test(String(lead.ownerId)) ? String(lead.ownerId) : ctx.userId;
   const safeCompanyId =
     lead.companyId && uuidRegex.test(String(lead.companyId)) ? String(lead.companyId) : null;
-  const valueNum = Number(lead.value || 0);
+  const hasMoneyField =
+    lead.value !== undefined ||
+    lead.amount !== undefined ||
+    lead.amount_cents !== undefined ||
+    lead.amountCents !== undefined ||
+    lead.total_cents !== undefined ||
+    lead.totalCents !== undefined;
+  const { value: valueNum, amountCents } = resolveLeadValueAndCents(lead);
 
   const payload: Record<string, any> = {
     organization_id: ctx.organizationId,
@@ -191,8 +241,7 @@ export async function POST(request: Request) {
     created_by: ctx.userId,
     title: String(lead.title).trim(),
     client_name: String(lead.clientName || "").trim(),
-    value: valueNum,
-    amount_cents: Math.round(valueNum * 100),
+    ...(hasMoneyField ? { value: valueNum, amount_cents: amountCents } : {}),
     source: String(lead.source || "WhatsApp"),
     phone: String(lead.phone || ""),
     phone_ddi: lead.phoneDdi || null,

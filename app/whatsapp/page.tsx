@@ -120,6 +120,30 @@ function formatWhatsAppDateLabel(ts?: number): string {
   return msgDate.toLocaleDateString("pt-BR");
 }
 
+function normalizeLeadValue(raw: any): number {
+  if (typeof raw?.value === "number" && Number.isFinite(raw.value) && raw.value > 0) {
+    return raw.value;
+  }
+  if (typeof raw?.value === "string" && raw.value.trim() !== "") {
+    const parsed = Number(raw.value.replace(/[^\d.,-]/g, "").replace(",", "."));
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  if (typeof raw?.amount_cents === "number" && Number.isFinite(raw.amount_cents) && raw.amount_cents > 0) {
+    return raw.amount_cents / 100;
+  }
+  if (typeof raw?.amount === "number" && Number.isFinite(raw.amount) && raw.amount > 0) {
+    return raw.amount;
+  }
+  return Number(raw?.value) || 0;
+}
+
+function normalizeLeadRecord(raw: any): Lead {
+  return {
+    ...raw,
+    value: normalizeLeadValue(raw),
+  };
+}
+
 function findLeadForChat(
   chat: { id: string; number?: string; name?: string },
   leads: Lead[]
@@ -1924,6 +1948,8 @@ export default function WhatsAppPage() {
   // Integração real com a aba Leads (@sumios:leads-columns-v2 & @sumios:leads-data-v2)
   const [leadsColumns, setLeadsColumns] = useState<Column[]>(DEFAULT_LEADS_COLUMNS);
   const [leadsData, setLeadsData] = useState<Lead[]>([]);
+  const inFlightLeadMutationsRef = useRef(0);
+  const lastLeadMutationAtRef = useRef(0);
   const [showLeadModal, setShowLeadModal] = useState(false);
   const [showAssignLeadPicker, setShowAssignLeadPicker] = useState(false);
   const [assignLeadSearch, setAssignLeadSearch] = useState("");
@@ -1983,7 +2009,7 @@ export default function WhatsAppPage() {
       if (rawLeads) {
         const parsedLeads = JSON.parse(rawLeads);
         if (Array.isArray(parsedLeads)) {
-          setLeadsData(parsedLeads);
+          setLeadsData(parsedLeads.map(normalizeLeadRecord));
         }
       }
     } catch {}
@@ -1995,10 +2021,27 @@ export default function WhatsAppPage() {
       if (!res.ok) return;
       const json = await res.json();
       if (json?.ok && Array.isArray(json.leads)) {
-        setLeadsData(json.leads);
-        try {
-          localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(json.leads));
-        } catch {}
+        if (
+          inFlightLeadMutationsRef.current > 0 ||
+          Date.now() - lastLeadMutationAtRef.current < 5000
+        ) {
+          return;
+        }
+        const normalized = json.leads.map(normalizeLeadRecord);
+        setLeadsData((prev) => {
+          const merged = normalized.map((srv: Lead) => {
+            if (srv.value > 0) return srv;
+            const localMatch = prev.find((p) => p.id === srv.id);
+            if (localMatch && localMatch.value > 0) {
+              return { ...srv, value: localMatch.value };
+            }
+            return srv;
+          });
+          try {
+            localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
         if (Array.isArray(json.columns) && json.columns.length > 0) {
           const sorted = [...json.columns].sort((a: Column, b: Column) => (a.order ?? 0) - (b.order ?? 0));
           setLeadsColumns(sorted);
@@ -2013,11 +2056,34 @@ export default function WhatsAppPage() {
   useEffect(() => {
     loadLeadsFromStorage();
     void loadLeadsFromServer();
-    window.addEventListener("focus", loadLeadsFromStorage);
+    const onFocus = () => {
+      loadLeadsFromStorage();
+      void loadLeadsFromServer();
+    };
+    const onSync = (ev?: Event) => {
+      const detail = (ev as CustomEvent | undefined)?.detail;
+      if (detail?.source === "whatsapp-page") return;
+      if (
+        inFlightLeadMutationsRef.current > 0 ||
+        Date.now() - lastLeadMutationAtRef.current < 5000
+      ) {
+        return;
+      }
+      if (!detail?.scope || detail?.scope === "bootstrap") {
+        void loadLeadsFromServer();
+        return;
+      }
+      if (detail?.scope === "leads") {
+        loadLeadsFromStorage();
+      }
+    };
+    window.addEventListener("focus", onFocus);
     window.addEventListener("storage", loadLeadsFromStorage);
+    window.addEventListener("sumios:data-sync", onSync);
     return () => {
-      window.removeEventListener("focus", loadLeadsFromStorage);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("storage", loadLeadsFromStorage);
+      window.removeEventListener("sumios:data-sync", onSync);
     };
   }, [loadLeadsFromStorage, loadLeadsFromServer]);
 
@@ -2045,10 +2111,13 @@ export default function WhatsAppPage() {
   }, [chats, leadsData]);
 
   const persistLeads = useCallback((nextLeads: Lead[]) => {
-    setLeadsData(nextLeads);
+    const normalized = nextLeads.map(normalizeLeadRecord);
+    setLeadsData(normalized);
     try {
-      localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(nextLeads));
-      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "leads" } }));
+      localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(normalized));
+      window.dispatchEvent(
+        new CustomEvent("sumios:data-sync", { detail: { scope: "leads", source: "whatsapp-page" } })
+      );
       if (typeof BroadcastChannel !== "undefined") {
         const ch = new BroadcastChannel("sumios-data-sync");
         ch.postMessage({ scope: "leads", ts: Date.now() });
@@ -2079,6 +2148,8 @@ export default function WhatsAppPage() {
             : l
         );
         persistLeads(updated);
+        inFlightLeadMutationsRef.current += 1;
+        lastLeadMutationAtRef.current = Date.now();
         fetch("/api/leads", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -2087,7 +2158,12 @@ export default function WhatsAppPage() {
             columnId,
             columnTitle: colObj?.title || columnId,
           }),
-        }).catch(() => {});
+        })
+          .catch(() => {})
+          .finally(() => {
+            inFlightLeadMutationsRef.current = Math.max(0, inFlightLeadMutationsRef.current - 1);
+            lastLeadMutationAtRef.current = Date.now();
+          });
       } else {
         const newLead: Lead = {
           id: `lead-${Date.now()}`,
@@ -2101,6 +2177,8 @@ export default function WhatsAppPage() {
           phone: contactPhone,
         };
         persistLeads([newLead, ...leadsData]);
+        inFlightLeadMutationsRef.current += 1;
+        lastLeadMutationAtRef.current = Date.now();
         fetch("/api/leads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2108,7 +2186,12 @@ export default function WhatsAppPage() {
             lead: newLead,
             columnTitle: colObj?.title || columnId,
           }),
-        }).catch(() => {});
+        })
+          .catch(() => {})
+          .finally(() => {
+            inFlightLeadMutationsRef.current = Math.max(0, inFlightLeadMutationsRef.current - 1);
+            lastLeadMutationAtRef.current = Date.now();
+          });
       }
     },
     [activeChatId, activeChatLead, chats, leadsColumns, leadsData, persistLeads]
@@ -2181,55 +2264,74 @@ export default function WhatsAppPage() {
   );
 
   const handleSaveLeadFromWhatsApp = useCallback(
-    (payload: Omit<Lead, "id" | "updatedAt"> & { id?: string }) => {
+    async (payload: Omit<Lead, "id" | "updatedAt"> & { id?: string }) => {
       const currentChat = chats.find((c) => c.id === activeChatId);
       const contactPhone = currentChat?.number || (activeChatId ? activeChatId.split("@")[0] : "");
       const todayStr = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
       const colObj = leadsColumns.find((c) => c.id === payload.columnId);
+      const incomingVal = Number(payload.value);
 
+      let leadToPersist: Lead;
       if (payload.id) {
-        let savedLead: Lead | null = null;
-        const updated = leadsData.map((l) => {
-          if (l.id === payload.id) {
-            savedLead = {
-              ...l,
-              ...payload,
-              whatsappChatId: activeChatId || l.whatsappChatId,
-              phone: payload.phone || l.phone || contactPhone,
-              updatedAt: todayStr,
-            };
-            return savedLead;
-          }
-          return l;
-        });
+        const existingLead = leadsData.find((l) => l.id === payload.id);
+        const safeValue =
+          Number.isFinite(incomingVal) && incomingVal > 0
+            ? incomingVal
+            : existingLead && Number(existingLead.value) > 0
+              ? Number(existingLead.value)
+              : Number.isFinite(incomingVal)
+                ? incomingVal
+                : 0;
+
+        leadToPersist = {
+          ...(existingLead || ({} as Lead)),
+          ...payload,
+          id: payload.id,
+          value: safeValue,
+          whatsappChatId: activeChatId || existingLead?.whatsappChatId || payload.whatsappChatId,
+          phone: payload.phone || existingLead?.phone || contactPhone || undefined,
+          updatedAt: todayStr,
+        };
+
+        const updated = existingLead
+          ? leadsData.map((l) => (l.id === payload.id ? leadToPersist : l))
+          : [leadToPersist, ...leadsData];
         persistLeads(updated);
-        if (savedLead) {
-          fetch("/api/leads", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              lead: savedLead,
-              columnTitle: colObj?.title || payload.columnId,
-            }),
-          }).catch(() => {});
-        }
       } else {
-        const newLead: Lead = {
+        leadToPersist = {
           ...payload,
           id: `lead-${Date.now()}`,
+          value: Number.isFinite(incomingVal) ? incomingVal : 0,
           updatedAt: todayStr,
           whatsappChatId: activeChatId || undefined,
           phone: payload.phone || contactPhone || undefined,
         };
-        persistLeads([newLead, ...leadsData]);
-        fetch("/api/leads", {
+        persistLeads([leadToPersist, ...leadsData]);
+      }
+
+      inFlightLeadMutationsRef.current += 1;
+      lastLeadMutationAtRef.current = Date.now();
+      try {
+        const res = await fetch("/api/leads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            lead: newLead,
+            lead: {
+              ...leadToPersist,
+              amount_cents: Math.round(Number(leadToPersist.value || 0) * 100),
+            },
             columnTitle: colObj?.title || payload.columnId,
           }),
-        }).catch(() => {});
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.ok) {
+          console.error("Erro ao salvar lead pelo WhatsApp:", json?.error || res.statusText);
+        }
+      } catch (err) {
+        console.error("Erro de rede ao salvar lead pelo WhatsApp:", err);
+      } finally {
+        inFlightLeadMutationsRef.current = Math.max(0, inFlightLeadMutationsRef.current - 1);
+        lastLeadMutationAtRef.current = Date.now();
       }
     },
     [activeChatId, chats, leadsColumns, leadsData, persistLeads]

@@ -23,6 +23,7 @@ import {
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudio/types";
+import type { ClientItem } from "@/components/clientes/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
@@ -85,6 +86,28 @@ const DEFAULT_COLUMNS: Column[] = [
 ];
 
 const DEFAULT_LEADS: Lead[] = [];
+
+const normalizeLeadValue = (raw: any): number => {
+  if (typeof raw?.value === "number" && Number.isFinite(raw.value) && raw.value > 0) {
+    return raw.value;
+  }
+  if (typeof raw?.value === "string" && raw.value.trim() !== "") {
+    const parsed = Number(raw.value.replace(/[^\d.,-]/g, "").replace(",", "."));
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  if (typeof raw?.amount_cents === "number" && Number.isFinite(raw.amount_cents) && raw.amount_cents > 0) {
+    return raw.amount_cents / 100;
+  }
+  if (typeof raw?.amount === "number" && Number.isFinite(raw.amount) && raw.amount > 0) {
+    return raw.amount;
+  }
+  return Number(raw?.value) || 0;
+};
+
+const normalizeLeadRecord = (raw: any): Lead => ({
+  ...raw,
+  value: normalizeLeadValue(raw),
+});
 
 export default function LeadsPage() {
   const { profile, loading: authLoading, activeOrganizationId } = useAuthProfile();
@@ -233,7 +256,7 @@ export default function LeadsPage() {
         if (savedLeads) {
           const parsedLeads = JSON.parse(savedLeads);
           if (Array.isArray(parsedLeads)) {
-            setLeads(parsedLeads);
+            setLeads(parsedLeads.map(normalizeLeadRecord));
           }
         }
         const savedStudio = localStorage.getItem("@sumios:studio-projects-v2");
@@ -272,7 +295,7 @@ export default function LeadsPage() {
           const json = await res.json();
           if (json?.ok && Array.isArray(json.leads)) {
             if (inFlightMutationsRef.current === 0 && Date.now() - lastMutationAtRef.current >= 5000) {
-              setLeads(json.leads);
+              setLeads(json.leads.map(normalizeLeadRecord));
               if (Array.isArray(json.columns) && json.columns.length > 0) {
                 setColumns(json.columns);
               }
@@ -447,10 +470,17 @@ export default function LeadsPage() {
     const rollbackSnapshot = [...leads];
     if (leadData.id) {
       const existingLead = leads.find((l) => l.id === leadData.id);
+      const safeValue =
+        typeof leadData.value === "number" && Number.isFinite(leadData.value) && leadData.value > 0
+          ? leadData.value
+          : existingLead && typeof existingLead.value === "number" && existingLead.value > 0
+            ? existingLead.value
+            : Number(leadData.value) || 0;
       const updatedLead: Lead = {
         ...(existingLead || ({} as Lead)),
         ...leadData,
         id: leadData.id,
+        value: safeValue,
         updatedAt: "Atualizado agora",
       };
       setLeads((prev) =>
@@ -480,13 +510,14 @@ export default function LeadsPage() {
                 ...p,
                 title: leadData.title,
                 clientName: leadData.clientName,
-                amount: leadData.value,
+                amount: safeValue > 0 ? safeValue : p.amount || 0,
                 notes: leadData.notes ?? p.notes,
                 updatedAt: new Date().toISOString(),
               };
             });
             if (changed) {
               localStorage.setItem("@sumios:studio-projects-v2", JSON.stringify(nextStudio));
+              window.dispatchEvent(new Event("sumios:data-sync"));
             }
           }
         }
@@ -649,31 +680,55 @@ export default function LeadsPage() {
       projectType = "dev";
     }
 
-    // Trava anti-duplicação no servidor (quando lead.id for UUID) ou no localStorage
-    let createdServerId: string | null = null;
-    if (/^[0-9a-f-]{36}$/i.test(lead.id)) {
-      try {
-        const res = await fetch("/api/projetos/handoff", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            leadId: lead.id,
+    setSyncError(null);
+    const leadValue = normalizeLeadValue(lead);
+
+    let payload: any = null;
+    try {
+      const res = await fetch("/api/projetos/handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: lead.id,
+          title: lead.title,
+          projectType,
+          lead: {
+            id: lead.id,
             title: lead.title,
-            projectType,
-          }),
-        });
-        if (res.status === 409) {
-          setStudioToast(`"${lead.title}" já possui projeto ativo vinculado em Projetos.`);
-          setSentToStudioIds((prev) => (prev.includes(lead.id) ? prev : [...prev, lead.id]));
-          return;
-        }
-        if (res.ok) {
-          const payload = await res.json();
-          createdServerId = payload?.project?.id || null;
-        }
-      } catch {}
+            name: lead.clientName || lead.title,
+            clientName: lead.clientName,
+            company: lead.companyName || lead.clientName || "",
+            companyName: lead.companyName || "",
+            email: lead.email || "",
+            phone: lead.phone || "",
+            value: leadValue,
+            amount_cents: Math.round(leadValue * 100),
+            source: lead.source || lead.attributionChannel || "Leads",
+            notes: lead.notes || "",
+            whatsappChatId: lead.whatsappChatId || "",
+          },
+        }),
+      });
+      payload = await res.json().catch(() => ({}));
+
+      if (res.status === 409) {
+        setStudioToast(`"${lead.title}" já possui projeto ativo vinculado em Projetos.`);
+        setSentToStudioIds((prev) => (prev.includes(lead.id) ? prev : [...prev, lead.id]));
+        return;
+      }
+
+      if (!res.ok || payload?.success === false) {
+        const errMsg = payload?.error || "Não foi possível enviar o lead para Projetos (Estúdio).";
+        setSyncError(errMsg);
+        return;
+      }
+    } catch (err: any) {
+      setSyncError(err?.message || "Erro de conexão ao enviar o lead para Projetos.");
+      return;
     }
 
+    const serverProject = payload?.project;
+    const serverClient = payload?.client;
     const nowIso = new Date().toISOString();
     const extraNotes = [
       lead.notes?.trim(),
@@ -683,31 +738,118 @@ export default function LeadsPage() {
       .filter(Boolean)
       .join("\n");
 
+    const resolvedAmount =
+      typeof serverProject?.amount === "number" && serverProject.amount > 0
+        ? serverProject.amount
+        : typeof serverProject?.total_cents === "number" && serverProject.total_cents > 0
+          ? serverProject.total_cents / 100
+          : typeof serverProject?.amount_cents === "number" && serverProject.amount_cents > 0
+            ? serverProject.amount_cents / 100
+            : leadValue;
+
     const newProject: StudioProject = {
-      id: createdServerId || `p-${Date.now()}`,
-      sourceLeadId: lead.id,
-      title: lead.title,
-      clientName: lead.clientName,
-      columnId: "iniciacao",
-      projectType,
-      amount: lead.value || 0,
-      paidAmount: 0,
-      paymentStatus: "pendente",
-      startDate: getLocalDateStr(0),
-      dueDate: getLocalDateStr(14),
-      priorityTag: "Em dia",
-      deliverables: [],
-      notes: extraNotes,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      id: serverProject?.id || `p-${Date.now()}`,
+      sourceLeadId: serverProject?.sourceLeadId || lead.id,
+      title: serverProject?.title || lead.title,
+      clientName: serverProject?.clientName || lead.clientName,
+      columnId: serverProject?.columnId || "iniciacao",
+      projectType: serverProject?.projectType || projectType,
+      amount: resolvedAmount,
+      paidAmount: typeof serverProject?.paidAmount === "number" ? serverProject.paidAmount : 0,
+      paymentStatus: serverProject?.paymentStatus || "pendente",
+      startDate: serverProject?.startDate || getLocalDateStr(0),
+      dueDate: serverProject?.dueDate || getLocalDateStr(14),
+      priorityTag: serverProject?.priorityTag || "Em dia",
+      deliverables: Array.isArray(serverProject?.deliverables) ? serverProject.deliverables : [],
+      notes: serverProject?.notes || extraNotes,
+      createdAt: serverProject?.createdAt || nowIso,
+      updatedAt: serverProject?.updatedAt || nowIso,
     };
 
     try {
       const raw = localStorage.getItem("@sumios:studio-projects-v2");
       const existing: StudioProject[] = raw ? JSON.parse(raw) : [];
-      const nextProjects = Array.isArray(existing) ? [newProject, ...existing] : [newProject];
-      localStorage.setItem("@sumios:studio-projects-v2", JSON.stringify(nextProjects));
+      const list = Array.isArray(existing) ? existing : [];
+      const filtered = list.filter(
+        (p) => p.id !== newProject.id && p.sourceLeadId !== lead.id
+      );
+      localStorage.setItem("@sumios:studio-projects-v2", JSON.stringify([newProject, ...filtered]));
     } catch {}
+
+    try {
+      const rawClients = localStorage.getItem("@sumios:clients-v2");
+      const existingClients: ClientItem[] = rawClients ? JSON.parse(rawClients) : [];
+      const clientList = Array.isArray(existingClients) ? existingClients : [];
+      const cleanName = (
+        serverClient?.name ||
+        lead.companyName ||
+        lead.clientName ||
+        lead.title ||
+        ""
+      ).trim();
+      if (cleanName) {
+        const closedClient: ClientItem = {
+          id: serverClient?.id || `c-${Date.now()}`,
+          name: cleanName,
+          contact: serverClient?.contact || lead.clientName || cleanName,
+          email: serverClient?.email || lead.email || "",
+          phone: serverClient?.phone || lead.phone || "",
+          document: serverClient?.document || undefined,
+          originChannel:
+            serverClient?.originChannel || lead.attributionChannel || lead.source || "Leads",
+          ownerName: serverClient?.ownerName || lead.ownerName || undefined,
+          tags: Array.isArray(serverClient?.tags) ? serverClient.tags : lead.tags,
+          segment: serverClient?.segment || "Outro",
+          status: "ativo",
+          manualBilled:
+            typeof serverClient?.manualBilled === "number" ? serverClient.manualBilled : 0,
+          notes:
+            serverClient?.notes || `Cliente fechado a partir do lead "${lead.title}".`,
+          createdAt: serverClient?.createdAt || nowIso,
+          updatedAt: serverClient?.updatedAt || nowIso,
+        };
+
+        const normEmail = closedClient.email.trim().toLowerCase();
+        const normPhone = closedClient.phone.replace(/\D/g, "");
+        const normName = closedClient.name.trim().toLowerCase();
+
+        const matchIdx = clientList.findIndex((c) => {
+          if (c.id === closedClient.id) return true;
+          if (normEmail && c.email?.trim().toLowerCase() === normEmail) return true;
+          if (normPhone.length >= 8 && c.phone?.replace(/\D/g, "").slice(-8) === normPhone.slice(-8)) {
+            return true;
+          }
+          return c.name?.trim().toLowerCase() === normName;
+        });
+
+        const nextClients =
+          matchIdx >= 0
+            ? clientList.map((c, idx) =>
+                idx === matchIdx
+                  ? {
+                      ...c,
+                      ...closedClient,
+                      id: serverClient?.id || c.id,
+                      status: "ativo" as const,
+                      updatedAt: nowIso,
+                    }
+                  : c
+              )
+            : [closedClient, ...clientList];
+
+        localStorage.setItem("@sumios:clients-v2", JSON.stringify(nextClients));
+      }
+    } catch {}
+
+    window.dispatchEvent(new Event("sumios:data-sync"));
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "projects", ts: Date.now() });
+        ch.postMessage({ scope: "clients", ts: Date.now() });
+        ch.close();
+      } catch {}
+    }
 
     setSentToStudioIds((prev) => (prev.includes(lead.id) ? prev : [...prev, lead.id]));
     setStudioToast(`"${lead.title}" enviado para Projetos (Estúdio)!`);

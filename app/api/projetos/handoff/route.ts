@@ -15,11 +15,19 @@ export async function POST(req: NextRequest) {
           success: false,
           error: res.error,
           existingProject: res.existingProject,
+          client: res.client || null,
         },
         { status: res.status }
       );
     }
-    return NextResponse.json({ success: true, project: res.project }, { status: res.status });
+    return NextResponse.json(
+      {
+        success: true,
+        project: res.project,
+        client: res.client || null,
+      },
+      { status: res.status }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || "Erro no handoff do negócio para projeto." },

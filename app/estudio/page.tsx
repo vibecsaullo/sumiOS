@@ -87,6 +87,40 @@ export default function EstudioPage() {
 
   const isUuid = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 
+  const resolveProjectAmount = (p: any): number => {
+    if (!p || typeof p !== "object") return 0;
+    const direct = Number(p.amount);
+    if (Number.isFinite(direct) && direct > 0) return direct;
+    const value = Number(p.value);
+    if (Number.isFinite(value) && value > 0) return value;
+    const cents =
+      Number(p.total_cents) ||
+      Number(p.contract_value_cents) ||
+      Number(p.contractValueCents) ||
+      Number(p.amount_cents);
+    if (Number.isFinite(cents) && cents > 0) return Number((cents / 100).toFixed(2));
+    return Number.isFinite(direct) ? Math.max(0, direct) : 0;
+  };
+
+  const resolvePaidAmount = (p: any): number => {
+    if (!p || typeof p !== "object") return 0;
+    const direct = Number(p.paidAmount ?? p.paid_amount);
+    if (Number.isFinite(direct) && direct > 0) return direct;
+    const cents = Number(p.paid_cents);
+    if (Number.isFinite(cents) && cents > 0) return Number((cents / 100).toFixed(2));
+    return 0;
+  };
+
+  const normalizeLocalProject = (p: any): StudioProject => ({
+    ...p,
+    amount: resolveProjectAmount(p),
+    paidAmount: resolvePaidAmount(p),
+    paymentStatus: p.paymentStatus || "pendente",
+    columnId: (p.columnId || p.stageId || "iniciacao") as StudioColumnId,
+    projectType: p.projectType || "other",
+    deliverables: Array.isArray(p.deliverables) ? p.deliverables : [],
+  });
+
   const loadServerProjects = async (trashMode = showTrash) => {
     try {
       const qs = new URLSearchParams();
@@ -96,30 +130,71 @@ export default function EstudioPage() {
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.projects) && (data.projects.length > 0 || trashMode)) {
-        const mapped: StudioProject[] = data.projects.map((p: any) => ({
-          id: p.id,
-          sourceLeadId: p.sourceLeadId || undefined,
-          title: p.title,
-          clientName: p.clientName || "",
-          columnId: (p.stageId || p.columnId || "iniciacao") as StudioColumnId,
-          projectType: p.projectType || "other",
-          amount: Number(p.amount || 0),
-          paidAmount: Number(p.paidAmount || 0),
-          paymentStatus: p.paymentStatus || "pendente",
-          startDate: p.startDate || getLocalDateStr(0),
-          dueDate: p.dueDate || getLocalDateStr(14),
-          priorityTag:
-            p.priority === "urgent"
-              ? "Urgente"
-              : p.healthStatus === "at_risk" || p.healthStatus === "overdue"
-              ? "Atenção"
-              : "Em dia",
-          deliverables: [],
-          notes: p.notes || "",
-          createdAt: p.createdAt,
-          updatedAt: p.updatedAt,
-        }));
-        setProjects(mapped);
+        let localList: StudioProject[] = [];
+        try {
+          const rawLocal = localStorage.getItem(STORAGE_KEY);
+          if (rawLocal) {
+            const parsedLocal = JSON.parse(rawLocal);
+            if (Array.isArray(parsedLocal)) {
+              localList = parsedLocal.map(normalizeLocalProject);
+            }
+          }
+        } catch {}
+
+        const mapped: StudioProject[] = data.projects.map((p: any) => {
+          const localMatch = localList.find(
+            (lp) =>
+              lp.id === p.id ||
+              (p.sourceLeadId && lp.sourceLeadId === p.sourceLeadId)
+          );
+          const serverAmount = resolveProjectAmount(p);
+          const mergedAmount =
+            serverAmount > 0 ? serverAmount : localMatch?.amount || 0;
+          const serverPaid = resolvePaidAmount(p);
+          const mergedPaid =
+            serverPaid > 0 ? serverPaid : localMatch?.paidAmount || 0;
+          return {
+            id: p.id,
+            sourceLeadId: p.sourceLeadId || localMatch?.sourceLeadId || undefined,
+            title: p.title,
+            clientName: p.clientName || localMatch?.clientName || "",
+            columnId: (p.stageId || p.columnId || "iniciacao") as StudioColumnId,
+            projectType: p.projectType || localMatch?.projectType || "other",
+            amount: mergedAmount,
+            paidAmount: mergedPaid,
+            paymentStatus: p.paymentStatus || localMatch?.paymentStatus || "pendente",
+            startDate: p.startDate || localMatch?.startDate || getLocalDateStr(0),
+            dueDate: p.dueDate || localMatch?.dueDate || getLocalDateStr(14),
+            priorityTag:
+              p.priority === "urgent"
+                ? "Urgente"
+                : p.healthStatus === "at_risk" || p.healthStatus === "overdue"
+                ? "Atenção"
+                : localMatch?.priorityTag || "Em dia",
+            deliverables:
+              Array.isArray(p.deliverables) && p.deliverables.length > 0
+                ? p.deliverables
+                : localMatch?.deliverables || [],
+            notes: p.notes ?? localMatch?.notes ?? "",
+            createdAt: p.createdAt,
+            updatedAt: p.updatedAt,
+          };
+        });
+
+        const serverIds = new Set(mapped.map((m) => m.id));
+        const serverLeadIds = new Set(
+          mapped.map((m) => m.sourceLeadId).filter(Boolean) as string[]
+        );
+        const unsyncedLocal = trashMode
+          ? []
+          : localList.filter(
+              (lp) =>
+                !isUuid(lp.id) &&
+                !serverIds.has(lp.id) &&
+                !(lp.sourceLeadId && serverLeadIds.has(lp.sourceLeadId))
+            );
+
+        setProjects([...unsyncedLocal, ...mapped]);
       }
     } catch {}
   };
@@ -253,6 +328,26 @@ export default function EstudioPage() {
         updatedAt: nowIso,
       };
       localStorage.setItem("@sumios:clients-v2", JSON.stringify([newClient, ...list]));
+      window.dispatchEvent(
+        new CustomEvent("sumios:data-sync", { detail: { scope: "clients", source: "estudio-page" } })
+      );
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel("sumios-data-sync");
+        ch.postMessage({ scope: "clients", ts: Date.now() });
+        ch.close();
+      }
+      fetch("/api/clientes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: cleanName,
+          contact: cleanName,
+          phone: newClient.phone,
+          segment: "Outro",
+          status: "ativo",
+          notes: newClient.notes,
+        }),
+      }).catch(() => null);
       setKnownClients((prev) =>
         prev.some((c) => c.name.trim().toLowerCase() === cleanName.toLowerCase())
           ? prev
@@ -287,7 +382,7 @@ export default function EstudioPage() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          setProjects(parsed);
+          setProjects(parsed.map(normalizeLocalProject));
         }
       }
       const savedClients = localStorage.getItem("@sumios:clients-v2");
@@ -325,7 +420,9 @@ export default function EstudioPage() {
     if (!hasLoaded) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
-      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "projects" } }));
+      window.dispatchEvent(
+        new CustomEvent("sumios:data-sync", { detail: { scope: "projects", source: "estudio-page" } })
+      );
       if (typeof BroadcastChannel !== "undefined") {
         const ch = new BroadcastChannel("sumios-data-sync");
         ch.postMessage({ scope: "projects", ts: Date.now() });
@@ -333,6 +430,57 @@ export default function EstudioPage() {
       }
     } catch {}
   }, [projects, hasLoaded]);
+
+  useEffect(() => {
+    const syncFromExternal = (ev?: Event) => {
+      const detail = (ev as CustomEvent | undefined)?.detail;
+      if (detail?.source === "estudio-page") return;
+      if (ev instanceof StorageEvent && ev.key && ev.key !== STORAGE_KEY && ev.key !== "@sumios:clients-v2") {
+        return;
+      }
+      const scope = detail?.scope;
+      if (!scope || scope === "bootstrap" || scope === "projects" || scope === "leads") {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+              setProjects(parsed.map(normalizeLocalProject));
+            }
+          }
+        } catch {}
+        void loadServerProjects();
+      }
+      if (!scope || scope === "bootstrap" || scope === "clients") {
+        try {
+          const savedClients = localStorage.getItem("@sumios:clients-v2");
+          if (savedClients) {
+            const parsedClients = JSON.parse(savedClients);
+            if (Array.isArray(parsedClients)) {
+              setKnownClients(parsedClients.filter((c: any) => c && typeof c.name === "string"));
+            }
+          }
+        } catch {}
+      }
+    };
+
+    window.addEventListener("sumios:data-sync", syncFromExternal);
+    window.addEventListener("storage", syncFromExternal);
+    let ch: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      ch = new BroadcastChannel("sumios-data-sync");
+      ch.onmessage = (msg) => {
+        if (msg?.data?.scope === "projects" || msg?.data?.scope === "clients" || msg?.data?.scope === "leads") {
+          syncFromExternal(new CustomEvent("sumios:data-sync", { detail: msg.data }));
+        }
+      };
+    }
+    return () => {
+      window.removeEventListener("sumios:data-sync", syncFromExternal);
+      window.removeEventListener("storage", syncFromExternal);
+      ch?.close();
+    };
+  }, []);
 
   // Real current date helpers
   const todayStr = useMemo(() => getLocalDateStr(0), []);
@@ -441,6 +589,7 @@ export default function EstudioPage() {
         )
       );
       if (isUuid(editingProject.id)) {
+        const totalCents = Math.round(Number(data.amount || 0) * 100);
         fetch(`/api/projetos/${editingProject.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -448,11 +597,40 @@ export default function EstudioPage() {
             title: data.title,
             clientName: data.clientName,
             stageId: data.columnId,
+            projectType: data.projectType,
+            amount: data.amount,
+            total_cents: totalCents,
+            contractValueCents: totalCents,
+            paidAmount: data.paidAmount,
+            paymentStatus: data.paymentStatus,
             dueDate: data.dueDate,
             startDate: data.startDate,
             notes: data.notes,
           }),
-        }).catch(() => null);
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((res) => {
+            if (res?.project) {
+              const serverAmount = resolveProjectAmount(res.project);
+              setProjects((prev) =>
+                prev.map((p) =>
+                  p.id === editingProject.id
+                    ? {
+                        ...p,
+                        amount: serverAmount > 0 ? serverAmount : data.amount,
+                        paidAmount:
+                          resolvePaidAmount(res.project) > 0
+                            ? resolvePaidAmount(res.project)
+                            : data.paidAmount,
+                        paymentStatus: res.project.paymentStatus || data.paymentStatus,
+                        updatedAt: res.project.updatedAt || p.updatedAt,
+                      }
+                    : p
+                )
+              );
+            }
+          })
+          .catch(() => null);
       }
 
       // Sincroniza alterações com a aba Leads (@sumios:leads-data-v2) se o card existir lá
@@ -503,6 +681,9 @@ export default function EstudioPage() {
           stageId: data.columnId,
           projectType: data.projectType,
           amount: data.amount,
+          total_cents: Math.round(Number(data.amount || 0) * 100),
+          paidAmount: data.paidAmount,
+          paymentStatus: data.paymentStatus,
           startDate: data.startDate,
           dueDate: data.dueDate,
           notes: data.notes,
@@ -511,8 +692,17 @@ export default function EstudioPage() {
         .then((r) => (r.ok ? r.json() : null))
         .then((res) => {
           if (res?.project?.id) {
+            const serverAmount = resolveProjectAmount(res.project);
             setProjects((prev) =>
-              prev.map((p) => (p.id === tempId ? { ...p, id: res.project.id } : p))
+              prev.map((p) =>
+                p.id === tempId
+                  ? {
+                      ...p,
+                      id: res.project.id,
+                      amount: serverAmount > 0 ? serverAmount : data.amount,
+                    }
+                  : p
+              )
             );
           }
         })

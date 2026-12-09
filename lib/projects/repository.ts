@@ -1,5 +1,16 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { resolveClientOrgContext } from "@/lib/clients/repository";
+import type { ClientItem } from "@/components/clientes/types";
+import {
+  normalizeEmailCanonical,
+  normalizeOriginChannel,
+  normalizePhoneCanonical,
+} from "@/lib/clients/normalize";
+import {
+  findDuplicateClientInDb,
+  mapDbRowToClientItem,
+  recordClientAuditInDb,
+  resolveClientOrgContext,
+} from "@/lib/clients/repository";
 import {
   addBusinessDays,
   computeProjectHealth,
@@ -54,13 +65,55 @@ export interface ProjectDto {
   updatedAt: string;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value?: string | null): value is string {
+  return Boolean(value && UUID_RE.test(value.trim()));
+}
+
+function parseMoneyNumber(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const cleaned = trimmed.replace(/[R$\s]/g, "");
+    const normalized =
+      cleaned.includes(",") && cleaned.includes(".")
+        ? cleaned.replace(/\./g, "").replace(",", ".")
+        : cleaned.includes(",")
+        ? cleaned.replace(",", ".")
+        : cleaned;
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function resolveContractValueCents(
+  centsCandidates: unknown[],
+  reaisCandidates: unknown[]
+): number {
+  for (const c of centsCandidates) {
+    const n = parseMoneyNumber(c);
+    if (n !== null && n > 0) return Math.round(n);
+  }
+  for (const r of reaisCandidates) {
+    const n = parseMoneyNumber(r);
+    if (n !== null && n > 0) return Math.round(n * 100);
+  }
+  return 0;
+}
+
 export function mapProjectRow(row: any, ownerName = "", overdueCriticalTasks = 0): ProjectDto {
   const status: ProjectStatus = isValidProjectStatus(row.status)
     ? row.status
     : stageIdToStatus(row.column_id || "iniciacao");
   const progressPercent = Math.max(0, Math.min(100, Math.round(Number(row.progress_percent || 0))));
-  const contractValueCents = Number(
-    row.contract_value_cents ?? Math.round(Number(row.amount || 0) * 100)
+  const contractValueCents = resolveContractValueCents(
+    [row.contract_value_cents, row.total_cents, row.amount_cents],
+    [row.amount, row.value]
   );
 
   return {
@@ -166,7 +219,12 @@ export async function createProjectInDb(
     projectType?: ProjectType;
     priority?: ProjectPriority;
     contractValueCents?: number;
+    total_cents?: number;
+    totalCents?: number;
+    amount_cents?: number;
+    amountCents?: number;
     amount?: number;
+    value?: number;
     startDate?: string | null;
     dueDate?: string | null;
     tags?: string[];
@@ -240,10 +298,24 @@ export async function createProjectInDb(
     ? stageId
     : statusToStageId(status);
 
-  const contractValueCents =
-    typeof input.contractValueCents === "number"
-      ? Math.max(0, Math.round(input.contractValueCents))
-      : Math.max(0, Math.round(Number(input.amount || 0) * 100));
+  const contractValueCents = resolveContractValueCents(
+    [
+      input.contractValueCents,
+      input.total_cents,
+      input.totalCents,
+      input.amount_cents,
+      input.amountCents,
+    ],
+    [input.amount, input.value]
+  );
+
+  const safeSourceLeadId = isUuid(input.sourceLeadId) ? input.sourceLeadId.trim() : null;
+  const safeDealId = isUuid(input.dealId) ? input.dealId.trim() : null;
+  const safeOwnerId = isUuid(input.ownerId)
+    ? input.ownerId.trim()
+    : isUuid(ctx.userId)
+    ? ctx.userId
+    : null;
 
   const startDate = input.startDate || new Date().toISOString().slice(0, 10);
   const dueDate = input.dueDate || addBusinessDays(startDate, 10);
@@ -258,9 +330,9 @@ export async function createProjectInDb(
       description: input.description || "",
       client_id: resolvedClientId,
       client_name: resolvedClientName,
-      deal_id: input.dealId || null,
-      source_lead_id: input.sourceLeadId || null,
-      owner_id: input.ownerId || ctx.userId || null,
+      deal_id: safeDealId,
+      source_lead_id: safeSourceLeadId,
+      owner_id: safeOwnerId,
       created_by: ctx.userId,
       status,
       stage_id: stageId,
@@ -305,34 +377,286 @@ export async function createProjectInDb(
   return { ok: true, status: 201, project: mapProjectRow(inserted) };
 }
 
+export interface HandoffLeadInput {
+  id?: string;
+  externalId?: string;
+  external_id?: string;
+  title?: string;
+  clientName?: string;
+  client_name?: string;
+  companyName?: string;
+  company_name?: string;
+  company?: string;
+  contactName?: string;
+  contact_name?: string;
+  email?: string;
+  phone?: string;
+  value?: number | string;
+  amount?: number | string;
+  amount_cents?: number | string;
+  amountCents?: number | string;
+  total_cents?: number | string;
+  totalCents?: number | string;
+  contractValueCents?: number | string;
+  source?: string;
+  origin?: string;
+  attributionChannel?: string;
+  attribution_channel?: string;
+  notes?: string;
+  tags?: string[];
+  ownerId?: string | null;
+  ownerName?: string;
+  clientId?: string | null;
+}
+
+async function upsertClientFromHandoffInDb(
+  admin: any,
+  ctx: { organizationId: string; userId: string | null },
+  params: {
+    existingClientId?: string | null;
+    leadExternalId?: string | null;
+    name: string;
+    contactName: string;
+    email: string;
+    phone: string;
+    origin: string;
+    notes: string;
+    tags: string[];
+    ownerId: string | null;
+    ownerName: string;
+  }
+): Promise<ClientItem | null> {
+  const displayName = params.name.trim();
+  if (!displayName && !params.email && !params.phone) {
+    return null;
+  }
+
+  const nowIso = new Date().toISOString();
+  const phoneCanonical = normalizePhoneCanonical(params.phone);
+  const emailCanonical = normalizeEmailCanonical(params.email);
+  const originChannel = normalizeOriginChannel(params.origin);
+
+  let existingRow: any = null;
+
+  // 1. Por client_id já vinculado no lead
+  if (isUuid(params.existingClientId)) {
+    const { data } = await admin
+      .from("clients")
+      .select("*")
+      .eq("organization_id", ctx.organizationId)
+      .eq("id", params.existingClientId.trim())
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (data) existingRow = data;
+  }
+
+  // 2. Por telefone ou e-mail canônico
+  if (!existingRow && (phoneCanonical || emailCanonical)) {
+    const dup = await findDuplicateClientInDb(ctx.organizationId, {
+      phoneCanonical,
+      emailCanonical,
+      documentCanonical: null,
+    });
+    if (dup?.client?.id) {
+      const { data } = await admin
+        .from("clients")
+        .select("*")
+        .eq("organization_id", ctx.organizationId)
+        .eq("id", dup.client.id)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (data) existingRow = data;
+    }
+  }
+
+  // 3. Por external_id do lead
+  if (!existingRow && params.leadExternalId) {
+    const { data } = await admin
+      .from("clients")
+      .select("*")
+      .eq("organization_id", ctx.organizationId)
+      .eq("external_id", params.leadExternalId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (data) existingRow = data;
+  }
+
+  // 4. Por nome exato (case-insensitive)
+  if (!existingRow && displayName) {
+    const { data: byName } = await admin
+      .from("clients")
+      .select("*")
+      .eq("organization_id", ctx.organizationId)
+      .is("deleted_at", null)
+      .ilike("name", displayName)
+      .limit(1)
+      .maybeSingle();
+    if (byName) {
+      existingRow = byName;
+    } else {
+      const { data: byCrmName } = await admin
+        .from("clients")
+        .select("*")
+        .eq("organization_id", ctx.organizationId)
+        .is("deleted_at", null)
+        .ilike("crm_name", displayName)
+        .limit(1)
+        .maybeSingle();
+      if (byCrmName) existingRow = byCrmName;
+    }
+  }
+
+  if (existingRow) {
+    const mergedTags = Array.from(
+      new Set([...(Array.isArray(existingRow.tags) ? existingRow.tags : []), ...params.tags])
+    );
+    const updateData: Record<string, any> = {
+      status: "ativo",
+      is_archived: false,
+      last_interaction_at: nowIso,
+      updated_at: nowIso,
+    };
+    if (!existingRow.name && displayName) updateData.name = displayName;
+    if (!existingRow.crm_name && displayName) updateData.crm_name = displayName;
+    if (!existingRow.contact_name && params.contactName) updateData.contact_name = params.contactName;
+    if (!existingRow.email && params.email) {
+      updateData.email = params.email;
+      updateData.email_canonical = emailCanonical;
+    }
+    if (!existingRow.phone && params.phone) {
+      updateData.phone = params.phone;
+      updateData.phone_canonical = phoneCanonical;
+    }
+    if ((!existingRow.origin_channel || existingRow.origin_channel === "nao_informado") && originChannel !== "nao_informado") {
+      updateData.origin_channel = originChannel;
+    }
+    if (!existingRow.external_id && params.leadExternalId) {
+      updateData.external_id = params.leadExternalId;
+    }
+    if (!existingRow.notes && params.notes) {
+      updateData.notes = params.notes;
+    }
+    if (mergedTags.length > 0) {
+      updateData.tags = mergedTags;
+    }
+
+    const { data: updated, error } = await admin
+      .from("clients")
+      .update(updateData)
+      .eq("organization_id", ctx.organizationId)
+      .eq("id", existingRow.id)
+      .select("*")
+      .single();
+
+    if (!error && updated) {
+      await recordClientAuditInDb({
+        organizationId: ctx.organizationId,
+        clientId: updated.id,
+        actorUserId: ctx.userId,
+        action: "promoted_from_handoff",
+        details: { previousStatus: existingRow.status, nextStatus: "ativo" },
+      });
+      return mapDbRowToClientItem(updated);
+    }
+    return mapDbRowToClientItem(existingRow);
+  }
+
+  const finalName = displayName || params.contactName || params.email || params.phone;
+  const insertPayload: Record<string, any> = {
+    organization_id: ctx.organizationId,
+    external_id: params.leadExternalId || null,
+    created_by: isUuid(ctx.userId) ? ctx.userId : null,
+    name: finalName,
+    crm_name: finalName,
+    contact_name: params.contactName || finalName,
+    email: params.email,
+    email_canonical: emailCanonical,
+    phone: params.phone,
+    phone_canonical: phoneCanonical,
+    document: "",
+    document_canonical: null,
+    origin_channel: originChannel,
+    owner_id: isUuid(params.ownerId) ? params.ownerId : null,
+    owner_name: params.ownerName,
+    tags: params.tags,
+    segment: "Outro",
+    status: "ativo",
+    is_archived: false,
+    is_blocked: false,
+    manual_billed: 0,
+    notes: params.notes,
+    last_interaction_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  const { data: inserted, error } = await admin
+    .from("clients")
+    .insert(insertPayload)
+    .select("*")
+    .single();
+
+  if (error || !inserted) {
+    return null;
+  }
+
+  await recordClientAuditInDb({
+    organizationId: ctx.organizationId,
+    clientId: inserted.id,
+    actorUserId: ctx.userId,
+    action: "created_from_handoff",
+    details: { name: finalName, originChannel },
+  });
+
+  return mapDbRowToClientItem(inserted);
+}
+
 /**
- * Handoff idempotente de um negócio ganho (crm_deals ou leads) para Projeto.
+ * Handoff idempotente de um negócio ganho (crm_deals ou leads) para Projeto,
+ * promovendo/criando automaticamente o cliente em public.clients (status 'ativo').
  */
 export async function handoffDealToProjectInDb(
   rawUserId: string,
   input: {
     dealId?: string;
     leadId?: string;
+    externalId?: string;
+    external_id?: string;
+    lead?: HandoffLeadInput;
     allowAdditionalPhase?: boolean;
     title?: string;
+    clientName?: string;
+    company?: string;
+    email?: string;
+    phone?: string;
+    origin?: string;
+    value?: number | string;
+    amount?: number | string;
+    amount_cents?: number | string;
+    total_cents?: number | string;
+    contractValueCents?: number | string;
     projectType?: ProjectType;
     dueDate?: string;
+    notes?: string;
   }
-) {
+): Promise<{
+  ok: boolean;
+  status: number;
+  project?: ProjectDto;
+  existingProject?: ProjectDto;
+  client?: ClientItem | null;
+  error?: string;
+}> {
   const ctx = await resolveClientOrgContext(rawUserId);
   const admin = createSupabaseAdminClient();
   if (!admin || !ctx.organizationId) {
     return { ok: false, status: 500, error: "Organização não configurada." };
   }
 
-  let title = input.title?.trim() || "";
-  let clientId: string | null = null;
-  let clientName = "";
-  let ownerId: string | null = ctx.userId;
-  let contractValueCents = 0;
-  let tags: string[] = [];
-  let sourceLeadId: string | null = input.leadId || null;
-  const dealId: string | null = input.dealId || null;
+  const leadPayload = input.lead;
+  let title = (input.title || leadPayload?.title || "").trim();
+  let ownerId: string | null = isUuid(leadPayload?.ownerId) ? leadPayload!.ownerId! : ctx.userId;
+  const dealId: string | null = isUuid(input.dealId) ? input.dealId!.trim() : null;
+  let dealRow: any = null;
 
   if (dealId) {
     const { data: deal } = await admin
@@ -354,65 +678,166 @@ export async function handoffDealToProjectInDb(
       };
     }
 
+    dealRow = deal;
     title = title || deal.title;
-    contractValueCents = Number(deal.amount_cents || 0);
     ownerId = deal.owner_id || ownerId;
-    sourceLeadId = sourceLeadId || deal.lead_id || null;
   }
 
-  if (sourceLeadId) {
-    const { data: lead } = await admin
+  const rawLeadKey = String(
+    input.leadId ||
+      input.externalId ||
+      input.external_id ||
+      leadPayload?.id ||
+      leadPayload?.externalId ||
+      leadPayload?.external_id ||
+      dealRow?.lead_id ||
+      ""
+  ).trim();
+
+  let leadRow: any = null;
+  if (rawLeadKey) {
+    const leadQuery = admin
       .from("leads")
       .select("*")
       .eq("organization_id", ctx.organizationId)
-      .eq("id", sourceLeadId)
-      .maybeSingle();
+      .is("deleted_at", null);
 
-    if (lead) {
-      title = title || lead.title;
-      clientName = lead.client_name || "";
-      if (!contractValueCents && lead.value) {
-        contractValueCents = Math.round(Number(lead.value) * 100);
-      }
-      if (Array.isArray(lead.tags)) {
-        tags = lead.tags;
-      }
+    const { data: foundLead } = isUuid(rawLeadKey)
+      ? await leadQuery.eq("id", rawLeadKey).maybeSingle()
+      : await leadQuery.eq("external_id", rawLeadKey).maybeSingle();
 
-      // Tentar localizar cliente correspondente em public.clients
-      if (clientName) {
-        const { data: matchedClient } = await admin
-          .from("clients")
-          .select("id, crm_name, name")
-          .eq("organization_id", ctx.organizationId)
-          .is("deleted_at", null)
-          .ilike("name", clientName)
-          .limit(1)
-          .maybeSingle();
-        if (matchedClient) {
-          clientId = matchedClient.id;
-          clientName = matchedClient.crm_name || matchedClient.name || clientName;
-        }
-      }
+    if (foundLead) {
+      leadRow = foundLead;
     }
   }
 
+  const sourceLeadUuid: string | null = leadRow?.id || null;
+  if (leadRow) {
+    title = title || String(leadRow.title || "").trim();
+    if (!ownerId && isUuid(leadRow.owner_id)) {
+      ownerId = leadRow.owner_id;
+    }
+  }
+
+  const contractValueCents = resolveContractValueCents(
+    [
+      input.total_cents,
+      input.contractValueCents,
+      input.amount_cents,
+      leadPayload?.total_cents,
+      leadPayload?.totalCents,
+      leadPayload?.contractValueCents,
+      leadPayload?.amount_cents,
+      leadPayload?.amountCents,
+      dealRow?.amount_cents,
+      leadRow?.amount_cents,
+    ],
+    [
+      input.value,
+      input.amount,
+      leadPayload?.value,
+      leadPayload?.amount,
+      leadRow?.value,
+    ]
+  );
+
+  const clientDisplayName = String(
+    leadPayload?.companyName ||
+      leadPayload?.company_name ||
+      leadPayload?.company ||
+      input.company ||
+      leadRow?.company_name ||
+      leadPayload?.clientName ||
+      leadPayload?.client_name ||
+      input.clientName ||
+      leadRow?.client_name ||
+      title ||
+      ""
+  ).trim();
+
+  const contactName = String(
+    leadPayload?.clientName ||
+      leadPayload?.client_name ||
+      leadPayload?.contactName ||
+      leadPayload?.contact_name ||
+      input.clientName ||
+      leadRow?.client_name ||
+      clientDisplayName
+  ).trim();
+
+  const email = String(leadPayload?.email || input.email || leadRow?.email || "").trim();
+  const phone = String(leadPayload?.phone || input.phone || leadRow?.phone || "").trim();
+  const origin = String(
+    leadPayload?.attributionChannel ||
+      leadPayload?.attribution_channel ||
+      leadPayload?.source ||
+      leadPayload?.origin ||
+      input.origin ||
+      leadRow?.attribution_channel ||
+      leadRow?.source ||
+      "WhatsApp"
+  ).trim();
+  const notes = String(input.notes || leadPayload?.notes || leadRow?.notes || "").trim();
+  const tags: string[] = Array.isArray(leadPayload?.tags)
+    ? leadPayload!.tags!
+    : Array.isArray(leadRow?.tags)
+    ? leadRow.tags
+    : [];
+  const leadExternalId =
+    leadRow?.external_id || (!isUuid(rawLeadKey) && rawLeadKey ? rawLeadKey : null);
+
+  const promotedClient = await upsertClientFromHandoffInDb(admin, {
+    organizationId: ctx.organizationId,
+    userId: ctx.userId,
+  }, {
+    existingClientId: leadRow?.client_id || leadPayload?.clientId || null,
+    leadExternalId,
+    name: clientDisplayName,
+    contactName,
+    email,
+    phone,
+    origin,
+    notes,
+    tags,
+    ownerId,
+    ownerName: String(leadPayload?.ownerName || leadRow?.owner_name || "").trim(),
+  });
+
+  if (leadRow?.id && promotedClient?.id && leadRow.client_id !== promotedClient.id) {
+    await admin
+      .from("leads")
+      .update({
+        client_id: promotedClient.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("organization_id", ctx.organizationId)
+      .eq("id", leadRow.id);
+  }
+
+  title = title || clientDisplayName;
   if (!title) {
     return { ok: false, status: 400, error: "Não foi possível determinar o título do projeto." };
   }
 
-  return createProjectInDb(rawUserId, {
+  const projectResult = await createProjectInDb(rawUserId, {
     title,
-    clientId,
-    clientName,
+    clientId: promotedClient?.id || null,
+    clientName: promotedClient?.crmName || promotedClient?.name || clientDisplayName,
     dealId,
-    sourceLeadId,
+    sourceLeadId: sourceLeadUuid,
     ownerId,
     projectType: input.projectType || "other",
     contractValueCents,
     dueDate: input.dueDate,
     tags,
+    notes,
     isAdditionalPhase: Boolean(input.allowAdditionalPhase),
   });
+
+  return {
+    ...projectResult,
+    client: promotedClient,
+  };
 }
 
 export async function listProjectsBasicInDb(rawUserId: string) {
@@ -553,6 +978,18 @@ export async function updateProjectInDb(
     notes?: string;
     archived?: boolean;
     reason?: string;
+    contractValueCents?: number;
+    total_cents?: number;
+    totalCents?: number;
+    amount_cents?: number;
+    amountCents?: number;
+    amount?: number;
+    value?: number;
+    paidAmount?: number;
+    paid_amount?: number;
+    paymentStatus?: "pago" | "pendente" | "parcelado";
+    payment_status?: "pago" | "pendente" | "parcelado";
+    projectType?: ProjectType;
   }
 ) {
   const ctx = await resolveClientOrgContext(rawUserId);
@@ -624,6 +1061,44 @@ export async function updateProjectInDb(
   if (patch.dueDate !== undefined) updatePayload.due_date = patch.dueDate;
   if (patch.tags !== undefined) updatePayload.tags = patch.tags;
   if (patch.notes !== undefined) updatePayload.notes = patch.notes;
+  if (patch.projectType !== undefined) updatePayload.project_type = patch.projectType;
+
+  const hasMoneyPatch =
+    patch.contractValueCents !== undefined ||
+    patch.total_cents !== undefined ||
+    patch.totalCents !== undefined ||
+    patch.amount_cents !== undefined ||
+    patch.amountCents !== undefined ||
+    patch.amount !== undefined ||
+    patch.value !== undefined;
+
+  if (hasMoneyPatch) {
+    const nextCents = resolveContractValueCents(
+      [
+        patch.contractValueCents,
+        patch.total_cents,
+        patch.totalCents,
+        patch.amount_cents,
+        patch.amountCents,
+      ],
+      [patch.amount, patch.value]
+    );
+    updatePayload.contract_value_cents = nextCents;
+    updatePayload.amount = Number((nextCents / 100).toFixed(2));
+  }
+
+  const nextPaid = patch.paidAmount ?? patch.paid_amount;
+  if (nextPaid !== undefined) {
+    const parsedPaid = parseMoneyNumber(nextPaid);
+    if (parsedPaid !== null && parsedPaid >= 0) {
+      updatePayload.paid_amount = Number(parsedPaid.toFixed(2));
+    }
+  }
+
+  const nextPaymentStatus = patch.paymentStatus ?? patch.payment_status;
+  if (nextPaymentStatus !== undefined) {
+    updatePayload.payment_status = nextPaymentStatus;
+  }
 
   if (nextStatus === "paused" && prevStatus !== "paused") {
     updatePayload.paused_at = nowIso;

@@ -200,20 +200,130 @@ export default function ClientesPage() {
     ]
   );
 
+  const isUuid = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
+
+  const readLocalClients = useCallback((): ClientItem[] => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((c: any) => c && typeof c.name === "string" && c.name.trim())
+        : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const clientMatchesKey = (a: ClientItem, b: ClientItem): boolean => {
+    if (a.id && b.id && a.id === b.id) return true;
+    const normEmail = (v?: string) => (v || "").trim().toLowerCase();
+    const normPhone = (v?: string) => (v || "").replace(/\D/g, "");
+    const normName = (v?: string) => (v || "").trim().toLowerCase();
+    if (normEmail(a.email) && normEmail(a.email) === normEmail(b.email)) return true;
+    if (normPhone(a.phone).length >= 8 && normPhone(a.phone) === normPhone(b.phone)) return true;
+    if (normName(a.name) && normName(a.name) === normName(b.name)) return true;
+    return false;
+  };
+
   const fetchClients = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/clientes?${buildFilterQueryString()}`);
+      const localClients = readLocalClients();
+      if (!isTrashView && localClients.length > 0) {
+        setClients((prev) => (prev.length === 0 ? localClients : prev));
+      }
+
+      const res = await fetch(`/api/clientes?${buildFilterQueryString()}`, {
+        cache: "no-store",
+      });
       if (!res.ok) return;
       const data = await res.json();
-      setClients(Array.isArray(data.clients) ? data.clients : []);
-      setTotalActive(Number(data.totalActive || 0));
-      setFilteredTotal(Number(data.filteredTotal || 0));
+      const serverClients: ClientItem[] = Array.isArray(data.clients) ? data.clients : [];
+
+      const isUnfilteredActiveView =
+        !isTrashView &&
+        !debouncedSearch.trim() &&
+        (statusFilter === "todos" || statusFilter === "ativo") &&
+        hasWhatsapp === "all" &&
+        hasEmail === "all" &&
+        inactiveDays === 0 &&
+        originChannel === "all" &&
+        !tagFilter.trim();
+
+      const missingLocal = isTrashView
+        ? []
+        : localClients.filter((lc) => {
+            if (lc.deletedAt || lc.isArchived || lc.status === "arquivado") return false;
+            if (statusFilter !== "todos" && lc.status !== statusFilter) return false;
+            if (debouncedSearch.trim()) {
+              const q = debouncedSearch.trim().toLowerCase();
+              const hay = `${lc.name} ${lc.contact || ""} ${lc.email || ""} ${lc.phone || ""}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return !serverClients.some((sc) => clientMatchesKey(sc, lc));
+          });
+
+      const merged = [...missingLocal, ...serverClients];
+      setClients(merged);
+      setTotalActive(
+        Math.max(Number(data.totalActive || 0), merged.filter((c) => c.status === "ativo").length)
+      );
+      setFilteredTotal(Number(data.filteredTotal || 0) + missingLocal.length);
       setNewInPeriod(Number(data.newInPeriod || 0));
+
+      if (isUnfilteredActiveView) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        } catch {}
+      }
+
+      // Se houver clientes locais ainda não persistidos no Postgres (ex: id não-UUID vindo de handoff/cache), sincroniza em background
+      const unsyncedToDb = missingLocal.filter((c) => !isUuid(c.id));
+      if (unsyncedToDb.length > 0) {
+        fetch("/api/clientes/sanitize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ legacyClients: unsyncedToDb }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((summary) => {
+            if (summary && (summary.inserted > 0 || summary.updated > 0)) {
+              void fetch(`/api/clientes?${buildFilterQueryString()}`, { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((fresh) => {
+                  if (fresh && Array.isArray(fresh.clients)) {
+                    setClients(fresh.clients);
+                    setTotalActive(Number(fresh.totalActive || 0));
+                    setFilteredTotal(Number(fresh.filteredTotal || 0));
+                    setNewInPeriod(Number(fresh.newInPeriod || 0));
+                    if (isUnfilteredActiveView) {
+                      try {
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh.clients));
+                      } catch {}
+                    }
+                  }
+                })
+                .catch(() => null);
+            }
+          })
+          .catch(() => null);
+      }
     } finally {
       setLoading(false);
     }
-  }, [buildFilterQueryString]);
+  }, [
+    buildFilterQueryString,
+    readLocalClients,
+    isTrashView,
+    debouncedSearch,
+    statusFilter,
+    hasWhatsapp,
+    hasEmail,
+    inactiveDays,
+    originChannel,
+    tagFilter,
+  ]);
 
   // Saneamento inicial automático de clientes legados (@sumios:clients-v2 -> Postgres)
   useEffect(() => {
@@ -238,15 +348,58 @@ export default function ClientesPage() {
     runInit();
   }, [fetchClients]);
 
-  // Carregar projetos e contratos vinculados para exibir colunas e resumo
+  // Carregar projetos e contratos vinculados e escutar eventos de sincronização (handoff / workspace_kv)
   useEffect(() => {
-    try {
-      const rawProj = localStorage.getItem("@sumios:studio-projects-v2");
-      if (rawProj) setStudioProjects(JSON.parse(rawProj) || []);
-      const rawContracts = localStorage.getItem("@sumios:contracts-v2");
-      if (rawContracts) setContractsList(JSON.parse(rawContracts) || []);
-    } catch {}
-  }, []);
+    const readLinkedData = () => {
+      try {
+        const rawProj = localStorage.getItem("@sumios:studio-projects-v2");
+        if (rawProj) setStudioProjects(JSON.parse(rawProj) || []);
+        const rawContracts = localStorage.getItem("@sumios:contracts-v2");
+        if (rawContracts) setContractsList(JSON.parse(rawContracts) || []);
+      } catch {}
+    };
+    readLinkedData();
+
+    const onSync = (ev?: Event) => {
+      const detail = (ev as CustomEvent | undefined)?.detail;
+      if (detail?.source === "clientes-page") return;
+      if (
+        ev instanceof StorageEvent &&
+        ev.key &&
+        ev.key !== STORAGE_KEY &&
+        ev.key !== "@sumios:studio-projects-v2" &&
+        ev.key !== "@sumios:contracts-v2"
+      ) {
+        return;
+      }
+      const scope = detail?.scope;
+      if (!scope || scope === "bootstrap" || scope === "clients" || scope === "projects" || scope === "leads") {
+        readLinkedData();
+        void fetchClients();
+      }
+    };
+
+    window.addEventListener("sumios:data-sync", onSync);
+    window.addEventListener("storage", onSync);
+    let ch: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      ch = new BroadcastChannel("sumios-data-sync");
+      ch.onmessage = (msg) => {
+        if (
+          msg?.data?.scope === "clients" ||
+          msg?.data?.scope === "projects" ||
+          msg?.data?.scope === "leads"
+        ) {
+          onSync(new CustomEvent("sumios:data-sync", { detail: msg.data }));
+        }
+      };
+    }
+    return () => {
+      window.removeEventListener("sumios:data-sync", onSync);
+      window.removeEventListener("storage", onSync);
+      ch?.close();
+    };
+  }, [fetchClients]);
 
   const getClientStats = useCallback(
     (c: ClientItem) => {

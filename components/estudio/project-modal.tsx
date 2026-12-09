@@ -44,13 +44,41 @@ function formatCurrencyInput(val: string): string {
 
 function parseCurrencyInput(val: string): number {
   if (!val) return 0;
-  return Math.max(0, Number(val.replace(",", ".")) || 0);
+  const normalized = val.includes(",")
+    ? val.replace(/\./g, "").replace(",", ".")
+    : val;
+  return Math.max(0, Number(normalized) || 0);
 }
 
-function numberToCurrencyInput(num: number): string {
-  if (!num) return "";
-  const hasCents = Math.round(Math.abs(num % 1) * 100) !== 0;
-  return hasCents ? num.toFixed(2).replace(".", ",") : String(Math.round(num));
+function numberToCurrencyInput(num: number | string | null | undefined): string {
+  const n = typeof num === "string" ? parseCurrencyInput(num) : Number(num);
+  if (!n || isNaN(n) || n <= 0) return "";
+  const hasCents = Math.round(Math.abs(n % 1) * 100) !== 0;
+  return hasCents ? n.toFixed(2).replace(".", ",") : String(Math.round(n));
+}
+
+function resolveModalProjectAmount(project: any): number {
+  if (!project || typeof project !== "object") return 0;
+  const direct = Number(project.amount);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const value = Number(project.value);
+  if (Number.isFinite(value) && value > 0) return value;
+  const cents =
+    Number(project.total_cents) ||
+    Number(project.contract_value_cents) ||
+    Number(project.contractValueCents) ||
+    Number(project.amount_cents);
+  if (Number.isFinite(cents) && cents > 0) return Number((cents / 100).toFixed(2));
+  return Number.isFinite(direct) ? Math.max(0, direct) : 0;
+}
+
+function resolveModalPaidAmount(project: any): number {
+  if (!project || typeof project !== "object") return 0;
+  const direct = Number(project.paidAmount ?? project.paid_amount);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const cents = Number(project.paid_cents);
+  if (Number.isFinite(cents) && cents > 0) return Number((cents / 100).toFixed(2));
+  return 0;
 }
 
 export const ProjectModal: React.FC<ProjectModalProps> = ({
@@ -119,9 +147,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setClientName(projectToEdit.clientName);
       setColumnId(projectToEdit.columnId);
       setProjectType(projectToEdit.projectType);
-      setAmount(numberToCurrencyInput(projectToEdit.amount || 0));
-      setPaymentStatus(projectToEdit.paymentStatus);
-      setPaidAmount(numberToCurrencyInput(projectToEdit.paidAmount || 0));
+      setAmount(numberToCurrencyInput(resolveModalProjectAmount(projectToEdit)));
+      setPaymentStatus(projectToEdit.paymentStatus || "pendente");
+      setPaidAmount(numberToCurrencyInput(resolveModalPaidAmount(projectToEdit)));
       setStartDate(projectToEdit.startDate || getLocalDateStr(0));
       setDueDate(projectToEdit.dueDate || getLocalDateStr(14));
       setPriorityTag(projectToEdit.priorityTag || "");
