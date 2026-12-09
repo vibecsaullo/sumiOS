@@ -58,6 +58,7 @@ export async function GET() {
       .from("lead_columns")
       .select("id, external_id, title, subtitle, dot_color, sort_order")
       .eq("organization_id", ctx.organizationId)
+      .is("deleted_at", null)
       .order("sort_order", { ascending: true }),
     ctx.admin
       .from("leads")
@@ -67,9 +68,9 @@ export async function GET() {
       .order("created_at", { ascending: false }),
   ]);
 
-  if (colsRes.error && leadsRes.error) {
+  if (colsRes.error || leadsRes.error) {
     return NextResponse.json(
-      { ok: false, error: leadsRes.error.message },
+      { ok: false, error: (leadsRes.error || colsRes.error)?.message || "Erro ao carregar leads" },
       { status: 500 }
     );
   }
@@ -130,6 +131,14 @@ export async function GET() {
     lossNotes: r.loss_notes || undefined,
     wonAt: r.won_at || undefined,
     lostAt: r.lost_at || undefined,
+    diagnosticPain: r.diagnostic_pain || undefined,
+    diagnosticBudget: r.diagnostic_budget || undefined,
+    diagnosticDeadline: r.diagnostic_deadline || undefined,
+    discardReason: r.discard_reason || undefined,
+    optIn: typeof r.opt_in === "boolean" ? r.opt_in : undefined,
+    legalBasis: r.legal_basis || undefined,
+    consentAt: r.consent_at || undefined,
+    doNotDisturb: typeof r.do_not_disturb === "boolean" ? r.do_not_disturb : undefined,
     tags: Array.isArray(r.tags) ? r.tags : undefined,
     customFields: r.custom_fields && typeof r.custom_fields === "object" ? r.custom_fields : undefined,
     optOut: typeof r.opt_out === "boolean" ? r.opt_out : undefined,
@@ -171,6 +180,8 @@ export async function POST(request: Request) {
   const isUuid = uuidRegex.test(leadKey);
   const safeOwnerId =
     lead.ownerId && uuidRegex.test(String(lead.ownerId)) ? String(lead.ownerId) : ctx.userId;
+  const safeCompanyId =
+    lead.companyId && uuidRegex.test(String(lead.companyId)) ? String(lead.companyId) : null;
   const valueNum = Number(lead.value || 0);
 
   const payload: Record<string, any> = {
@@ -191,8 +202,16 @@ export async function POST(request: Request) {
     email: lead.email || null,
     role_title: lead.roleTitle || null,
     linkedin_url: lead.linkedinUrl || null,
-    company_id: lead.companyId || null,
+    company_id: safeCompanyId,
     company_name: lead.companyName || null,
+    diagnostic_pain: lead.diagnosticPain || null,
+    diagnostic_budget: lead.diagnosticBudget || null,
+    diagnostic_deadline: lead.diagnosticDeadline || null,
+    discard_reason: lead.discardReason || null,
+    opt_in: Boolean(lead.optIn),
+    legal_basis: lead.legalBasis || null,
+    consent_at: lead.consentAt || null,
+    do_not_disturb: Boolean(lead.doNotDisturb),
     attribution_channel: String(lead.attributionChannel || lead.source || ""),
     utm_source: String(lead.utmSource || ""),
     utm_medium: lead.utmMedium || null,
@@ -277,19 +296,34 @@ export async function PATCH(request: Request) {
       updated_at: new Date().toISOString(),
     };
     if (isUuid) {
-      await ctx.admin
+      const { error } = await ctx.admin
         .from("lead_columns")
         .update(colPayload)
         .eq("id", col.id)
         .eq("organization_id", ctx.organizationId);
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     } else {
-      await ctx.admin
+      const { error } = await ctx.admin
         .from("lead_columns")
         .upsert(
           { ...colPayload, external_id: col.id },
           { onConflict: "organization_id,external_id" }
         );
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "delete_column" && body.columnId) {
+    const colId = String(body.columnId).trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(colId);
+    let q = ctx.admin
+      .from("lead_columns")
+      .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("organization_id", ctx.organizationId);
+    q = isUuid ? q.eq("id", colId) : q.eq("external_id", colId);
+    const { error } = await q;
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
 

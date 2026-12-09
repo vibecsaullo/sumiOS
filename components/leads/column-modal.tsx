@@ -40,7 +40,16 @@ export const ColumnModal: React.FC<ColumnModalProps> = ({
   const [subtitle, setSubtitle] = useState("");
   const [dotColor, setDotColor] = useState("#6c63ff");
 
+  const lastColInitRef = React.useRef<string | null>(null);
+
   useEffect(() => {
+    if (!isOpen) {
+      lastColInitRef.current = null;
+      return;
+    }
+    const initKey = columnToEdit?.id || "__new_col__";
+    if (lastColInitRef.current === initKey) return;
+    lastColInitRef.current = initKey;
     if (columnToEdit) {
       setTitle(columnToEdit.title);
       setSubtitle(columnToEdit.subtitle);

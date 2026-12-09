@@ -163,31 +163,42 @@ export default function FinanceiroPage() {
     };
 
     loadAndSync();
-    window.addEventListener("storage", loadAndSync);
-    return () => window.removeEventListener("storage", loadAndSync);
+    const onExternalSync = (ev?: Event) => {
+      const detail = (ev as CustomEvent | undefined)?.detail;
+      if (detail?.source === "finance-page") return;
+      loadAndSync();
+    };
+    window.addEventListener("storage", onExternalSync);
+    window.addEventListener("sumios:data-sync", onExternalSync);
+    return () => {
+      window.removeEventListener("storage", onExternalSync);
+      window.removeEventListener("sumios:data-sync", onExternalSync);
+    };
   }, []);
 
   useEffect(() => {
     if (!hasLoaded) return;
     try {
-      localStorage.setItem(
-        "@sumios:finance-goal-v2",
-        monthlyGoal !== null ? monthlyGoal.toString() : ""
-      );
-      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "finance" } }));
-      if (typeof BroadcastChannel !== "undefined") {
-        const ch = new BroadcastChannel("sumios-data-sync");
-        ch.postMessage({ scope: "finance", ts: Date.now() });
-        ch.close();
-      }
-      if (monthlyGoal !== null && monthlyGoal >= 0) {
-        const now = new Date();
-        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-        void fetch("/api/leads/goals", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ yearMonth: ym, amountReais: monthlyGoal }),
-        }).catch(() => {});
+      const nextGoalStr = monthlyGoal !== null ? monthlyGoal.toString() : "";
+      if (localStorage.getItem("@sumios:finance-goal-v2") !== nextGoalStr) {
+        localStorage.setItem("@sumios:finance-goal-v2", nextGoalStr);
+        window.dispatchEvent(
+          new CustomEvent("sumios:data-sync", { detail: { scope: "finance", source: "finance-page" } })
+        );
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("sumios-data-sync");
+          ch.postMessage({ scope: "finance", ts: Date.now() });
+          ch.close();
+        }
+        if (monthlyGoal !== null && monthlyGoal >= 0) {
+          const now = new Date();
+          const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+          void fetch("/api/leads/goals", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ yearMonth: ym, amountReais: monthlyGoal }),
+          }).catch(() => {});
+        }
       }
     } catch {}
   }, [monthlyGoal, hasLoaded]);
@@ -195,12 +206,17 @@ export default function FinanceiroPage() {
   useEffect(() => {
     if (!hasLoaded) return;
     try {
-      localStorage.setItem("@sumios:finance-invoices-v2", JSON.stringify(invoices));
-      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "finance" } }));
-      if (typeof BroadcastChannel !== "undefined") {
-        const ch = new BroadcastChannel("sumios-data-sync");
-        ch.postMessage({ scope: "finance", ts: Date.now() });
-        ch.close();
+      const nextInvoicesStr = JSON.stringify(invoices);
+      if (localStorage.getItem("@sumios:finance-invoices-v2") !== nextInvoicesStr) {
+        localStorage.setItem("@sumios:finance-invoices-v2", nextInvoicesStr);
+        window.dispatchEvent(
+          new CustomEvent("sumios:data-sync", { detail: { scope: "finance", source: "finance-page" } })
+        );
+        if (typeof BroadcastChannel !== "undefined") {
+          const ch = new BroadcastChannel("sumios-data-sync");
+          ch.postMessage({ scope: "finance", ts: Date.now() });
+          ch.close();
+        }
       }
     } catch {}
   }, [invoices, hasLoaded]);

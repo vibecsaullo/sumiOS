@@ -271,9 +271,11 @@ export default function LeadsPage() {
         if (res.ok && !cancelled) {
           const json = await res.json();
           if (json?.ok && Array.isArray(json.leads)) {
-            setLeads(json.leads);
-            if (Array.isArray(json.columns) && json.columns.length > 0) {
-              setColumns(json.columns);
+            if (inFlightMutationsRef.current === 0 && Date.now() - lastMutationAtRef.current >= 5000) {
+              setLeads(json.leads);
+              if (Array.isArray(json.columns) && json.columns.length > 0) {
+                setColumns(json.columns);
+              }
             }
             if (!cancelled) setHasLoaded(true);
             return;
@@ -281,7 +283,9 @@ export default function LeadsPage() {
         }
       } catch {}
       if (!cancelled) {
-        readFromLocal();
+        if (inFlightMutationsRef.current === 0 && Date.now() - lastMutationAtRef.current >= 5000) {
+          readFromLocal();
+        }
         setHasLoaded(true);
       }
     };
@@ -294,7 +298,15 @@ export default function LeadsPage() {
       if (inFlightMutationsRef.current > 0 || Date.now() - lastMutationAtRef.current < 5000) {
         return;
       }
-      readFromLocal();
+      // Para eventos de bootstrap/storage do workspace_kv, revalida do servidor relacional (/api/leads)
+      // em vez de sobrescrever os cards com snapshot antigo do workspace_kv
+      if (!detail?.scope || detail?.scope === "bootstrap") {
+        void hydrateFromServer();
+        return;
+      }
+      if (detail?.scope === "leads") {
+        readFromLocal();
+      }
     };
     window.addEventListener("storage", onSync);
     window.addEventListener("sumios:data-sync", onSync);
@@ -434,8 +446,11 @@ export default function LeadsPage() {
     const colObj = columns.find((c) => c.id === leadData.columnId);
     const rollbackSnapshot = [...leads];
     if (leadData.id) {
-      const updatedLead = {
+      const existingLead = leads.find((l) => l.id === leadData.id);
+      const updatedLead: Lead = {
+        ...(existingLead || ({} as Lead)),
         ...leadData,
+        id: leadData.id,
         updatedAt: "Atualizado agora",
       };
       setLeads((prev) =>
@@ -505,8 +520,40 @@ export default function LeadsPage() {
     );
   };
 
+  const persistColumnMutation = async (
+    bodyPayload: Record<string, any>,
+    rollbackCols: Column[],
+    fallbackErrMsg: string
+  ) => {
+    inFlightMutationsRef.current += 1;
+    lastMutationAtRef.current = Date.now();
+    setSyncError(null);
+    try {
+      const res = await fetch("/api/leads", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        setColumns(rollbackCols);
+        setSyncError(json?.error || fallbackErrMsg);
+        return false;
+      }
+      lastMutationAtRef.current = Date.now();
+      return true;
+    } catch (err: any) {
+      setColumns(rollbackCols);
+      setSyncError(err?.message || fallbackErrMsg);
+      return false;
+    } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+    }
+  };
+
   // Column CRUD handlers
   const handleSaveColumn = (colData: Omit<Column, "id" | "order"> & { id?: string }) => {
+    const rollbackCols = [...columns];
     if (colData.id) {
       const updatedCol: Column = {
         id: colData.id,
@@ -522,11 +569,11 @@ export default function LeadsPage() {
             : c
         )
       );
-      void fetch("/api/leads", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "save_column", column: updatedCol }),
-      });
+      void persistColumnMutation(
+        { action: "save_column", column: updatedCol },
+        rollbackCols,
+        "Não foi possível salvar a coluna no banco."
+      );
     } else {
       const newCol: Column = {
         id: `col-${Date.now()}`,
@@ -536,24 +583,33 @@ export default function LeadsPage() {
         order: columns.length,
       };
       setColumns((prev) => [...prev, newCol]);
-      void fetch("/api/leads", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "save_column", column: newCol }),
-      });
+      void persistColumnMutation(
+        { action: "save_column", column: newCol },
+        rollbackCols,
+        "Não foi possível criar a coluna no banco."
+      );
     }
   };
 
   const handleDeleteColumn = (colId: string) => {
     const removingLeadIds = leads.filter((l) => l.columnId === colId).map((l) => l.id);
+    const rollbackCols = [...columns];
+    const rollbackLeads = [...leads];
     setColumns((prev) => prev.filter((c) => c.id !== colId));
     setLeads((prev) => prev.filter((l) => l.columnId !== colId));
+    void persistColumnMutation(
+      { action: "delete_column", columnId: colId },
+      rollbackCols,
+      "Não foi possível excluir a coluna no banco."
+    );
     if (removingLeadIds.length > 0) {
-      void fetch("/api/leads", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadIds: removingLeadIds }),
-      });
+      void persistLeadMutation(
+        "/api/leads",
+        "DELETE",
+        { leadIds: removingLeadIds },
+        rollbackLeads,
+        "Não foi possível excluir os cards da coluna."
+      );
     }
   };
 
@@ -563,6 +619,7 @@ export default function LeadsPage() {
     if (direction === "left" && idx === 0) return;
     if (direction === "right" && idx === sortedColumns.length - 1) return;
 
+    const rollbackCols = [...columns];
     const targetIdx = direction === "left" ? idx - 1 : idx + 1;
     const reordered = [...sortedColumns];
     const [moved] = reordered.splice(idx, 1);
@@ -570,11 +627,11 @@ export default function LeadsPage() {
 
     const updated = reordered.map((c, i) => ({ ...c, order: i }));
     setColumns(updated);
-    void fetch("/api/leads", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "reorder_columns", columns: updated }),
-    });
+    void persistColumnMutation(
+      { action: "reorder_columns", columns: updated },
+      rollbackCols,
+      "Não foi possível reordenar as colunas no banco."
+    );
   };
 
   const handleSendLeadToStudio = async (lead: Lead) => {

@@ -117,6 +117,51 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
   const activeOrgIdRef = useRef<string | null>(null);
   const isHydratingRef = useRef(false);
   const hasHydratedOnceRef = useRef(false);
+  const lastKvPullAtRef = useRef(0);
+
+  const applyKvRowsToLocalStorage = useCallback((kvRows: Array<{ storage_key?: string; data?: any }>) => {
+    if (typeof window === "undefined" || !Array.isArray(kvRows)) return false;
+    let anyChanged = false;
+    isHydratingRef.current = true;
+    try {
+      for (const row of kvRows) {
+        if (!row.storage_key || row.data === null || row.data === undefined) continue;
+        const nextStr = JSON.stringify(row.data);
+        const curStr = window.localStorage.getItem(row.storage_key);
+        if (curStr !== nextStr) {
+          window.localStorage.setItem(row.storage_key, nextStr);
+          anyChanged = true;
+        }
+      }
+      if (anyChanged) {
+        window.dispatchEvent(new Event("storage"));
+        window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "bootstrap" } }));
+      }
+    } finally {
+      isHydratingRef.current = false;
+    }
+    return anyChanged;
+  }, []);
+
+  const pullLatestWorkspaceKv = useCallback(async (force = false) => {
+    const userId = activeUserIdRef.current;
+    const orgId = activeOrgIdRef.current;
+    if (!userId || !orgId || pendingKeysRef.current.size > 0) return;
+    const now = Date.now();
+    if (!force && now - lastKvPullAtRef.current < 5000) return;
+    lastKvPullAtRef.current = now;
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase
+        .from("workspace_kv")
+        .select("storage_key, data")
+        .eq("user_id", userId)
+        .eq("organization_id", orgId);
+      if (!error && Array.isArray(data) && data.length > 0) {
+        applyKvRowsToLocalStorage(data);
+      }
+    } catch {}
+  }, [applyKvRowsToLocalStorage]);
 
   const flushPendingSync = useCallback(async () => {
     const userId = activeUserIdRef.current;
@@ -177,19 +222,52 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
     const handleVisibilityOrUnload = () => {
       if (document.visibilityState === "hidden") {
         void flushPendingSync();
+      } else if (document.visibilityState === "visible") {
+        void pullLatestWorkspaceKv();
       }
+    };
+    const handleFocusPull = () => {
+      void pullLatestWorkspaceKv();
     };
     const handlePageHide = () => {
       void flushPendingSync();
     };
     document.addEventListener("visibilitychange", handleVisibilityOrUnload);
+    window.addEventListener("focus", handleFocusPull);
     window.addEventListener("pagehide", handlePageHide);
     return () => {
       window.localStorage.setItem = origSetItem;
       document.removeEventListener("visibilitychange", handleVisibilityOrUnload);
+      window.removeEventListener("focus", handleFocusPull);
       window.removeEventListener("pagehide", handlePageHide);
     };
-  }, [scheduleSyncKey, flushPendingSync]);
+  }, [scheduleSyncKey, flushPendingSync, pullLatestWorkspaceKv]);
+
+  // Realtime sync entre dispositivos para workspace_kv do workspace ativo
+  useEffect(() => {
+    if (!activeOrganizationId) return;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!anonKey) return;
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      .channel(`workspace-kv-sync:${activeOrganizationId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "workspace_kv",
+          filter: `organization_id=eq.${activeOrganizationId}`,
+        },
+        () => {
+          void pullLatestWorkspaceKv(true);
+        }
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [activeOrganizationId, pullLatestWorkspaceKv]);
 
   const loadUserAndWorkspace = useCallback(async () => {
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

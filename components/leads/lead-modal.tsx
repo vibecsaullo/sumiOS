@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   X,
@@ -327,8 +327,18 @@ export const LeadModal: React.FC<LeadModalProps> = ({
   const isReadOnlyAttribution = Boolean(leadToEdit?.id);
 
   // Carregar empresas, definições custom e preencher estado ao abrir
+  const lastInitKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      lastInitKeyRef.current = null;
+      return;
+    }
+    const initKey = `${leadToEdit?.id || "__new__"}::${defaultColumnId || ""}::${defaultClientName || ""}`;
+    if (lastInitKeyRef.current === initKey) {
+      return;
+    }
+    lastInitKeyRef.current = initKey;
     setIsEditing(!leadToEdit);
     setStep(1);
     setFormError(null);
@@ -482,6 +492,12 @@ export const LeadModal: React.FC<LeadModalProps> = ({
       cancelled = true;
     };
   }, [leadToEdit, defaultColumnId, defaultClientName, columns, isOpen]);
+
+  // Se columns carregarem após a abertura do modal e columnId estiver vazio, seleciona a 1ª coluna
+  useEffect(() => {
+    if (!isOpen || columnId || !columns[0]?.id) return;
+    setColumnId(defaultColumnId || columns[0].id);
+  }, [isOpen, columnId, columns, defaultColumnId]);
 
   // Preenchimento automático do WhatsApp quando o nome do contato corresponde exatamente a 1 contato existente no WhatsApp
   useEffect(() => {
