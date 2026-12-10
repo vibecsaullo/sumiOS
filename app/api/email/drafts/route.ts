@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getActiveAccount, DEFAULT_USER_ID } from "@/lib/email/store";
+import { getActiveAccount } from "@/lib/email/store";
 import { deleteGmailDraft, upsertGmailDraft } from "@/lib/email/google";
 import {
   deleteDraftOrScheduledInDb,
@@ -7,7 +7,7 @@ import {
   listDraftsFromDb,
   saveScheduledOrDraftEmailInDb,
 } from "@/lib/email/repository";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import type { UserEmailConnection } from "@/lib/email/types";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,11 @@ function toConn(userId: string, acc: any): UserEmailConnection {
 
 export async function GET() {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const acc = await getActiveAccount(userId);
     if (!acc) return NextResponse.json({ drafts: [] });
     const dbAcc = await ensureEmailAccountInDb(userId, acc);
@@ -40,7 +44,11 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const acc = await getActiveAccount(userId);
     if (!acc) return NextResponse.json({ error: "Conta não conectada" }, { status: 401 });
 
@@ -83,7 +91,11 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const acc = await getActiveAccount(userId);
     if (!acc) return NextResponse.json({ error: "Conta não conectada" }, { status: 401 });
 

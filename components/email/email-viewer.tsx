@@ -300,7 +300,7 @@ export const EmailViewer: React.FC<EmailViewerProps> = ({
   };
 
   return (
-    <div className="bg-white h-full flex flex-col overflow-y-auto p-5 sm:p-7 space-y-5 animate-fade-in">
+    <div className="bg-white h-full flex flex-col overflow-y-auto p-5 sm:p-7 space-y-5">
       {/* Top Navigation & Actions Bar (Reference Style + SumiOS DS) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[#eef0f6]">
         <div className="flex flex-wrap items-center gap-1">

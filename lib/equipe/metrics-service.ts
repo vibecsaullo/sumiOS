@@ -1,5 +1,6 @@
 import type { OrgContext } from "@/lib/supabase/org";
 import { normalizeOrgRole, resolveAllowedModules, ROLE_LABELS } from "@/lib/auth/rbac";
+import { getTodayYmdInTz } from "@/lib/date/timezone";
 
 export type TeamPeriod = "today" | "week" | "month" | "custom";
 
@@ -8,13 +9,7 @@ export function resolveTeamPeriodRange(
   customStart?: string,
   customEnd?: string
 ): { startIso: string; endIso: string; label: string } {
-  const now = new Date();
-  const todayYmd = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  const todayYmd = getTodayYmdInTz();
   const startOfDay = new Date(`${todayYmd}T00:00:00.000-03:00`);
   const endOfDay = new Date(`${todayYmd}T23:59:59.999-03:00`);
 

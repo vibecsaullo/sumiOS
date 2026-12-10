@@ -1,18 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getActiveAccount, DEFAULT_USER_ID } from "@/lib/email/store";
+import { getActiveAccount } from "@/lib/email/store";
 import {
   deleteTemplateInDb,
   ensureEmailAccountInDb,
   listTemplatesFromDb,
   upsertTemplateInDb,
 } from "@/lib/email/repository";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const acc = await getActiveAccount(userId);
     const dbAcc = acc ? await ensureEmailAccountInDb(userId, acc) : null;
     const templates = await listTemplatesFromDb(dbAcc?.organizationId || null, userId);
@@ -24,7 +28,11 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const acc = await getActiveAccount(userId);
     const dbAcc = acc ? await ensureEmailAccountInDb(userId, acc) : null;
     const body = await req.json();

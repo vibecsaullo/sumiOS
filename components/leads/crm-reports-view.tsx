@@ -23,6 +23,7 @@ import {
 import type { Column, CrmActivity, CrmDeal, CrmTimelineEvent, Lead } from "./types";
 import { ScrollReveal } from "@/components/motion";
 import { AnimatedNumber } from "@/components/ui/animated-number";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import {
   loadCrmActivities,
   loadCrmDeals,
@@ -106,6 +107,7 @@ const DeltaBadge: React.FC<{
 };
 
 export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }) => {
+  const { maskCurrency } = usePrivacy();
   const initialYm = getWorkspaceYearMonth();
   const [filters, setFilters] = useState<ReportFilters>({
     mode: "month",
@@ -551,7 +553,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
             "Receita Fechada",
             <AnimatedNumber value={report.closedRevenue.value} format={(v) => formatBRL(Math.round(v))} />,
             report.closedRevenue,
-            `Anterior: ${formatBRL(report.closedRevenue.prevValue)}`
+            `Anterior: ${maskCurrency(formatBRL(report.closedRevenue.prevValue))}`
           )}
 
           {/* Meta do Mês (Sincronizada com Financeiro - Somente Leitura) */}
@@ -602,7 +604,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
             "Receita Perdida",
             <AnimatedNumber value={report.lostRevenue.value} format={(v) => formatBRL(Math.round(v))} />,
             report.lostRevenue,
-            `Anterior: ${formatBRL(report.lostRevenue.prevValue)}`,
+            `Anterior: ${maskCurrency(formatBRL(report.lostRevenue.prevValue))}`,
             true
           )}
         </div>
@@ -770,7 +772,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
                       <p className="text-[11px] text-[#64748b]">{lr.count} ocorrência(s)</p>
                     </div>
                     <span className="font-extrabold text-red-600">
-                      {formatBRL(lr.lostValue)}
+                      {maskCurrency(formatBRL(lr.lostValue))}
                     </span>
                   </button>
                 ))}
@@ -843,7 +845,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
                         {row.conversionPct}%
                       </td>
                       <td className="py-2.5 pl-2 text-right font-extrabold text-[#18181b]">
-                        {formatBRL(row.revenue)}
+                        {maskCurrency(formatBRL(row.revenue))}
                       </td>
                     </tr>
                   ))
@@ -887,7 +889,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
                       <td className="py-2.5 px-2 text-[#475569]">{row.wonDealsCount}</td>
                       <td className="py-2.5 px-2 text-[#475569]">{row.activitiesCompleted}</td>
                       <td className="py-2.5 pl-2 text-right font-extrabold text-[#18181b]">
-                        {formatBRL(row.revenue)}
+                        {maskCurrency(formatBRL(row.revenue))}
                       </td>
                     </tr>
                   ))
@@ -949,7 +951,7 @@ export const CrmReportsView: React.FC<CrmReportsViewProps> = ({ leads, columns }
                     </div>
                     <div className="text-right shrink-0">
                       {typeof item.value === "number" && (
-                        <p className="font-extrabold text-[#18181b]">{formatBRL(item.value)}</p>
+                        <p className="font-extrabold text-[#18181b]">{maskCurrency(formatBRL(item.value))}</p>
                       )}
                       {item.statusLabel && (
                         <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-white border border-[#eef0f6] text-[10px] font-bold text-[#6c63ff]">

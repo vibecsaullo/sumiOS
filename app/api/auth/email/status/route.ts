@@ -3,14 +3,17 @@ import {
   getConnectedAccounts,
   getActiveAccount,
   disconnectAccount,
-  DEFAULT_USER_ID,
 } from "@/lib/email/store";
 import { ConnectedAccountSummary } from "@/lib/email/types";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export async function GET() {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const accounts = await getConnectedAccounts(userId);
     const active = await getActiveAccount(userId);
 
@@ -49,7 +52,11 @@ export async function GET() {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { searchParams } = new URL(req.url);
     const targetEmail = searchParams.get("email") || searchParams.get("id");
 

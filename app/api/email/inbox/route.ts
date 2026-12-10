@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getActiveAccount,
   getConnectedAccounts,
-  DEFAULT_USER_ID,
   getInitialMockMessages,
   getCachedEmailMessages,
   saveCachedEmailMessages,
   applyOverridesToMessages,
 } from "@/lib/email/store";
-import { fetchGoogleInboxMessages, syncGoogleHistoryDelta } from "@/lib/email/google";
+import { fetchGoogleInboxMessages, isGmailAuthError, syncGoogleHistoryDelta } from "@/lib/email/google";
 import { fetchMicrosoftInboxMessages } from "@/lib/email/microsoft";
 import { EmailFolder, EmailMessage, UserEmailConnection } from "@/lib/email/types";
 import {
@@ -23,13 +22,17 @@ import {
   updateAccountHistoryIdInDb,
   wakeDueSnoozedThreadsInDb,
 } from "@/lib/email/repository";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { searchParams } = new URL(req.url);
     const folderParam = (searchParams.get("folder") || "inbox") as EmailFolder;
     const requestedEmail = searchParams.get("email");
@@ -196,6 +199,17 @@ export async function GET(req: NextRequest) {
           saveCachedEmailMessages(conn.emailAddress, folderParam, messages, nextPageToken);
         }
       } catch (apiErr: any) {
+        if (isGmailAuthError(apiErr)) {
+          return NextResponse.json(
+            {
+              success: false,
+              connected: false,
+              needsReconnect: true,
+              error: "Sua sessão do Gmail expirou ou foi revogada. Reconecte sua conta.",
+            },
+            { status: 401 }
+          );
+        }
         console.warn(
           "Oscilação na API oficial de e-mail, servindo cache real do disco:",
           apiErr?.message

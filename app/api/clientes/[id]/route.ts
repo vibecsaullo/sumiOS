@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import {
   bulkClientActionInDb,
   createOrUpdateClientInDb,
@@ -13,8 +13,11 @@ export async function GET(
   context: { params: { id: string } }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
-    const data = await getClient360InDb(userId, context.params.id);
+    const auth = await requireModuleOrgContext("clients");
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    const data = await getClient360InDb(auth.ctx.userId, context.params.id);
     if (!data.client) {
       return NextResponse.json({ error: "Cliente não encontrado" }, { status: 404 });
     }
@@ -29,9 +32,12 @@ export async function PATCH(
   context: { params: { id: string } }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("clients");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const body = await req.json();
-    const res = await createOrUpdateClientInDb(userId, { ...body, id: context.params.id });
+    const res = await createOrUpdateClientInDb(auth.ctx.userId, { ...body, id: context.params.id });
     if (!res.ok) {
       return NextResponse.json(
         { success: false, error: res.error, duplicateConflict: res.duplicateConflict },
@@ -49,8 +55,11 @@ export async function DELETE(
   context: { params: { id: string } }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
-    await bulkClientActionInDb(userId, {
+    const auth = await requireModuleOrgContext("clients");
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    await bulkClientActionInDb(auth.ctx.userId, {
       clientIds: [context.params.id],
       action: "softDelete",
     });

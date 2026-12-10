@@ -5,6 +5,10 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  fetchSharedWhatsAppStatus,
+  subscribeWhatsAppStatus,
+} from "@/lib/whatsapp/status-store";
+import {
   Home,
   LayoutGrid,
   Share2,
@@ -115,22 +119,24 @@ export const SidebarDock: React.FC = () => {
   }, [pathname]);
 
   useEffect(() => {
+    const unsub = subscribeWhatsAppStatus((st) => {
+      setWhatsappStatus(st.status === "connected" ? "connected" : "disconnected");
+      setWhatsappUnread(st.unreadTotal || 0);
+    });
     const checkWppStatus = async () => {
       if (typeof document !== "undefined" && document.hidden) return;
-      try {
-        const res = await fetch("/api/whatsapp/status");
-        if (res.ok) {
-          const data = await res.json();
-          setWhatsappStatus(data.status === "connected" ? "connected" : "disconnected");
-          setWhatsappUnread(data.unreadTotal || 0);
-        }
-      } catch {
-        // ignore
+      const st = await fetchSharedWhatsAppStatus();
+      if (st) {
+        setWhatsappStatus(st.status === "connected" ? "connected" : "disconnected");
+        setWhatsappUnread(st.unreadTotal || 0);
       }
     };
-    checkWppStatus();
+    void checkWppStatus();
     const interval = setInterval(checkWppStatus, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      unsub();
+      clearInterval(interval);
+    };
   }, []);
 
   const mainItems: DockItem[] = (
@@ -393,7 +399,7 @@ export const SidebarDock: React.FC = () => {
                           <button
                             key={org.id}
                             type="button"
-                            disabled={isActiveWs || isSwitching}
+                            disabled={isActiveWs || Boolean(switchingWsId)}
                             onClick={async () => {
                               setSwitchingWsId(org.id);
                               await switchWorkspace(org.id);

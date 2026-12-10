@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import { createOrUpdateClientInDb } from "@/lib/clients/repository";
 import type { ClientItem } from "@/components/clientes/types";
 
@@ -7,7 +7,11 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("clients");
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const {
       rows,
       duplicatePolicy = "ignore",

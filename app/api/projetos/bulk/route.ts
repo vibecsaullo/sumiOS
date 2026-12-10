@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import { bulkProjectsActionInDb } from "@/lib/projects/queries-and-bulk";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("projects");
+    if (!auth.ok) {
+      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const body = await req.json();
     const projectIds = Array.isArray(body?.projectIds) ? body.projectIds : [];
     const action = body?.action;

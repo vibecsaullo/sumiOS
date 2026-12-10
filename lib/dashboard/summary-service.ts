@@ -1,6 +1,13 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { resolveClientOrgContext } from "@/lib/clients/repository";
 import { mapProjectRow, ProjectDto } from "@/lib/projects/repository";
+import {
+  APP_TIMEZONE,
+  formatYmdInTz,
+  formatYmInTz,
+  getTodayYmdInTz,
+  shiftYmdDays,
+} from "@/lib/date/timezone";
 
 export function formatSafeDelta(current: number, previous: number): {
   pct: number | null;
@@ -30,12 +37,7 @@ export async function getDashboardSummaryInDb(
   const ctx = await resolveClientOrgContext(rawUserId);
   const admin = createSupabaseAdminClient();
   const now = new Date();
-  const todayYmd = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  const todayYmd = getTodayYmdInTz();
   const currentYearMonth = todayYmd.slice(0, 7);
   const targetMonth =
     params.month && /^\d{4}-\d{2}$/.test(params.month) && params.month <= currentYearMonth
@@ -110,7 +112,7 @@ export async function getDashboardSummaryInDb(
       .eq("organization_id", orgId),
     admin
       .from("projects")
-      .select("id, organization_id, title, client_name, client_id, column_id, status, priority, due_date, total_cents, owner_id, created_at, updated_at")
+      .select("id, organization_id, title, client_name, client_id, column_id, stage_id, project_type, status, priority, start_date, due_date, amount, paid_amount, payment_status, total_cents, owner_id, created_at, updated_at")
       .eq("organization_id", orgId)
       .is("deleted_at", null)
       .is("archived_at", null)
@@ -334,8 +336,27 @@ export async function getDashboardSummaryInDb(
       href: "/financeiro",
     }));
 
-  // Entradas confirmadas de invoices (recebidas/pagas) para compor "em geral quanto entrou" no Resumo do mês
-  const receivedInvoices = (invoicesRes.data || [])
+  // Entradas confirmadas de invoices (recebidas/pagas) + projetos marcados como pagos no Estúdio
+  const paidProjectEntries = (projectsRes.data || [])
+    .filter((p: any) => (ownerFilter ? p.owner_id === ownerFilter : true))
+    .filter((p: any) => p.payment_status === "pago" || Number(p.paid_amount || 0) > 0)
+    .map((p: any) => {
+      const totalCents = Number(p.total_cents || 0) > 0
+        ? Number(p.total_cents)
+        : Math.round(Number(p.amount || 0) * 100);
+      const paidCents = Math.round(Number(p.paid_amount || 0) * 100);
+      const amountCents = p.payment_status === "pago" ? Math.max(totalCents, paidCents) : paidCents;
+      const rawDate = p.updated_at || p.due_date || p.created_at || "";
+      const dateStr = rawDate.length > 10 ? formatYmdInTz(rawDate) : rawDate.slice(0, 10);
+      return {
+        id: `proj-${p.id}`,
+        amountCents,
+        dateStr,
+      };
+    })
+    .filter((e: any) => e.amountCents > 0 && e.dateStr);
+
+  const tableReceivedInvoices = (invoicesRes.data || [])
     .filter((inv: any) => {
       const isIncome = !inv.kind || inv.kind === "income";
       return isIncome && (inv.status === "received" || inv.status === "pago" || inv.status === "paid");
@@ -345,6 +366,14 @@ export async function getDashboardSummaryInDb(
       amountCents: Math.round(Number(inv.amount || 0) * 100),
       dateStr: ((inv.received_at || inv.due_date || "") as string).slice(0, 10),
     }));
+
+  const receivedInvoices = [...tableReceivedInvoices, ...paidProjectEntries];
+
+  const receivedInvoicesInMonthCents = receivedInvoices
+    .filter((inv: any) => inv.dateStr.startsWith(targetMonth))
+    .reduce((s: number, inv: any) => s + inv.amountCents, 0);
+  const monthReceivedCents =
+    receivedInvoicesInMonthCents > 0 ? receivedInvoicesInMonthCents : closedRevenueCents;
 
   const receivableItems = [...billingReceivables, ...invoiceReceivables];
   const receivablesThisMonthCents = receivableItems.reduce(
@@ -405,9 +434,9 @@ export async function getDashboardSummaryInDb(
       const dt = new Date(Date.UTC(yNum, mNum - 1 - i, 1));
       const ym = dt.toISOString().slice(0, 7);
       const mLabel = `${String(dt.getUTCMonth() + 1).padStart(2, "0")}/${String(dt.getUTCFullYear()).slice(-2)}`;
-      const mWon = deals.filter((d: any) => d.status === "won" && (d.won_at || "").startsWith(ym));
+      const mWon = deals.filter((d: any) => d.status === "won" && d.won_at && formatYmInTz(d.won_at) === ym);
       const mInv = receivedInvoices.filter((inv: any) => inv.dateStr.startsWith(ym));
-      const mLost = deals.filter((d: any) => d.status === "lost" && (d.lost_at || "").startsWith(ym));
+      const mLost = deals.filter((d: any) => d.status === "lost" && d.lost_at && formatYmInTz(d.lost_at) === ym);
       financeSeries.push({
         key: ym,
         label: mLabel,
@@ -422,15 +451,15 @@ export async function getDashboardSummaryInDb(
   } else if (targetMonth === currentYearMonth) {
     const [ty, tm, td] = todayYmd.split("-").map(Number);
     for (let offset = 5; offset >= 0; offset -= 1) {
-      const dt = new Date(Date.UTC(ty, tm - 1, td - offset));
-      const dStr = dt.toISOString().slice(0, 10);
-      const label = `${String(dt.getUTCDate()).padStart(2, "0")}/${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+      const dStr = shiftYmdDays(todayYmd, -offset);
+      const [, dm, dd] = dStr.split("-");
+      const label = `${dd}/${dm}`;
       const bWon = deals.filter(
-        (d: any) => d.status === "won" && d.won_at && d.won_at.slice(0, 10) === dStr
+        (d: any) => d.status === "won" && d.won_at && formatYmdInTz(d.won_at) === dStr
       );
       const bInv = receivedInvoices.filter((inv: any) => inv.dateStr === dStr);
       const bLost = deals.filter(
-        (d: any) => d.status === "lost" && d.lost_at && d.lost_at.slice(0, 10) === dStr
+        (d: any) => d.status === "lost" && d.lost_at && formatYmdInTz(d.lost_at) === dStr
       );
       financeSeries.push({
         key: dStr,
@@ -457,23 +486,19 @@ export async function getDashboardSummaryInDb(
       const startStr = `${targetMonth}-${String(startD).padStart(2, "0")}`;
       const endStr = `${targetMonth}-${String(endD).padStart(2, "0")}`;
       const label = `${String(endD).padStart(2, "0")}/${String(mNum).padStart(2, "0")}`;
-      const bWon = deals.filter(
-        (d: any) =>
-          d.status === "won" &&
-          d.won_at &&
-          d.won_at.slice(0, 10) >= startStr &&
-          d.won_at.slice(0, 10) <= endStr
-      );
+      const bWon = deals.filter((d: any) => {
+        if (d.status !== "won" || !d.won_at) return false;
+        const ymd = formatYmdInTz(d.won_at);
+        return ymd >= startStr && ymd <= endStr;
+      });
       const bInv = receivedInvoices.filter(
         (inv: any) => inv.dateStr >= startStr && inv.dateStr <= endStr
       );
-      const bLost = deals.filter(
-        (d: any) =>
-          d.status === "lost" &&
-          d.lost_at &&
-          d.lost_at.slice(0, 10) >= startStr &&
-          d.lost_at.slice(0, 10) <= endStr
-      );
+      const bLost = deals.filter((d: any) => {
+        if (d.status !== "lost" || !d.lost_at) return false;
+        const ymd = formatYmdInTz(d.lost_at);
+        return ymd >= startStr && ymd <= endStr;
+      });
       financeSeries.push({
         key: startStr,
         label,
@@ -504,13 +529,13 @@ export async function getDashboardSummaryInDb(
     prevEndMs = new Date(prevMonthEndIso).getTime();
   } else if (period === "7d" || period === "15d" || period === "30d") {
     const days = period === "7d" ? 7 : period === "15d" ? 15 : 30;
-    const startD = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
-    periodStartMs = startD.getTime();
+    const startYmd = shiftYmdDays(todayYmd, -(days - 1));
+    periodStartMs = new Date(`${startYmd}T00:00:00.000-03:00`).getTime();
     prevStartMs = periodStartMs - days * 86400000;
     prevEndMs = periodStartMs - 1;
   } else if (period === "custom" && params.customStart && params.customEnd) {
-    periodStartMs = new Date(`${params.customStart}T00:00:00`).getTime();
-    periodEndMs = new Date(`${params.customEnd}T23:59:59`).getTime();
+    periodStartMs = new Date(`${params.customStart}T00:00:00.000-03:00`).getTime();
+    periodEndMs = new Date(`${params.customEnd}T23:59:59.999-03:00`).getTime();
   }
 
   const leadsInPeriod =
@@ -607,7 +632,7 @@ export async function getDashboardSummaryInDb(
       const label = new Intl.DateTimeFormat("pt-BR", { month: "short", year: "2-digit" })
         .format(d)
         .replace(".", "");
-      const inBucket = leadsInPeriod.filter((l: any) => (l.created_at || "").startsWith(ym));
+      const inBucket = leadsInPeriod.filter((l: any) => l.created_at && formatYmInTz(l.created_at) === ym);
       acquisitionSeries.push({
         key: ym,
         label,
@@ -626,8 +651,9 @@ export async function getDashboardSummaryInDb(
         const dayStart = effectiveStartMs + i * 86400000;
         const dayEnd = dayStart + 86399999;
         const dt = new Date(dayStart);
-        const ymd = dt.toISOString().slice(0, 10);
-        const label = `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`;
+        const ymd = formatYmdInTz(dt);
+        const [, dm, dd] = ymd.split("-");
+        const label = `${dd}/${dm}`;
         const inBucket = leadsInPeriod.filter((l: any) => {
           const ms = new Date(l.created_at).getTime();
           return ms >= dayStart && ms <= dayEnd;
@@ -782,6 +808,7 @@ export async function getDashboardSummaryInDb(
       prevMonth: prevYearMonth,
       financeMode,
       closedRevenueCents,
+      monthReceivedCents,
       prevClosedRevenueCents,
       closedDelta: formatSafeDelta(closedRevenueCents, prevClosedRevenueCents),
       monthlyGoalCents,

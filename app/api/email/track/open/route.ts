@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recordEmailTrackingEventInDb } from "@/lib/email/repository";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import { getAuthenticatedUserId } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";

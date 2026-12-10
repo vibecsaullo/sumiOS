@@ -45,8 +45,17 @@ import {
   EmailActionType,
   EmailLabel,
 } from "@/lib/email/types";
-import { ComposeModal, ComposePayload, LocalAttachment } from "@/components/email/compose-modal";
-import { EmailViewer } from "@/components/email/email-viewer";
+import dynamic from "next/dynamic";
+import type { ComposePayload, LocalAttachment } from "@/components/email/compose-modal";
+
+const ComposeModal = dynamic(
+  () => import("@/components/email/compose-modal").then((m) => m.ComposeModal),
+  { ssr: false }
+);
+const EmailViewer = dynamic(
+  () => import("@/components/email/email-viewer").then((m) => m.EmailViewer),
+  { ssr: false }
+);
 
 export default function EmailPage() {
   const confirm = useConfirm();
@@ -205,6 +214,12 @@ export default function EmailPage() {
         if (pageToken) baseParams.set("pageToken", pageToken);
         const res = await fetch(`/api/email/inbox?${baseParams.toString()}`);
         const data = await res.json();
+
+        if (res.status === 401 || data?.needsReconnect) {
+          setStatus((prev) => ({ ...prev, connected: false }));
+          setBulkNotice(data?.error || "Sessão do Gmail expirada. Reconecte sua conta.");
+          return;
+        }
 
         setIsCachedOffline(Boolean(data.cached));
         setNextPageToken(data.nextPageToken || undefined);
@@ -867,36 +882,62 @@ export default function EmailPage() {
     fetchInbox(status.email, activeFolder, { silent: true });
   };
 
-  const handleBulkMoveStage = (columnId: string) => {
+  const handleBulkMoveStage = async (columnId: string) => {
     if (selectedIds.length === 0) return;
     try {
-      const raw = localStorage.getItem("@sumios:leads-data-v2");
-      const leadsList: any[] = raw ? JSON.parse(raw) : [];
+      const leadsRes = await fetch("/api/leads", { cache: "no-store" });
+      const leadsJson = await leadsRes.json().catch(() => null);
+      const leadsList: any[] = Array.isArray(leadsJson?.leads) ? leadsJson.leads : [];
       const targets = messages.filter((m) => selectedIds.includes(m.id));
       const targetEmails = new Set(targets.map((t) => extractAddr(t.from).toLowerCase()));
       const targetLeadIds = new Set(targets.map((t) => t.leadId).filter(Boolean));
-      const updated = leadsList.map((l) =>
-        targetLeadIds.has(l.id) || (l.email && targetEmails.has(String(l.email).toLowerCase()))
-          ? { ...l, columnId }
-          : l
-      );
-      localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(updated));
-      setBulkNotice(`Etapa "${columnId}" aplicada aos negócios vinculados.`);
+      const matchedIds = leadsList
+        .filter(
+          (l) =>
+            targetLeadIds.has(l.id) ||
+            (l.email && targetEmails.has(String(l.email).toLowerCase()))
+        )
+        .map((l) => l.id);
+
+      if (matchedIds.length === 0) {
+        setBulkNotice("Nenhum negócio vinculado encontrado para os e-mails selecionados.");
+        setTimeout(() => setBulkNotice(null), 3000);
+        return;
+      }
+
+      const patchRes = await fetch("/api/leads", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadIds: matchedIds, columnId }),
+      });
+      if (!patchRes.ok) {
+        const errJson = await patchRes.json().catch(() => null);
+        setBulkNotice(errJson?.error || "Erro ao mover etapa no funil.");
+        setTimeout(() => setBulkNotice(null), 3500);
+        return;
+      }
+
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "bootstrap" } }));
+      setBulkNotice(`Etapa "${columnId}" aplicada a ${matchedIds.length} negócio(s).`);
       setTimeout(() => setBulkNotice(null), 3000);
       setSelectedIds([]);
-    } catch {}
+    } catch {
+      setBulkNotice("Erro de conexão ao atualizar etapa.");
+      setTimeout(() => setBulkNotice(null), 3000);
+    }
   };
 
-  const handleBulkCreateLeads = () => {
+  const handleBulkCreateLeads = async () => {
     if (selectedIds.length === 0) return;
     try {
-      const raw = localStorage.getItem("@sumios:leads-data-v2");
-      const leadsList: any[] = raw ? JSON.parse(raw) : [];
+      const leadsRes = await fetch("/api/leads", { cache: "no-store" });
+      const leadsJson = await leadsRes.json().catch(() => null);
+      const leadsList: any[] = Array.isArray(leadsJson?.leads) ? leadsJson.leads : [];
       const existingEmails = new Set(
         leadsList.map((l) => String(l.email || "").toLowerCase()).filter(Boolean)
       );
       const targets = messages.filter((m) => selectedIds.includes(m.id));
-      let createdCount = 0;
+      const toCreate: any[] = [];
 
       for (const m of targets) {
         const addr = extractAddr(m.from).toLowerCase();
@@ -909,24 +950,37 @@ export default function EmailPage() {
         }
         const name = m.from.split("<")[0].replace(/"/g, "").trim() || addr;
         existingEmails.add(addr);
-        leadsList.unshift({
+        toCreate.push({
           id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           title: m.subject || `E-mail · ${name}`,
           clientName: name,
           email: addr,
           phone: "",
+          source: "E-mail",
           value: 0,
           columnId: "chegou",
           updatedAt: new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }),
         });
-        createdCount++;
       }
 
-      localStorage.setItem("@sumios:leads-data-v2", JSON.stringify(leadsList));
-      setBulkNotice(`${createdCount} lead(s) criado(s) (noreply@ ignorados).`);
+      let createdCount = 0;
+      for (const newLead of toCreate) {
+        const postRes = await fetch("/api/leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lead: newLead, columnTitle: "Chegou" }),
+        });
+        if (postRes.ok) createdCount++;
+      }
+
+      window.dispatchEvent(new CustomEvent("sumios:data-sync", { detail: { scope: "bootstrap" } }));
+      setBulkNotice(`${createdCount} lead(s) criado(s) no Postgres (noreply@ ignorados).`);
       setTimeout(() => setBulkNotice(null), 3500);
       setSelectedIds([]);
-    } catch {}
+    } catch {
+      setBulkNotice("Erro de conexão ao criar leads.");
+      setTimeout(() => setBulkNotice(null), 3500);
+    }
   };
 
   const unreadCount = messages.filter(
@@ -986,7 +1040,7 @@ export default function EmailPage() {
 
               {/* Multi-Account Dropdown Menu */}
               {accountMenuOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 top-12 z-50 w-[min(320px,calc(100vw-24px))] bg-white border border-[#eef0f6] rounded-[24px] p-2.5 shadow-2xl animate-scale-in space-y-1.5 select-none">
+                <div className="absolute left-0 sm:left-auto sm:right-0 top-12 z-50 w-[min(320px,calc(100vw-24px))] bg-white border border-[#eef0f6] rounded-[24px] p-2.5 shadow-2xl space-y-1.5 select-none">
                   <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#94a3b8] border-b border-[#eef0f6] flex items-center justify-between">
                     <span>Contas Conectadas ({accountsList.length})</span>
                     {isSwitchingAccount && (

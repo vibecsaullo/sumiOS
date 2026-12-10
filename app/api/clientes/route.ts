@@ -18,13 +18,16 @@ export async function GET(req: NextRequest) {
     }
     const { searchParams } = new URL(req.url);
 
+    const effectiveOwnerId =
+      auth.ctx.dataScope === "own" ? auth.ctx.userId : searchParams.get("ownerId") || "";
+
     const tagsParam = searchParams.get("tags") || "";
     const result = await queryClientsServerSideInDb(auth.ctx.userId, {
       page: Number(searchParams.get("page") || 1),
       pageSize: Number(searchParams.get("pageSize") || 25),
       q: searchParams.get("q") || "",
       status: searchParams.get("status") || "todos",
-      ownerId: searchParams.get("ownerId") || "",
+      ownerId: effectiveOwnerId,
       originChannel: searchParams.get("originChannel") || "all",
       tags: tagsParam ? tagsParam.split(",").map((s) => s.trim()).filter(Boolean) : [],
       tagMode: searchParams.get("tagMode") === "all" ? "all" : "any",

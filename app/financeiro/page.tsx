@@ -20,6 +20,8 @@ import { PastelCard } from "@/components/ui/pastel-card";
 import { ScrollReveal } from "@/components/motion";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { getOrgSwrCache, setOrgSwrCache } from "@/lib/cache/org-swr-cache";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
@@ -27,9 +29,17 @@ import {
   MonthlyRevenue,
   formatFinanceBRL,
 } from "@/components/financeiro/types";
-import { GoalModal } from "@/components/financeiro/goal-modal";
+import dynamic from "next/dynamic";
+
+const GoalModal = dynamic(
+  () => import("@/components/financeiro/goal-modal").then((m) => m.GoalModal),
+  { ssr: false }
+);
 import { syncStudioProjectsToInvoices } from "@/lib/finance/sync";
-import { InvoiceModal } from "@/components/financeiro/invoice-modal";
+const InvoiceModal = dynamic(
+  () => import("@/components/financeiro/invoice-modal").then((m) => m.InvoiceModal),
+  { ssr: false }
+);
 import { StudioProject } from "@/components/estudio/types";
 
 function getLocalTodayStr(): string {
@@ -75,9 +85,12 @@ export default function FinanceiroPage() {
   const currentMonthKey = `${currentYear}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const todayStr = useMemo(() => getLocalTodayStr(), []);
   const { maskCurrency } = usePrivacy();
+  const { activeOrganizationId } = useAuthProfile();
   const displayBRL = (val: number) => maskCurrency(formatFinanceBRL(val));
 
-  const [invoices, setInvoices] = useState<Invoice[]>(() => buildDefaultInvoices());
+  const [invoices, setInvoices] = useState<Invoice[]>(
+    () => getOrgSwrCache<Invoice[]>(activeOrganizationId, "financeiro_invoices") || buildDefaultInvoices()
+  );
   const [hasLoaded, setHasLoaded] = useState(false);
   const [monthlyGoal, setMonthlyGoal] = useState<number | null>(null);
   const [hoveredMonth, setHoveredMonth] = useState<MonthlyRevenue | null>(null);
@@ -147,6 +160,7 @@ export default function FinanceiroPage() {
         }
         const { invoices: syncedInvoices } = syncStudioProjectsToInvoices();
         setInvoices(syncedInvoices);
+        setOrgSwrCache(activeOrganizationId, "financeiro_invoices", syncedInvoices);
 
         if (savedClients) {
           const parsedC = JSON.parse(savedClients);
@@ -163,6 +177,44 @@ export default function FinanceiroPage() {
     };
 
     loadAndSync();
+    // Garante que projetos do Postgres estejam hidratados mesmo sem visitar /estudio antes
+    void fetch("/api/projetos", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.projects)) {
+          try {
+            const rawLocal = localStorage.getItem("@sumios:studio-projects-v2");
+            const localList: any[] = rawLocal ? JSON.parse(rawLocal) : [];
+            const localById = new Map(
+              Array.isArray(localList) ? localList.map((lp: any) => [lp.id, lp]) : []
+            );
+            const mapped = data.projects.map((p: any) => {
+              const lm = localById.get(p.id);
+              const amt = Number(p.amount) > 0 ? Number(p.amount) : Number(lm?.amount || 0);
+              return {
+                id: p.id,
+                title: p.title,
+                clientName: p.clientName || lm?.clientName || "",
+                columnId: p.stageId || p.columnId || "iniciacao",
+                projectType: p.projectType || lm?.projectType || "other",
+                amount: amt,
+                paidAmount: Number(p.paidAmount || lm?.paidAmount || 0),
+                paymentStatus: p.paymentStatus || lm?.paymentStatus || "pendente",
+                startDate: p.startDate || lm?.startDate || getLocalTodayStr(),
+                dueDate: p.dueDate || lm?.dueDate || getLocalTodayStr(),
+                deliverables: Array.isArray(lm?.deliverables) ? lm.deliverables : [],
+                notes: lm?.notes || "",
+                createdAt: p.createdAt,
+                updatedAt: p.updatedAt,
+              };
+            });
+            localStorage.setItem("@sumios:studio-projects-v2", JSON.stringify(mapped));
+            const { invoices: syncedInvoices } = syncStudioProjectsToInvoices({ pruneMissing: true });
+            setInvoices(syncedInvoices);
+          } catch {}
+        }
+      })
+      .catch(() => {});
     const onExternalSync = (ev?: Event) => {
       const detail = (ev as CustomEvent | undefined)?.detail;
       if (detail?.source === "finance-page") return;
@@ -789,7 +841,7 @@ export default function FinanceiroPage() {
               <span>
                 Média entradas:{" "}
                 <strong className="text-[#18181b]">
-                  {formatFinanceBRL(
+                  {displayBRL(
                     Math.round(
                       historicMonths.reduce((acc, m) => acc + m.amount, 0) / 6
                     )
@@ -851,7 +903,7 @@ export default function FinanceiroPage() {
                   Total
                 </span>
                 <span className="text-xs font-extrabold text-[#18181b]">
-                  {formatFinanceBRL(donutData.total)}
+                  {displayBRL(donutData.total)}
                 </span>
               </div>
             </div>
@@ -867,7 +919,7 @@ export default function FinanceiroPage() {
                     {seg.label}
                   </span>
                   <span className="font-bold text-[#18181b]">
-                    {formatFinanceBRL(seg.value)}
+                    {displayBRL(seg.value)}
                   </span>
                 </div>
               ))}
@@ -889,7 +941,7 @@ export default function FinanceiroPage() {
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-[#18181b] truncate">{c.name}</span>
                       <span className="font-extrabold text-[#14532d]">
-                        {formatFinanceBRL(c.total)}
+                        {displayBRL(c.total)}
                       </span>
                     </div>
                     <div className="w-full h-1.5 bg-[#f1f5f9] rounded-full overflow-hidden">

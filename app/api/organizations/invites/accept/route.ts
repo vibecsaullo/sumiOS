@@ -98,6 +98,8 @@ export async function POST(request: Request) {
 
   let userId = await getAuthenticatedUserId();
 
+  const isWhatsAppOnlyInvite = String(invite.email || "").endsWith("@whatsapp.local");
+
   // Fluxo de cadastro direto no aceite do convite (se ainda não tiver conta)
   if (!userId && body.password) {
     const password = String(body.password || "");
@@ -109,6 +111,12 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Informe um e-mail válido para criar sua conta" },
         { status: 400 }
+      );
+    }
+    if (!isWhatsAppOnlyInvite && signupEmail !== String(invite.email || "").trim().toLowerCase()) {
+      return NextResponse.json(
+        { error: "Este convite foi enviado para outro endereço de e-mail" },
+        { status: 403 }
       );
     }
     if (!phoneCanonical) {
@@ -166,7 +174,6 @@ export async function POST(request: Request) {
     .eq("id", userId)
     .maybeSingle();
 
-  const isWhatsAppOnlyInvite = String(invite.email || "").endsWith("@whatsapp.local");
   if (!isWhatsAppOnlyInvite && prof?.email && prof.email.toLowerCase() !== invite.email.toLowerCase()) {
     return NextResponse.json(
       { error: "Este convite foi enviado para outro endereço de e-mail" },

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import dynamic from "next/dynamic";
 import {
   ChevronLeft,
   ChevronRight,
@@ -20,9 +21,18 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PillDropdown } from "@/components/ui/dropdown";
-import { EventModal } from "@/components/calendario/event-modal";
-import { EventDetailDrawer } from "@/components/calendario/event-detail-drawer";
-import { WaitlistDrawer } from "@/components/calendario/waitlist-drawer";
+const EventModal = dynamic(
+  () => import("@/components/calendario/event-modal").then((m) => m.EventModal),
+  { ssr: false }
+);
+const EventDetailDrawer = dynamic(
+  () => import("@/components/calendario/event-detail-drawer").then((m) => m.EventDetailDrawer),
+  { ssr: false }
+);
+const WaitlistDrawer = dynamic(
+  () => import("@/components/calendario/waitlist-drawer").then((m) => m.WaitlistDrawer),
+  { ssr: false }
+);
 import {
   CALENDAR_TASK_PHASE_META,
   getCalendarStatusMeta,
@@ -31,7 +41,10 @@ import {
   getFlatCardTheme,
 } from "@/components/calendario/status-config";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
-import { LeadModal } from "@/components/leads/lead-modal";
+const LeadModal = dynamic(
+  () => import("@/components/leads/lead-modal").then((m) => m.LeadModal),
+  { ssr: false }
+);
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type {
   AvailabilityRule,

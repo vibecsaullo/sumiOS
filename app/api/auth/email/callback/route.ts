@@ -3,11 +3,10 @@ import { exchangeGoogleCodeForTokens } from "@/lib/email/google";
 import { exchangeMicrosoftCodeForTokens } from "@/lib/email/microsoft";
 import {
   saveConnectedAccount,
-  DEFAULT_USER_ID,
   getInitialMockMessages,
 } from "@/lib/email/store";
 import { ConnectedAccount } from "@/lib/email/types";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -80,8 +79,13 @@ export async function GET(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
-    await saveConnectedAccount(account, userId);
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.redirect(
+        `${baseUrl}/email?error=unauthorized&message=${encodeURIComponent(auth.error)}`
+      );
+    }
+    await saveConnectedAccount(account, auth.ctx.userId);
 
     return NextResponse.redirect(
       `${baseUrl}/email?connected=true&provider=${provider}&email=${encodeURIComponent(

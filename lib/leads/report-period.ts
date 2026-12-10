@@ -1,7 +1,9 @@
+import { APP_TIMEZONE } from "@/lib/date/timezone";
+
 export type ReportPeriodMode = "month" | "last30";
 export type ReportConsolidationStatus = "partial" | "closed";
 
-export const DEFAULT_WORKSPACE_TIMEZONE = "America/Cuiaba";
+export const DEFAULT_WORKSPACE_TIMEZONE = APP_TIMEZONE;
 
 export function getWorkspaceYearMonth(
   timezone = DEFAULT_WORKSPACE_TIMEZONE,

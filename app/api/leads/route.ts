@@ -86,12 +86,103 @@ async function resolveColumnUuid(
   return created?.id || null;
 }
 
+async function syncLeadRowToCrmDeals(
+  ctx: { organizationId: string; userId: string; admin: any },
+  leadRow: any,
+  columnTitleHint?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const { data: colRow } = await ctx.admin
+    .from("lead_columns")
+    .select("id, title, external_id")
+    .eq("id", leadRow.column_id)
+    .maybeSingle();
+
+  const stageName = colRow?.title || String(columnTitleHint || leadRow.column_id || "Funil");
+  const stageLower = stageName.toLowerCase();
+  const isWon = colRow?.external_id === "fechou" || /fech|ganh/i.test(stageLower);
+  const isLost = /perd|descart/i.test(stageLower);
+  const dealStatus = isWon ? "won" : isLost ? "lost" : "open";
+  const amountCents = Math.max(
+    0,
+    Number(leadRow.amount_cents || 0) || Math.round(Number(leadRow.value || 0) * 100)
+  );
+  const nowIso = new Date().toISOString();
+
+  const { data: existingDeal } = await ctx.admin
+    .from("crm_deals")
+    .select("id, status, won_at, lost_at")
+    .eq("organization_id", ctx.organizationId)
+    .eq("lead_id", leadRow.id)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (existingDeal?.id) {
+    const { error } = await ctx.admin
+      .from("crm_deals")
+      .update({
+        title: leadRow.title || "Negócio",
+        amount_cents: amountCents,
+        stage_name: stageName,
+        status: dealStatus,
+        owner_id: leadRow.owner_id || ctx.userId,
+        won_at: isWon ? leadRow.won_at || existingDeal.won_at || nowIso : null,
+        lost_at: isLost ? leadRow.lost_at || existingDeal.lost_at || nowIso : null,
+        loss_reason: isLost ? leadRow.loss_reason || "Perdido no funil" : "",
+        updated_at: nowIso,
+      })
+      .eq("id", existingDeal.id)
+      .eq("organization_id", ctx.organizationId)
+      .select("id");
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  }
+
+  const { error } = await ctx.admin
+    .from("crm_deals")
+    .insert({
+      organization_id: ctx.organizationId,
+      lead_id: leadRow.id,
+      owner_id: leadRow.owner_id || ctx.userId,
+      title: leadRow.title || "Negócio",
+      amount_cents: amountCents,
+      stage_name: stageName,
+      status: dealStatus,
+      won_at: isWon ? leadRow.won_at || nowIso : null,
+      lost_at: isLost ? leadRow.lost_at || nowIso : null,
+      loss_reason: isLost ? leadRow.loss_reason || "Perdido no funil" : "",
+    })
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 export async function GET() {
   const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
+  if (
+    ctx.role !== "owner" &&
+    !ctx.allowedModules.funnel &&
+    !ctx.allowedModules.whatsapp &&
+    !ctx.allowedModules.clients
+  ) {
+    return NextResponse.json({ ok: false, error: "Sem permissão para acessar Leads" }, { status: 403 });
+  }
+
+  let leadsQuery = ctx.admin
+    .from("leads")
+    .select("*")
+    .eq("organization_id", ctx.organizationId)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false });
+
+  if (ctx.dataScope === "own") {
+    leadsQuery = leadsQuery.or(
+      `owner_id.eq.${ctx.userId},assigned_to.eq.${ctx.userId},and(owner_id.is.null,assigned_to.is.null)`
+    );
+  }
 
   const [colsRes, leadsRes] = await Promise.all([
     ctx.admin
@@ -100,12 +191,7 @@ export async function GET() {
       .eq("organization_id", ctx.organizationId)
       .is("deleted_at", null)
       .order("sort_order", { ascending: true }),
-    ctx.admin
-      .from("leads")
-      .select("*")
-      .eq("organization_id", ctx.organizationId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false }),
+    leadsQuery,
   ]);
 
   if (colsRes.error || leadsRes.error) {
@@ -304,6 +390,10 @@ export async function POST(request: Request) {
         .select("*")
         .single();
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      const dealSync = await syncLeadRowToCrmDeals(ctx, data, body.columnTitle);
+      if (!dealSync.ok) {
+        return NextResponse.json({ ok: false, error: dealSync.error || "Erro ao sincronizar negócio" }, { status: 500 });
+      }
       return NextResponse.json({ ok: true, lead: data });
     }
   } else {
@@ -318,6 +408,10 @@ export async function POST(request: Request) {
 
   if (error) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  }
+  const dealSync = await syncLeadRowToCrmDeals(ctx, data, body.columnTitle);
+  if (!dealSync.ok) {
+    return NextResponse.json({ ok: false, error: dealSync.error || "Erro ao sincronizar negócio" }, { status: 500 });
   }
   return NextResponse.json({ ok: true, lead: data });
 }
@@ -526,30 +620,22 @@ export async function PATCH(request: Request) {
   }
 
   // Sincronizar crm_deals vinculados para manter Dashboard/Equipe/Relatórios consistentes
-  try {
-    const { data: colRow } = await ctx.admin
-      .from("lead_columns")
-      .select("id, title, external_id")
-      .eq("id", colUuid)
-      .maybeSingle();
-    const stageName = colRow?.title || String(body.columnTitle || targetColumnId);
-    const stageLower = stageName.toLowerCase();
-    const isWon = colRow?.external_id === "fechou" || /fech|ganh/i.test(stageLower);
-    const isLost = /perd|descart/i.test(stageLower);
-    const dealStatus = isWon ? "won" : isLost ? "lost" : "open";
-    const resolvedLeadUuids = updatedLeadRows.map((r) => r.id);
+  const resolvedLeadUuids = updatedLeadRows.map((r) => r.id);
+  const { data: fullUpdatedLeads } = await ctx.admin
+    .from("leads")
+    .select("*")
+    .eq("organization_id", ctx.organizationId)
+    .in("id", resolvedLeadUuids);
 
-    await ctx.admin
-      .from("crm_deals")
-      .update({
-        stage_name: stageName,
-        status: dealStatus,
-        ...(isWon ? { won_at: new Date().toISOString() } : {}),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("organization_id", ctx.organizationId)
-      .in("lead_id", resolvedLeadUuids);
-  } catch {}
+  for (const lr of fullUpdatedLeads || []) {
+    const dealSync = await syncLeadRowToCrmDeals(ctx, lr, body.columnTitle);
+    if (!dealSync.ok) {
+      return NextResponse.json(
+        { ok: false, error: dealSync.error || "Erro ao sincronizar etapa em crm_deals" },
+        { status: 500 }
+      );
+    }
+  }
 
   return NextResponse.json({ ok: true, updatedCount: updatedLeadRows.length });
 }
@@ -611,6 +697,17 @@ export async function DELETE(request: Request) {
       { ok: false, error: "Nenhum card foi excluído no banco (lead não encontrado neste workspace)." },
       { status: 404 }
     );
+  }
+
+  const deletedUuids = deletedLeadRows.map((r) => r.id);
+  const { error: dealDelErr } = await ctx.admin
+    .from("crm_deals")
+    .update({ deleted_at: softDeletePayload.deleted_at, updated_at: softDeletePayload.updated_at })
+    .eq("organization_id", ctx.organizationId)
+    .in("lead_id", deletedUuids);
+
+  if (dealDelErr) {
+    return NextResponse.json({ ok: false, error: dealDelErr.message }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true, deletedCount: deletedLeadRows.length });

@@ -26,6 +26,7 @@ import {
 import { PillDropdown } from "@/components/ui/dropdown";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { getOrgSwrCache, setOrgSwrCache } from "@/lib/cache/org-swr-cache";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
 import {
   ROLE_LABELS,
@@ -204,7 +205,7 @@ function formatProjectDate(dateStr?: string): string {
 
 export default function HomePage() {
   const { profile, activeRole, allowedModules, activeOrganizationId } = useAuthProfile();
-  const { hideValues, toggleHideValues } = usePrivacy();
+  const { hideValues, toggleHideValues, maskCurrency } = usePrivacy();
   const firstName = profile?.full_name?.trim().split(" ")[0] || "";
   const canSeeFinance = !activeRole || canAccessFinance(activeRole, allowedModules);
   const canEditGoal = !activeRole || canEditCompanyGoals(activeRole, allowedModules);
@@ -215,18 +216,30 @@ export default function HomePage() {
   const [leadsPeriod, setLeadsPeriod] = useState<LeadsPeriod>("all");
   const [customStartDate, setCustomStartDate] = useState<string>(() => addDaysYMD(-14));
   const [customEndDate, setCustomEndDate] = useState<string>(() => getLocalTodayStr());
-  const [financeCalYear, setFinanceCalYear] = useState<number>(() => new Date().getFullYear());
-  const [financeCalMonth, setFinanceCalMonth] = useState<number>(() => new Date().getMonth());
+  const [financeCalYear, setFinanceCalYear] = useState<number>(() =>
+    Number(getLocalTodayStr().slice(0, 4))
+  );
+  const [financeCalMonth, setFinanceCalMonth] = useState<number>(
+    () => Number(getLocalTodayStr().slice(5, 7)) - 1
+  );
   const [financeMode, setFinanceMode] = useState<"month" | "6m">("month");
   const [financeRange, setFinanceRange] = useState<DateRange | null>(null);
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [animateBars, setAnimateBars] = useState(false);
-  const [summaryData, setSummaryData] = useState<any>(null);
-  const [loadingSummary, setLoadingSummary] = useState(true);
+  const [summaryData, setSummaryData] = useState<any>(() =>
+    getOrgSwrCache<any>(activeOrganizationId, "dashboard_summary")
+  );
+  const [loadingSummary, setLoadingSummary] = useState(
+    () => !getOrgSwrCache<any>(activeOrganizationId, "dashboard_summary")
+  );
 
-  const [projects, setProjects] = useState<StudioProject[]>([]);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [projects, setProjects] = useState<StudioProject[]>(
+    () => getOrgSwrCache<StudioProject[]>(activeOrganizationId, "dashboard_projects") || []
+  );
+  const [invoices, setInvoices] = useState<Invoice[]>(
+    () => getOrgSwrCache<Invoice[]>(activeOrganizationId, "dashboard_invoices") || []
+  );
   const [leads, setLeads] = useState<Lead[]>([]);
   const [leadColumns, setLeadColumns] = useState<Column[]>(DEFAULT_LEAD_COLUMNS);
   const [financeMetrics, setFinanceMetrics] = useState<DashboardFinanceMetrics>(() =>
@@ -241,6 +254,8 @@ export default function HomePage() {
     setProjects(syncedProjects);
     setInvoices(syncedInvoices);
     setFinanceMetrics(fin);
+    setOrgSwrCache(activeOrganizationId, "dashboard_projects", syncedProjects);
+    setOrgSwrCache(activeOrganizationId, "dashboard_invoices", syncedInvoices);
 
     try {
       const rawCols = localStorage.getItem("@sumios:leads-columns-v2");
@@ -297,6 +312,49 @@ export default function HomePage() {
         const json = await res.json();
         if (json?.ok) {
           setSummaryData(json);
+          setOrgSwrCache(activeOrganizationId, "dashboard_summary", json);
+          if (Array.isArray(json.projectsSummary?.items)) {
+            try {
+              const rawLocal = localStorage.getItem("@sumios:studio-projects-v2");
+              const localList: StudioProject[] = rawLocal ? JSON.parse(rawLocal) : [];
+              const safeLocalList = Array.isArray(localList) ? localList : [];
+              const localById = new Map(safeLocalList.map((lp: any) => [lp.id, lp]));
+              const serverIds = new Set<string>();
+              const mergedFromServer: StudioProject[] = json.projectsSummary.items.map((p: any) => {
+                serverIds.add(p.id);
+                const lm = localById.get(p.id);
+                const serverAmt = Number(p.amount) > 0 ? Number(p.amount) : Number(lm?.amount || 0);
+                const serverPaidAmt = Number(p.paidAmount) > 0 ? Number(p.paidAmount) : Number(lm?.paidAmount || 0);
+                const resolvedPaymentStatus =
+                  p.paymentStatus === "pago" || lm?.paymentStatus === "pago"
+                    ? "pago"
+                    : (p.paymentStatus || lm?.paymentStatus || "pendente");
+                return {
+                  id: p.id,
+                  title: p.title,
+                  clientName: p.clientName || lm?.clientName || "",
+                  columnId: (p.stageId || p.columnId || lm?.columnId || "iniciacao") as any,
+                  projectType: p.projectType || lm?.projectType || "other",
+                  amount: serverAmt,
+                  paidAmount: serverPaidAmt,
+                  paymentStatus: resolvedPaymentStatus as any,
+                  startDate: p.startDate || lm?.startDate || getLocalTodayStr(),
+                  dueDate: p.dueDate || lm?.dueDate || getLocalTodayStr(),
+                  priorityTag: lm?.priorityTag || "Em dia",
+                  deliverables: Array.isArray(lm?.deliverables) ? lm.deliverables : [],
+                  notes: lm?.notes || "",
+                  createdAt: p.createdAt || lm?.createdAt || new Date().toISOString(),
+                  updatedAt: p.updatedAt || lm?.updatedAt || new Date().toISOString(),
+                };
+              });
+              const remainingLocal = safeLocalList.filter((lp: any) => lp?.id && !serverIds.has(lp.id));
+              localStorage.setItem(
+                "@sumios:studio-projects-v2",
+                JSON.stringify([...mergedFromServer, ...remainingLocal])
+              );
+              refreshDashboardData();
+            } catch {}
+          }
           try {
             window.sessionStorage.setItem(swrCacheKey, JSON.stringify(json));
           } catch {}
@@ -328,17 +386,20 @@ export default function HomePage() {
     };
 
     const supabase = createSupabaseBrowserClient();
-    const channel = supabase
-      ? supabase
-          .channel("dashboard-realtime-ssot")
-          .on("postgres_changes", { event: "*", schema: "public", table: "calendar_events" }, scheduleRefresh)
-          .on("postgres_changes", { event: "*", schema: "public", table: "whatsapp_chats" }, scheduleRefresh)
-          .on("postgres_changes", { event: "*", schema: "public", table: "email_threads" }, scheduleRefresh)
-          .on("postgres_changes", { event: "*", schema: "public", table: "crm_deals" }, scheduleRefresh)
-          .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, scheduleRefresh)
-          .on("postgres_changes", { event: "*", schema: "public", table: "project_tasks" }, scheduleRefresh)
-          .subscribe()
-      : null;
+    const channel =
+      supabase && activeOrganizationId
+        ? supabase
+            .channel(`dashboard-realtime-ssot:${activeOrganizationId}`)
+            .on("postgres_changes", { event: "*", schema: "public", table: "calendar_events", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .on("postgres_changes", { event: "*", schema: "public", table: "whatsapp_chats", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .on("postgres_changes", { event: "*", schema: "public", table: "email_threads", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .on("postgres_changes", { event: "*", schema: "public", table: "crm_deals", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .on("postgres_changes", { event: "*", schema: "public", table: "leads", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .on("postgres_changes", { event: "*", schema: "public", table: "lead_columns", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .on("postgres_changes", { event: "*", schema: "public", table: "projects", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .on("postgres_changes", { event: "*", schema: "public", table: "project_tasks", filter: `organization_id=eq.${activeOrganizationId}` }, scheduleRefresh)
+            .subscribe()
+        : null;
 
     return () => {
       cancelAnimationFrame(raf);
@@ -346,7 +407,7 @@ export default function HomePage() {
       if (rtTimer) clearTimeout(rtTimer);
       if (channel && supabase) supabase.removeChannel(channel);
     };
-  }, [leadsPeriod, targetYearMonth, financeMode, selectedOwnerId, customStartDate, customEndDate]);
+  }, [activeOrganizationId, leadsPeriod, targetYearMonth, financeMode, selectedOwnerId, customStartDate, customEndDate]);
 
   const handleSaveGoalFromHome = async (goal: number | null) => {
     saveMonthlyGoal(goal);
@@ -970,7 +1031,7 @@ export default function HomePage() {
                           </p>
                         </div>
                         <span className="text-[11px] font-extrabold text-[#18181b] bg-white/80 px-2.5 py-0.5 rounded-full shrink-0 tabular-nums">
-                          {formatShortBRL(proj.amount)}
+                          {maskCurrency(formatShortBRL(proj.amount))}
                         </span>
                       </div>
 

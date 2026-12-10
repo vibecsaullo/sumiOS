@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import {
   createMilestoneInDb,
   deleteMilestoneInDb,
@@ -13,7 +13,11 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("projects");
+    if (!auth.ok) {
+      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { id } = await context.params;
     const body = await req.json();
     const res = await createMilestoneInDb(userId, id, body);
@@ -28,7 +32,11 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("projects");
+    if (!auth.ok) {
+      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { id } = await context.params;
     const body = await req.json();
     if (!body?.milestoneId) {
@@ -46,7 +54,11 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("projects");
+    if (!auth.ok) {
+      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { id } = await context.params;
     const { searchParams } = new URL(req.url);
     const milestoneId = searchParams.get("milestoneId") || "";

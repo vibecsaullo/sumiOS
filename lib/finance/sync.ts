@@ -1,23 +1,17 @@
 import type { Invoice } from "@/components/financeiro/types";
 import type { StudioProject } from "@/components/estudio/types";
+import { formatYmInTz, getCurrentYmInTz, getTodayYmdInTz } from "@/lib/date/timezone";
 
 export const INVOICES_KEY = "@sumios:finance-invoices-v2";
 export const PROJECTS_KEY = "@sumios:studio-projects-v2";
 export const FINANCE_GOAL_KEY = "@sumios:finance-goal-v2";
 
 export function getLocalTodayStr(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return getTodayYmdInTz();
 }
 
 export function getCurrentMonthKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
+  return getCurrentYmInTz();
 }
 
 export function formatShortBRL(value: number): string {
@@ -37,7 +31,9 @@ export function formatShortBRL(value: number): string {
  * Cria faturas pendentes/recebidas para novos projetos e atualiza valores/clientes
  * sem sobrescrever baixas manuais já registradas no Financeiro.
  */
-export function syncStudioProjectsToInvoices(): {
+export function syncStudioProjectsToInvoices(options?: {
+  pruneMissing?: boolean;
+}): {
   invoices: Invoice[];
   projects: StudioProject[];
   addedCount: number;
@@ -66,17 +62,20 @@ export function syncStudioProjectsToInvoices(): {
   let changed = false;
   let addedCount = 0;
 
-  // Remover faturas auto-geradas de projetos que foram excluídos do Estúdio
-  const cleanedInvoices = invoices.filter((inv) => {
-    if (inv.id.startsWith("inv-proj-") && inv.sourceProjectId) {
-      const stillExists = projectById.has(inv.sourceProjectId);
-      if (!stillExists) {
-        changed = true;
-        return false;
-      }
-    }
-    return true;
-  });
+  // Só remove faturas auto-geradas quando houver lista completa autoritativa de projetos
+  const shouldPrune = Boolean(options?.pruneMissing) && projects.length > 0;
+  const cleanedInvoices = shouldPrune
+    ? invoices.filter((inv) => {
+        if (inv.id.startsWith("inv-proj-") && inv.sourceProjectId) {
+          const stillExists = projectById.has(inv.sourceProjectId);
+          if (!stillExists) {
+            changed = true;
+            return false;
+          }
+        }
+        return true;
+      })
+    : invoices;
 
   // Atualizar faturas auto-geradas existentes caso o projeto tenha mudado valor/título/status pago
   const updatedInvoices = cleanedInvoices.map((inv) => {
@@ -204,7 +203,9 @@ export function computeDashboardFinance(
 
   const getMonthKey = (inv: Invoice): string => {
     if (inv.status === "received" && inv.receivedAt) {
-      return inv.receivedAt.slice(0, 7);
+      return inv.receivedAt.length > 10
+        ? formatYmInTz(inv.receivedAt)
+        : inv.receivedAt.slice(0, 7);
     }
     return (inv.dueDate || "").slice(0, 7);
   };

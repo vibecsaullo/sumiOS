@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import {
   getProjectDetailInDb,
   softDeleteProjectInDb,
@@ -13,9 +13,12 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("projects");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const { id } = await context.params;
-    const res = await getProjectDetailInDb(userId, id);
+    const res = await getProjectDetailInDb(auth.ctx.userId, id);
     if (!res.ok) {
       return NextResponse.json({ success: false, error: res.error }, { status: res.status });
     }
@@ -33,10 +36,13 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("projects");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const { id } = await context.params;
     const body = await req.json();
-    const res = await updateProjectInDb(userId, id, body);
+    const res = await updateProjectInDb(auth.ctx.userId, id, body);
     if (!res.ok) {
       return NextResponse.json({ success: false, error: res.error }, { status: res.status });
     }
@@ -50,13 +56,20 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("projects");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
     const { id } = await context.params;
-    const res = await softDeleteProjectInDb(userId, id);
+    const permanent = new URL(req.url).searchParams.get("permanent") === "1";
+    const res = await softDeleteProjectInDb(auth.ctx.userId, id, {
+      organizationId: auth.ctx.organizationId,
+      permanent,
+    });
     if (!res.ok) {
       return NextResponse.json({ success: false, error: res.error }, { status: res.status });
     }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ORG_COOKIE_NAME, requireOrgContext } from "@/lib/supabase/org";
+import { canManageTeam } from "@/lib/auth/rbac";
 import {
   clearOperationalDataForWorkspace,
   seedDefaultFunnelStages,
@@ -31,11 +32,14 @@ function toCsv(rows: any[]): string {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireOrgContext(["owner", "admin"]);
+  const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
+  if (!canManageTeam(ctx.role, ctx.allowedModules)) {
+    return NextResponse.json({ error: "Sem permissão para acessar backups" }, { status: 403 });
+  }
   const { searchParams } = new URL(request.url);
   const backupId = searchParams.get("id");
   const csvEntity = searchParams.get("csv");
@@ -110,11 +114,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireOrgContext(["owner", "admin"]);
+  const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
+  if (!canManageTeam(ctx.role, ctx.allowedModules)) {
+    return NextResponse.json({ error: "Sem permissão para gerenciar backups" }, { status: 403 });
+  }
 
   const body = await request.json().catch(() => ({}));
   const action = String(body.action || "create");

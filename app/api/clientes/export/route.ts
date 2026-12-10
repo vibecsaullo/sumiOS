@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseAdminClient, getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import {
   mapDbRowToClientItem,
   queryClientsServerSideInDb,
-  resolveClientOrgContext,
 } from "@/lib/clients/repository";
 import type { ClientItem } from "@/components/clientes/types";
 
@@ -31,7 +31,11 @@ function escapeCsvCell(val: unknown): string {
 
 export async function GET(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("clients");
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { searchParams } = new URL(req.url);
     const idsParam = searchParams.get("ids");
     const colsParam = searchParams.get("cols");
@@ -40,22 +44,27 @@ export async function GET(req: NextRequest) {
     if (idsParam) {
       const ids = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
       const admin = createSupabaseAdminClient();
-      const ctx = await resolveClientOrgContext(userId);
-      if (admin && ctx.organizationId && ids.length > 0) {
-        const { data } = await admin
+      if (admin && auth.ctx.organizationId && ids.length > 0) {
+        let q = admin
           .from("clients")
           .select("*")
-          .eq("organization_id", ctx.organizationId)
+          .eq("organization_id", auth.ctx.organizationId)
           .in("id", ids);
+        if (auth.ctx.dataScope === "own") {
+          q = q.or(`owner_id.eq.${userId},owner_id.is.null`);
+        }
+        const { data } = await q;
         items = (data || []).map(mapDbRowToClientItem);
       }
     } else {
+      const effectiveOwnerId =
+        auth.ctx.dataScope === "own" ? userId : searchParams.get("ownerId") || "";
       const res = await queryClientsServerSideInDb(userId, {
         page: 1,
         pageSize: 10000,
         q: searchParams.get("q") || "",
         status: searchParams.get("status") || "todos",
-        ownerId: searchParams.get("ownerId") || "",
+        ownerId: effectiveOwnerId,
         originChannel: searchParams.get("originChannel") || "all",
         trash: searchParams.get("trash") === "1",
       });

@@ -52,16 +52,24 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
+  // Para rotas de página, usa getSession() (leitura local de cookie JWT) para evitar round-trip remoto em toda navegação.
+  // Para rotas /api/* protegidas, mantém validação segura via getUser().
   const isProtectedApi =
     pathname.startsWith("/api/email/") ||
     (pathname.startsWith("/api/whatsapp/") && !pathname.startsWith("/api/whatsapp/webhook")) ||
     pathname.startsWith("/api/auth/email/status") ||
     pathname.startsWith("/api/auth/email/accounts/");
+
+  let user: { id: string } | null = null;
+  if (isProtectedApi) {
+    const { data } = await supabase.auth.getUser();
+    user = data.user;
+  } else {
+    const { data } = await supabase.auth.getSession();
+    user = data.session?.user ?? null;
+  }
+
+  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
 
   if (!user && isProtectedApi) {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });

@@ -20,10 +20,8 @@ export async function POST(request: Request) {
 
     const body = await request.json();
 
-    // Processamento assíncrono em segundo plano para responder 200 OK imediato à Evolution API
-    void handleEvolutionWebhook(body).catch((err) => {
-      console.error("[WhatsApp Webhook async error]:", err);
-    });
+    // Await obrigatório em runtime serverless (Vercel) para não congelar antes de gravar no Supabase
+    await handleEvolutionWebhook(body);
 
     return NextResponse.json({ received: true }, { status: 200 });
   } catch (err: any) {

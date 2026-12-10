@@ -1,3 +1,4 @@
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type {
   CrmActivity,
   CrmCompany,
@@ -135,6 +136,20 @@ function syncActivityToCalendar(
       ch.postMessage({ scope: "calendar", ts: Date.now() });
       ch.close();
     } catch {}
+    if (activity.dueDate) {
+      void fetch("/api/calendar/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: calEvent.title,
+          clientName: calEvent.clientName,
+          category: calEvent.type,
+          startAt: `${activity.dueDate}T${calEvent.time}:00`,
+          status: activity.status === "completed" ? "completed" : "scheduled",
+          notes: calEvent.notes,
+        }),
+      }).catch(() => {});
+    }
   } catch {}
 }
 
@@ -202,6 +217,41 @@ export function loadCrmDeals(leadId?: string): CrmDeal[] {
   return leadId ? all.filter((d) => d.leadId === leadId) : all;
 }
 
+async function persistCrmDealToPostgres(deal: CrmDeal) {
+  if (typeof window === "undefined") return;
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    String(deal.leadId || "")
+  );
+  if (!isUuid) return;
+  const orgId = window.localStorage.getItem("__sumios_active_org_id");
+  if (!orgId) return;
+  try {
+    const supabase = createSupabaseBrowserClient();
+    const { data: userData } = await supabase.auth.getUser();
+    const userId = userData?.user?.id || null;
+    if (!userId) return;
+    const statusMap: Record<string, string> = {
+      won: "won",
+      lost: "lost",
+      open: "open",
+    };
+    const dbStatus = statusMap[String(deal.status || "open")] || "open";
+    const amountCents = Math.max(0, Math.round(Number(deal.amount || 0) * 100));
+    await supabase.from("crm_deals").insert({
+      organization_id: orgId,
+      lead_id: deal.leadId,
+      owner_id: userId,
+      title: deal.title || "Oportunidade",
+      amount_cents: amountCents,
+      stage_name: deal.stageName || "Proposta",
+      status: dbStatus,
+      won_at: dbStatus === "won" ? new Date().toISOString() : null,
+      lost_at: dbStatus === "lost" ? new Date().toISOString() : null,
+      loss_reason: dbStatus === "lost" ? "Perdido na ficha do lead" : "",
+    });
+  } catch {}
+}
+
 export function upsertCrmDeal(
   deal: Omit<CrmDeal, "id" | "createdAt" | "updatedAt"> & { id?: string }
 ): CrmDeal {
@@ -213,6 +263,7 @@ export function upsertCrmDeal(
       const updated = { ...all[idx], ...deal, updatedAt: nowIso };
       all[idx] = updated;
       writeStore(KEYS.deals, all);
+      void persistCrmDealToPostgres(updated);
       return updated;
     }
   }
@@ -223,6 +274,7 @@ export function upsertCrmDeal(
     updatedAt: nowIso,
   };
   writeStore(KEYS.deals, [created, ...all]);
+  void persistCrmDealToPostgres(created);
   return created;
 }
 

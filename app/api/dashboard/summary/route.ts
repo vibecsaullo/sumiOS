@@ -10,6 +10,9 @@ export async function GET(req: NextRequest) {
     if (!auth.ok) {
       return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
     }
+    if (auth.ctx.role !== "owner" && !auth.ctx.allowedModules.dashboard) {
+      return NextResponse.json({ ok: false, error: "Sem permissão para acessar o Dashboard" }, { status: 403 });
+    }
     const { searchParams } = new URL(req.url);
     const effectiveOwnerId =
       auth.ctx.dataScope === "own"
@@ -23,6 +26,23 @@ export async function GET(req: NextRequest) {
       customStart: searchParams.get("customStart") || undefined,
       customEnd: searchParams.get("customEnd") || undefined,
     });
+    if (res.ok && auth.ctx.role !== "owner" && !auth.ctx.allowedModules.finance && "finance" in res && res.finance) {
+      res.finance = {
+        ...res.finance,
+        closedRevenueCents: 0,
+        prevClosedRevenueCents: 0,
+        closedDelta: { pct: null, label: "—", isNew: false },
+        monthlyGoalCents: 0,
+        openPipelineCents: 0,
+        weightedForecastCents: 0,
+        receivablesThisMonthCents: 0,
+        receivablesCount: 0,
+        receivablesOverdueCount: 0,
+        openDealsTop: [],
+        recentClosings: [],
+        series: [],
+      };
+    }
     return NextResponse.json(res, { status: res.status });
   } catch (err: any) {
     return NextResponse.json(

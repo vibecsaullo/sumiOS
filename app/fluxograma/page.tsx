@@ -1,10 +1,18 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { Whiteboard } from "@/components/fluxograma/types";
 import { INITIAL_BOARDS } from "@/components/fluxograma/mock-boards";
-import { BoardManager } from "@/components/fluxograma/board-manager";
-import { WhiteboardCanvas } from "@/components/fluxograma/whiteboard-canvas";
+
+const BoardManager = dynamic(
+  () => import("@/components/fluxograma/board-manager").then((m) => m.BoardManager),
+  { ssr: false }
+);
+const WhiteboardCanvas = dynamic(
+  () => import("@/components/fluxograma/whiteboard-canvas").then((m) => m.WhiteboardCanvas),
+  { ssr: false }
+);
 
 export default function FluxogramaPage() {
   const [boards, setBoards] = useState<Whiteboard[]>(INITIAL_BOARDS);

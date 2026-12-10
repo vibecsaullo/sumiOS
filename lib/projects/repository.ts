@@ -1188,11 +1188,35 @@ export async function updateProjectInDb(
   return { ok: true, status: 200, project: mapProjectRow(updated) };
 }
 
-export async function softDeleteProjectInDb(rawUserId: string, projectId: string) {
+export async function softDeleteProjectInDb(
+  rawUserId: string,
+  projectId: string,
+  options?: { organizationId?: string; permanent?: boolean }
+) {
   const ctx = await resolveClientOrgContext(rawUserId);
+  const orgId = options?.organizationId || ctx.organizationId;
   const admin = createSupabaseAdminClient();
-  if (!admin || !ctx.organizationId) {
+  if (!admin || !orgId) {
     return { ok: false, status: 500, error: "Organização não configurada." };
+  }
+
+  if (options?.permanent) {
+    const { data, error } = await admin
+      .from("projects")
+      .delete()
+      .eq("organization_id", orgId)
+      .eq("id", projectId)
+      .not("deleted_at", "is", null)
+      .select("id")
+      .maybeSingle();
+
+    if (error) {
+      return { ok: false, status: 500, error: error.message };
+    }
+    if (!data) {
+      return { ok: false, status: 404, error: "Projeto não encontrado na Lixeira." };
+    }
+    return { ok: true, status: 200 };
   }
 
   const nowIso = new Date().toISOString();
@@ -1200,10 +1224,10 @@ export async function softDeleteProjectInDb(rawUserId: string, projectId: string
     .from("projects")
     .update({
       deleted_at: nowIso,
-      deleted_by: ctx.userId,
+      deleted_by: ctx.userId || rawUserId,
       updated_at: nowIso,
     })
-    .eq("organization_id", ctx.organizationId)
+    .eq("organization_id", orgId)
     .eq("id", projectId)
     .is("deleted_at", null)
     .select("id")
@@ -1217,13 +1241,13 @@ export async function softDeleteProjectInDb(rawUserId: string, projectId: string
   }
 
   await recordProjectHistory(admin, {
-    organizationId: ctx.organizationId,
+    organizationId: orgId,
     projectId,
     fieldName: "deleted_at",
     oldValue: null,
     newValue: nowIso,
     reason: "Movido para Lixeira",
-    changedBy: ctx.userId,
+    changedBy: ctx.userId || rawUserId,
   });
 
   return { ok: true, status: 200 };

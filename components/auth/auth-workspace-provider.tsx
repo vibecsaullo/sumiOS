@@ -4,6 +4,8 @@ import React, { createContext, useContext, useEffect, useState, useRef, useCallb
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { ModulePermissions } from "@/lib/auth/rbac";
+import { clearOrgSwrCache } from "@/lib/cache/org-swr-cache";
+import { clearSharedWhatsAppStatus } from "@/lib/whatsapp/status-store";
 
 export interface UserProfile {
   id: string;
@@ -59,6 +61,21 @@ export function useAuthProfile() {
 
 const SYNCED_PREFIX = "@sumios:";
 const PRESERVED_KEYS = new Set(["@sumios:hide-values"]);
+const RELATIONAL_KV_KEYS = new Set([
+  "@sumios:leads-data-v2",
+  "@sumios:lead-columns-v2",
+  "@sumios:studio-projects-v2",
+  "@sumios:clients-v2",
+  "@sumios:crm-deals-v1",
+  "@sumios:crm-activities-v1",
+  "@sumios:crm-timeline-v1",
+]);
+
+function isRelationalKvKey(key: string): boolean {
+  if (RELATIONAL_KV_KEYS.has(key)) return true;
+  if (key.startsWith("@sumios:whatsapp")) return true;
+  return false;
+}
 const ACTIVE_USER_KEY = "__sumios_active_user_id";
 const ACTIVE_ORG_KEY = "__sumios_active_org_id";
 const SESSION_SNAPSHOT_KEY = "__sumios_session_snapshot_v1";
@@ -126,6 +143,7 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       for (const row of kvRows) {
         if (!row.storage_key || row.data === null || row.data === undefined) continue;
+        if (PRESERVED_KEYS.has(row.storage_key) || isRelationalKvKey(row.storage_key)) continue;
         const nextStr = JSON.stringify(row.data);
         const curStr = window.localStorage.getItem(row.storage_key);
         if (curStr !== nextStr) {
@@ -166,10 +184,14 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
   const flushPendingSync = useCallback(async () => {
     const userId = activeUserIdRef.current;
     const orgId = activeOrgIdRef.current;
-    if (!userId || pendingKeysRef.current.size === 0) return;
-    const keys = Array.from(pendingKeysRef.current).filter((k) => !PRESERVED_KEYS.has(k));
-    pendingKeysRef.current.clear();
-    if (keys.length === 0) return;
+    if (!userId || !orgId || pendingKeysRef.current.size === 0) return;
+    const keys = Array.from(pendingKeysRef.current).filter(
+      (k) => !PRESERVED_KEYS.has(k) && !isRelationalKvKey(k)
+    );
+    if (keys.length === 0) {
+      pendingKeysRef.current.clear();
+      return;
+    }
 
     try {
       const supabase = createSupabaseBrowserClient();
@@ -183,25 +205,28 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         return {
           user_id: userId,
-          ...(orgId ? { organization_id: orgId } : {}),
+          organization_id: orgId,
           storage_key: key,
           data: parsed,
           updated_at: new Date().toISOString(),
         };
       });
 
-      if (!orgId) return;
-
-      await supabase.from("workspace_kv").upsert(rows, {
+      const { error } = await supabase.from("workspace_kv").upsert(rows, {
         onConflict: "organization_id,user_id,storage_key",
       });
+      if (!error && activeOrgIdRef.current === orgId) {
+        for (const k of keys) {
+          pendingKeysRef.current.delete(k);
+        }
+      }
     } catch {}
   }, []);
 
   const scheduleSyncKey = useCallback(
     (key: string) => {
       if (isHydratingRef.current || !hasHydratedOnceRef.current || !activeUserIdRef.current) return;
-      if (!key.startsWith(SYNCED_PREFIX)) return;
+      if (!key.startsWith(SYNCED_PREFIX) || PRESERVED_KEYS.has(key) || isRelationalKvKey(key)) return;
       pendingKeysRef.current.add(key);
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       syncTimerRef.current = setTimeout(() => {
@@ -321,6 +346,8 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
       if (prevUser && prevUser !== user.id) {
         clearSumiosLocalStorage();
         clearSessionSnapshot();
+        clearOrgSwrCache();
+        clearSharedWhatsAppStatus();
       }
       window.localStorage.setItem(ACTIVE_USER_KEY, user.id);
 
@@ -440,6 +467,8 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         activeUserIdRef.current = null;
         clearSumiosLocalStorage();
         clearSessionSnapshot();
+        clearOrgSwrCache();
+        clearSharedWhatsAppStatus();
         setProfile(null);
         setOrganizations([]);
         setActiveOrganizationId(null);
@@ -469,7 +498,12 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
   const switchWorkspace = useCallback(
     async (organizationId: string): Promise<boolean> => {
       try {
+        if (syncTimerRef.current) {
+          clearTimeout(syncTimerRef.current);
+          syncTimerRef.current = null;
+        }
         await flushPendingSync();
+        pendingKeysRef.current.clear();
         const res = await fetch("/api/organizations", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -480,6 +514,8 @@ export const AuthWorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({
         const nextOrgId = json.activeOrganizationId || organizationId;
         clearSumiosLocalStorage();
         clearSessionSnapshot();
+        clearOrgSwrCache();
+        clearSharedWhatsAppStatus();
         try {
           window.sessionStorage.removeItem("__sumios_dashboard_swr_v1");
         } catch {}

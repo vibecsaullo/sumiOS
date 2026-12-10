@@ -258,12 +258,13 @@ export function routeToModuleKey(pathname: string): ModuleKey | null {
   if (pathname.startsWith("/financeiro")) return "finance";
   if (pathname.startsWith("/relatorios")) return "reports";
   if (pathname.startsWith("/leads")) return "funnel";
+  if (pathname.startsWith("/formularios")) return "funnel";
   if (pathname.startsWith("/clientes")) return "clients";
+  if (pathname.startsWith("/contratos")) return "clients";
   if (pathname.startsWith("/whatsapp")) return "whatsapp";
   if (pathname.startsWith("/email")) return "email";
   if (pathname.startsWith("/estudio")) return "projects";
   if (pathname.startsWith("/calendario")) return "calendar";
-  if (pathname.startsWith("/configuracoes")) return "team_settings";
   return null;
 }
 
@@ -275,16 +276,14 @@ export function canAccessRoute(
   const r = normalizeOrgRole(role);
   if (r === "owner") return true;
 
+  const resolved = resolveAllowedModules(r, allowedModules);
   const modKey = routeToModuleKey(pathname);
   if (modKey) {
-    const resolved = resolveAllowedModules(r, allowedModules);
     return Boolean(resolved[modKey]);
   }
 
-  if (r === "ops") {
-    if (pathname.startsWith("/formularios") || pathname.startsWith("/contratos")) {
-      return false;
-    }
+  if (pathname.startsWith("/documentos") || pathname.startsWith("/fluxograma")) {
+    return r !== "ops" || Boolean(resolved.projects);
   }
   return true;
 }

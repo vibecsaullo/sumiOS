@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getActiveAccount, DEFAULT_USER_ID } from "@/lib/email/store";
+import { getActiveAccount } from "@/lib/email/store";
 import { ensureEmailAccountInDb, searchEmailsInDb } from "@/lib/email/repository";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const acc = await getActiveAccount(userId);
     if (!acc) return NextResponse.json({ matchedIds: [] });
 

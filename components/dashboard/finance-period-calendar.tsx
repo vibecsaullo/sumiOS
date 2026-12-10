@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import type { Invoice } from "@/components/financeiro/types";
 import { formatShortBRL } from "@/lib/finance/sync";
+import { formatYmdInTz, getTodayYmdInTz } from "@/lib/date/timezone";
 
 export interface DateRange {
   start: string; // YYYY-MM-DD
@@ -54,10 +55,12 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
     const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}`;
 
     for (const inv of invoices) {
-      const dateStr =
+      const rawDate =
         inv.status === "received" && inv.receivedAt
-          ? inv.receivedAt.slice(0, 10)
-          : (inv.dueDate || "").slice(0, 10);
+          ? inv.receivedAt
+          : inv.dueDate || "";
+      const dateStr =
+        rawDate.length > 10 ? formatYmdInTz(rawDate) : rawDate.slice(0, 10);
       if (!dateStr.startsWith(monthPrefix)) continue;
 
       const prev = map.get(dateStr) || 0;
@@ -89,10 +92,11 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
     else onChangeMonth(viewYear, viewMonth - 1);
   };
 
-  const nowDate = new Date();
+  const todayYmd = getTodayYmdInTz();
+  const [nowY, nowM] = todayYmd.split("-").map(Number);
   const isNextMonthBlocked =
-    viewYear > nowDate.getFullYear() ||
-    (viewYear === nowDate.getFullYear() && viewMonth >= nowDate.getMonth());
+    viewYear > nowY ||
+    (viewYear === nowY && viewMonth >= (nowM || 1) - 1);
 
   const handleNextMonth = () => {
     if (isNextMonthBlocked) return;
@@ -125,10 +129,10 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
       return "bg-[#f4f5f9] text-[#64748b] hover:bg-[#ece8fd] hover:text-[#4c1d95]";
     }
     const ratio = amount / maxDayAmount;
-    if (ratio >= 0.75) return "bg-[#6c63ff] text-white";
-    if (ratio >= 0.45) return "bg-[#8b83ff] text-white";
-    if (ratio >= 0.2) return "bg-[#c4b5fd] text-[#2e1065]";
-    return "bg-[#ece8fd] text-[#4c1d95]";
+    if (ratio >= 0.75) return "bg-[#34d399] text-[#064e3b]";
+    if (ratio >= 0.45) return "bg-[#6ee7b7] text-[#065f46]";
+    if (ratio >= 0.2) return "bg-[#a7f3d0] text-[#065f46]";
+    return "bg-[#d1fae5] text-[#065f46]";
   };
 
   return (
@@ -211,6 +215,7 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
             selectedRange &&
               (cell.ymd === selectedRange.start || cell.ymd === selectedRange.end)
           );
+          const isToday = cell.ymd === todayYmd;
 
           return (
             <button
@@ -219,10 +224,12 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
               onClick={() => handleDayClick(cell.ymd!)}
               title={
                 cell.amount > 0
-                  ? `${formatShortBR(cell.ymd)}: ${formatShortBRL(cell.amount)}`
-                  : formatShortBR(cell.ymd)
+                  ? `${formatShortBR(cell.ymd)}${isToday ? " (Hoje)" : ""}: ${formatShortBRL(cell.amount)}`
+                  : `${formatShortBR(cell.ymd)}${isToday ? " (Hoje)" : ""}`
               }
-              className={`w-full aspect-square max-h-8 rounded-lg text-[10.5px] font-bold flex items-center justify-center transition-all cursor-pointer ${getTileStyle(
+              className={`w-full aspect-square max-h-8 rounded-lg text-[10.5px] font-bold flex items-center justify-center transition-all cursor-pointer ${
+                isToday && !isSelected && !isEdge ? "ring-2 ring-[#6c63ff] ring-offset-1" : ""
+              } ${getTileStyle(
                 cell.amount,
                 isSelected,
                 isEdge
@@ -238,10 +245,10 @@ export const FinancePeriodCalendar: React.FC<FinancePeriodCalendarProps> = ({
       <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-[#eef0f6]">
         <div className="flex items-center gap-1.5 text-[9.5px] font-semibold text-[#94a3b8]">
           <span>Menor</span>
-          <span className="w-3.5 h-2 rounded-full bg-[#ece8fd]" />
-          <span className="w-3.5 h-2 rounded-full bg-[#c4b5fd]" />
-          <span className="w-3.5 h-2 rounded-full bg-[#8b83ff]" />
-          <span className="w-3.5 h-2 rounded-full bg-[#6c63ff]" />
+          <span className="w-3.5 h-2 rounded-full bg-[#d1fae5]" />
+          <span className="w-3.5 h-2 rounded-full bg-[#a7f3d0]" />
+          <span className="w-3.5 h-2 rounded-full bg-[#6ee7b7]" />
+          <span className="w-3.5 h-2 rounded-full bg-[#34d399]" />
           <span>Maior</span>
         </div>
         <span className="text-[10px] font-bold text-[#6c63ff]">

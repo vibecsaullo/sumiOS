@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 import { mergeClientsInDb } from "@/lib/clients/repository";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || "anon";
+    const auth = await requireModuleOrgContext("clients");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { primaryId, secondaryIds, resolvedFields } = await req.json();
     if (!primaryId || !Array.isArray(secondaryIds) || secondaryIds.length === 0) {
       return NextResponse.json({ error: "primaryId e secondaryIds são obrigatórios" }, { status: 400 });

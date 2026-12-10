@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'async_hooks'
+import { APP_TIMEZONE } from '@/lib/date/timezone'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
@@ -8,9 +9,9 @@ import { buildBrPhoneVariants, isIgnoredNoiseJid } from './identity'
 import { mirrorWhatsAppMediaToStorage } from './media-mirror'
 import {
   createSupabaseAdminClient,
-  getAuthenticatedUserId,
   getOrCreateWhatsAppInstanceName,
 } from '@/lib/supabase/admin'
+import { requireModuleOrgContext } from '@/lib/supabase/org'
 import type { WhatsAppDeletedScope, WhatsAppLabel, WhatsAppMessage, WhatsAppReplyInfo } from './types'
 import {
   applyMessageEditInDb,
@@ -255,11 +256,11 @@ async function syncMetaToSupabase(instanceName: string, meta: ChatMetaStore): Pr
 }
 
 export async function runWithCurrentUserWhatsApp<T>(fn: () => Promise<T>): Promise<T> {
-  const userId = await getAuthenticatedUserId()
-  if (!userId && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    return Response.json({ error: 'Não autorizado' }, { status: 401 }) as unknown as T
+  const auth = await requireModuleOrgContext('whatsapp')
+  if (!auth.ok) {
+    return Response.json({ error: auth.error }, { status: auth.status }) as unknown as T
   }
-  const instanceName = await getOrCreateWhatsAppInstanceName(userId)
+  const instanceName = await getOrCreateWhatsAppInstanceName(auth.ctx.userId)
   await hydrateInstanceMetaFromSupabase(instanceName, true)
   return evoInstanceAls.run(instanceName, fn)
 }
@@ -372,7 +373,7 @@ function formatTime(ts: any): string {
   return new Date(sec * 1000).toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'America/Cuiaba',
+    timeZone: APP_TIMEZONE,
   })
 }
 
@@ -380,7 +381,7 @@ export function formatChatTimestamp(ts: any): string {
   const sec = toUnixSeconds(ts)
   if (!sec) return ''
   const date = new Date(sec * 1000)
-  const tz = 'America/Cuiaba'
+  const tz = APP_TIMEZONE
   const fmtDay = (d: Date) =>
     d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: tz })
 
@@ -2536,18 +2537,25 @@ async function handleEvolutionWebhookInternal(body: any, instanceName: string) {
     if (st === 'open') {
       g.evoStatus = 'connected'
       g.evoQR = null
-      void refreshInstanceProfile().then(() => g.evoEmitter.emit('status', getStatus()))
+      void syncConnectionStatusToDb(instanceName, 'connected').catch(() => {})
+      void refreshInstanceProfile()
+        .then(() => g.evoEmitter.emit('status', getStatus()))
+        .catch(() => {})
       // Gap recovery: buscar conversas e mensagens recentes desde o último timestamp salvo
-      void getConnectionLastTimestampFromDb(instanceName).then(() =>
-        fetchChatsFromEvolution(true, { awaitPersistence: true }).then(() =>
-          g.evoEmitter.emit('chats_update')
+      void getConnectionLastTimestampFromDb(instanceName)
+        .then(() =>
+          fetchChatsFromEvolution(true, { awaitPersistence: true }).then(() =>
+            g.evoEmitter.emit('chats_update')
+          )
         )
-      )
+        .catch(() => {})
     } else if (st === 'close') {
       g.evoStatus = 'disconnected'
+      await syncConnectionStatusToDb(instanceName, 'disconnected').catch(() => {})
       g.evoEmitter.emit('status', getStatus())
     } else if (st === 'connecting') {
       g.evoStatus = 'connecting'
+      await syncConnectionStatusToDb(instanceName, 'connecting').catch(() => {})
       g.evoEmitter.emit('status', getStatus())
     }
     return

@@ -17,6 +17,9 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const tagsParam = searchParams.get("tags") || "";
 
+    const effectiveOwnerId =
+      auth.ctx.dataScope === "own" ? auth.ctx.userId : searchParams.get("ownerId") || "todos";
+
     const result = await queryProjectsServerSideInDb(auth.ctx.userId, {
       page: Number(searchParams.get("page") || 1),
       pageSize: Number(searchParams.get("pageSize") || 50),
@@ -24,7 +27,7 @@ export async function GET(req: NextRequest) {
       status: searchParams.get("status") || "todos",
       stageId: searchParams.get("stageId") || "todos",
       health: searchParams.get("health") || "todos",
-      ownerId: searchParams.get("ownerId") || "todos",
+      ownerId: effectiveOwnerId,
       clientId: searchParams.get("clientId") || undefined,
       priority: searchParams.get("priority") || "todos",
       tags: tagsParam ? tagsParam.split(",").map((s) => s.trim()).filter(Boolean) : [],

@@ -15,7 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
-import { canAccessTeam } from "@/lib/auth/rbac";
+import { getOrgSwrCache, setOrgSwrCache } from "@/lib/cache/org-swr-cache";
+import { canAccessTeam, canManageTeam } from "@/lib/auth/rbac";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { DatePicker } from "@/components/ui/date-picker";
 import { ScrollReveal, SlidingSegmentedControl } from "@/components/motion";
@@ -36,7 +37,7 @@ const MemberInspectionDrawer = dynamic(
 
 export default function EquipePage() {
   const router = useRouter();
-  const { activeRole, allowedModules, loading: authLoading } = useAuthProfile();
+  const { activeOrganizationId, activeRole, allowedModules, loading: authLoading } = useAuthProfile();
   const { maskCurrency } = usePrivacy();
 
   const [period, setPeriod] = useState<TeamPeriod>("month");
@@ -47,7 +48,8 @@ export default function EquipePage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inspectUserId, setInspectUserId] = useState<string | null>(null);
 
-  const hasAccess = !activeRole || canAccessTeam(activeRole, allowedModules);
+  const hasAccess = Boolean(activeRole) && canAccessTeam(activeRole, allowedModules);
+  const canInvite = Boolean(activeRole) && canManageTeam(activeRole, allowedModules);
 
   useEffect(() => {
     if (!authLoading && activeRole && !canAccessTeam(activeRole, allowedModules)) {
@@ -57,7 +59,14 @@ export default function EquipePage() {
 
   const loadOverview = useCallback(async () => {
     if (!hasAccess) return;
-    setLoading(true);
+    const swrKey = `equipe:${period}:${customStart}:${customEnd}`;
+    const cached = getOrgSwrCache<any>(activeOrganizationId, swrKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const qs = new URLSearchParams({ period });
       if (period === "custom" && customStart && customEnd) {
@@ -70,16 +79,17 @@ export default function EquipePage() {
       if (res.ok) {
         const json = await res.json();
         setData(json);
+        setOrgSwrCache(activeOrganizationId, swrKey, json);
       }
     } catch {}
     setLoading(false);
-  }, [hasAccess, period, customStart, customEnd]);
+  }, [hasAccess, activeOrganizationId, period, customStart, customEnd]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
 
-  if (!hasAccess) return null;
+  if (authLoading || !activeRole || !hasAccess) return null;
 
   const fmtBRL = (cents: number) =>
     maskCurrency(
@@ -170,14 +180,16 @@ export default function EquipePage() {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => setInviteOpen(true)}
-            className="px-4 py-2 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Convidar membro</span>
-          </button>
+          {canInvite && (
+            <button
+              type="button"
+              onClick={() => setInviteOpen(true)}
+              className="px-4 py-2 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Convidar membro</span>
+            </button>
+          )}
         </div>
       </div>
 

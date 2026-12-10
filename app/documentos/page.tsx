@@ -26,7 +26,12 @@ import {
   ExternalLink,
   History,
 } from "lucide-react";
-import { DocumentProtectionPanel } from "@/components/documentos/document-protection-panel";
+import dynamic from "next/dynamic";
+
+const DocumentProtectionPanel = dynamic(
+  () => import("@/components/documentos/document-protection-panel").then((m) => m.DocumentProtectionPanel),
+  { ssr: false }
+);
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -41,8 +46,14 @@ import {
   SOPItem,
   SOPCategory,
 } from "@/components/documentos/types";
-import { DocumentModal } from "@/components/documentos/document-modal";
-import { SOPModal } from "@/components/documentos/sop-modal";
+const DocumentModal = dynamic(
+  () => import("@/components/documentos/document-modal").then((m) => m.DocumentModal),
+  { ssr: false }
+);
+const SOPModal = dynamic(
+  () => import("@/components/documentos/sop-modal").then((m) => m.SOPModal),
+  { ssr: false }
+);
 
 const INITIAL_CATEGORIES: SOPCategory[] = [
   { id: "vendas", code: "01", title: "01. Vendas & Propostas" },

@@ -28,6 +28,7 @@ export default function ConvitePage() {
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [fullName, setFullName] = useState("");
   const [signupEmail, setSignupEmail] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,6 +48,7 @@ export default function ConvitePage() {
         setInfo(data);
         if (data?.email && !String(data.email).endsWith("@whatsapp.local")) {
           setSignupEmail(data.email);
+          setLoginEmail(data.email);
         }
       })
       .catch(() => setInfo({ valid: false, error: "Erro ao validar convite." }))
@@ -87,8 +89,14 @@ export default function ConvitePage() {
       const supabase = createSupabaseBrowserClient();
 
       if (mode === "login") {
+        const emailToUse = loginEmail.trim().toLowerCase();
+        if (!emailToUse || !emailToUse.includes("@")) {
+          setError("Informe o e-mail da sua conta.");
+          setBusy(false);
+          return;
+        }
         const { error: signInErr } = await supabase.auth.signInWithPassword({
-          email: info.email,
+          email: emailToUse,
           password,
         });
         if (signInErr) {
@@ -235,6 +243,22 @@ export default function ConvitePage() {
                   </button>
                 </div>
 
+                {mode === "login" && (
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-[#64748b] mb-1">
+                      Seu e-mail
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="seu@email.com"
+                      className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                    />
+                  </div>
+                )}
+
                 {mode === "signup" && (
                   <>
                     <div>
@@ -258,9 +282,10 @@ export default function ConvitePage() {
                         type="email"
                         required
                         value={signupEmail}
+                        disabled={Boolean(info?.email && !String(info.email).endsWith("@whatsapp.local"))}
                         onChange={(e) => setSignupEmail(e.target.value)}
                         placeholder="seu@email.com"
-                        className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                        className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:bg-white focus:border-[#6c63ff] disabled:opacity-70 rounded-xl px-3.5 py-2.5 text-sm outline-none"
                       />
                     </div>
                     <div>

@@ -475,7 +475,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 animate-fade-in"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -492,7 +492,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       <div
         className={`relative w-[calc(100vw-24px)] max-w-2xl bg-white border ${
           isDragging ? "border-[#6c63ff] ring-2 ring-[#6c63ff]" : "border-[#eef0f6]"
-        } rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 animate-scale-in max-h-[90dvh] overflow-y-auto no-scrollbar text-[#18181b]`}
+        } rounded-[24px] sm:rounded-[32px] p-5 sm:p-8 shadow-2xl z-10 max-h-[90dvh] overflow-y-auto no-scrollbar text-[#18181b]`}
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-[#eef0f6]">

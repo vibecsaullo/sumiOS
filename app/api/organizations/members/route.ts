@@ -119,22 +119,42 @@ export async function POST(request: Request) {
 
     const inviteUrl = `${reqOrigin}/convite/${existingInv.token}`;
     const isWppOnly = String(existingInv.email || "").endsWith("@whatsapp.local");
-    const emailRes = isWppOnly
-      ? { sent: false }
-      : await sendInviteEmail({
-          toEmail: existingInv.email,
-          organizationName: orgRes.data?.name || "Workspace",
-          inviterName: profRes.data?.full_name || profRes.data?.email || "Um administrador",
-          invitedByUserId: ctx.userId,
-          role: existingInv.role,
-          inviteUrl,
-        });
+    const orgName = orgRes.data?.name || "Workspace";
+    const inviterName = profRes.data?.full_name || profRes.data?.email || "Um administrador";
+
+    const wppPhone =
+      existingInv.phone_canonical ||
+      (isWppOnly ? String(existingInv.email).replace(/^wpp-/, "").replace(/@whatsapp\.local$/, "") : "");
+
+    const [emailRes, whatsappRes] = await Promise.all([
+      isWppOnly
+        ? Promise.resolve({ sent: false })
+        : sendInviteEmail({
+            toEmail: existingInv.email,
+            organizationName: orgName,
+            inviterName,
+            invitedByUserId: ctx.userId,
+            role: existingInv.role,
+            inviteUrl,
+          }),
+      wppPhone
+        ? sendInviteWhatsApp({
+            organizationId: ctx.organizationId,
+            toPhone: wppPhone,
+            organizationName: orgName,
+            inviterName,
+            role: existingInv.role,
+            inviteUrl,
+          })
+        : Promise.resolve({ sent: false }),
+    ]);
 
     return NextResponse.json({
       ok: true,
       invite: existingInv,
       inviteUrl,
       emailSent: emailRes.sent,
+      whatsappSent: whatsappRes.sent,
     });
   }
 
@@ -263,11 +283,14 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireOrgContext(["owner", "admin"]);
+  const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
+  if (!canManageTeam(ctx.role, ctx.allowedModules)) {
+    return NextResponse.json({ error: "Sem permissão para gerenciar equipe" }, { status: 403 });
+  }
 
   const body = await request.json().catch(() => ({}));
   const memberId = String(body.memberId || "").trim();
@@ -330,11 +353,14 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = await requireOrgContext(["owner", "admin"]);
+  const auth = await requireOrgContext();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { ctx } = auth;
+  if (!canManageTeam(ctx.role, ctx.allowedModules)) {
+    return NextResponse.json({ error: "Sem permissão para gerenciar equipe" }, { status: 403 });
+  }
 
   const { searchParams } = new URL(request.url);
   const memberId = searchParams.get("memberId");

@@ -24,6 +24,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { getOrgSwrCache, setOrgSwrCache } from "@/lib/cache/org-swr-cache";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
@@ -45,8 +48,14 @@ import { ImportClientsModal } from "@/components/clientes/import-clients-modal";
 const STORAGE_KEY = "@sumios:clients-v2";
 
 export default function ClientesPage() {
-  const [clients, setClients] = useState<ClientItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { maskCurrency } = usePrivacy();
+  const { activeOrganizationId } = useAuthProfile();
+  const [clients, setClients] = useState<ClientItem[]>(
+    () => getOrgSwrCache<ClientItem[]>(activeOrganizationId, "clientes_list") || []
+  );
+  const [loading, setLoading] = useState(
+    () => !getOrgSwrCache<ClientItem[]>(activeOrganizationId, "clientes_list")
+  );
   const [totalActive, setTotalActive] = useState(0);
   const [filteredTotal, setFilteredTotal] = useState(0);
   const [newInPeriod, setNewInPeriod] = useState(0);
@@ -251,63 +260,18 @@ export default function ClientesPage() {
         originChannel === "all" &&
         !tagFilter.trim();
 
-      const missingLocal = isTrashView
-        ? []
-        : localClients.filter((lc) => {
-            if (lc.deletedAt || lc.isArchived || lc.status === "arquivado") return false;
-            if (statusFilter !== "todos" && lc.status !== statusFilter) return false;
-            if (debouncedSearch.trim()) {
-              const q = debouncedSearch.trim().toLowerCase();
-              const hay = `${lc.name} ${lc.contact || ""} ${lc.email || ""} ${lc.phone || ""}`.toLowerCase();
-              if (!hay.includes(q)) return false;
-            }
-            return !serverClients.some((sc) => clientMatchesKey(sc, lc));
-          });
-
-      const merged = [...missingLocal, ...serverClients];
-      setClients(merged);
-      setTotalActive(
-        Math.max(Number(data.totalActive || 0), merged.filter((c) => c.status === "ativo").length)
-      );
-      setFilteredTotal(Number(data.filteredTotal || 0) + missingLocal.length);
+      setClients(serverClients);
+      if (isUnfilteredActiveView) {
+        setOrgSwrCache(activeOrganizationId, "clientes_list", serverClients);
+      }
+      setTotalActive(Number(data.totalActive || 0));
+      setFilteredTotal(Number(data.filteredTotal || 0));
       setNewInPeriod(Number(data.newInPeriod || 0));
 
       if (isUnfilteredActiveView) {
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(serverClients));
         } catch {}
-      }
-
-      // Se houver clientes locais ainda não persistidos no Postgres (ex: id não-UUID vindo de handoff/cache), sincroniza em background
-      const unsyncedToDb = missingLocal.filter((c) => !isUuid(c.id));
-      if (unsyncedToDb.length > 0) {
-        fetch("/api/clientes/sanitize", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ legacyClients: unsyncedToDb }),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((summary) => {
-            if (summary && (summary.inserted > 0 || summary.updated > 0)) {
-              void fetch(`/api/clientes?${buildFilterQueryString()}`, { cache: "no-store" })
-                .then((r) => (r.ok ? r.json() : null))
-                .then((fresh) => {
-                  if (fresh && Array.isArray(fresh.clients)) {
-                    setClients(fresh.clients);
-                    setTotalActive(Number(fresh.totalActive || 0));
-                    setFilteredTotal(Number(fresh.filteredTotal || 0));
-                    setNewInPeriod(Number(fresh.newInPeriod || 0));
-                    if (isUnfilteredActiveView) {
-                      try {
-                        localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh.clients));
-                      } catch {}
-                    }
-                  }
-                })
-                .catch(() => null);
-            }
-          })
-          .catch(() => null);
       }
     } finally {
       setLoading(false);
@@ -936,7 +900,7 @@ export default function ClientesPage() {
                       </td>
 
                       <td className="px-4 py-3 font-semibold text-[#18181b] tabular-nums whitespace-nowrap">
-                        {formatClientBRL(stats.totalBilled)}
+                        {maskCurrency(formatClientBRL(stats.totalBilled))}
                       </td>
 
                       <td className="px-4 py-3 text-[#475569] truncate max-w-[120px]">

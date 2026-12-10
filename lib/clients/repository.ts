@@ -529,10 +529,19 @@ export async function getClient360InDb(
   }
 
   const ctx = await resolveClientOrgContext(rawUserId);
+  if (!ctx.organizationId) {
+    return {
+      client: null,
+      financialSummary: { totalWon: 0, openPipeline: 0, dealsCount: 0 },
+      deals: [],
+      timeline: [],
+    };
+  }
   const { data: row } = await admin
     .from("clients")
     .select("*")
     .eq("id", clientId)
+    .eq("organization_id", ctx.organizationId)
     .maybeSingle();
 
   if (!row) {
@@ -581,6 +590,7 @@ export async function getClient360InDb(
     const { data: wppContacts } = await admin
       .from("whatsapp_contacts")
       .select("id, canonical_jid")
+      .eq("organization_id", row.organization_id)
       .in("phone_canonical", variants);
 
     const jids = (wppContacts || []).map((c: any) => c.canonical_jid).filter(Boolean);
@@ -588,12 +598,14 @@ export async function getClient360InDb(
       const { data: chats } = await admin
         .from("whatsapp_chats")
         .select("id")
+        .eq("organization_id", row.organization_id)
         .in("chat_jid", jids);
       const chatIds = (chats || []).map((c: any) => c.id);
       if (chatIds.length > 0) {
         const { data: wppMsgs } = await admin
           .from("whatsapp_messages")
           .select("id, sender, text, sent_at, message_kind")
+          .eq("organization_id", row.organization_id)
           .in("chat_id", chatIds)
           .is("deleted_at", null)
           .order("sent_at", { ascending: false })
@@ -617,6 +629,7 @@ export async function getClient360InDb(
     const { data: emails } = await admin
       .from("email_messages")
       .select("id, subject, snippet, sender_email, sent_at, message_kind")
+      .eq("organization_id", row.organization_id)
       .is("deleted_at", null)
       .ilike("sender_email", `%${client.emailCanonical}%`)
       .order("sent_at", { ascending: false })
@@ -676,6 +689,7 @@ export async function getClient360InDb(
   const { data: audits } = await admin
     .from("client_audit_logs")
     .select("id, action, details, created_at")
+    .eq("organization_id", row.organization_id)
     .eq("client_id", client.id)
     .order("created_at", { ascending: false })
     .limit(20);

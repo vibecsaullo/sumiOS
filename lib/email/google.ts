@@ -130,6 +130,19 @@ async function forceRefreshToken(
   }
 }
 
+export function isGmailAuthError(err: any): boolean {
+  const status = err?.code || err?.status || err?.response?.status;
+  const msg = String(err?.message || err?.response?.data?.error || "").toLowerCase();
+  return (
+    status === 401 ||
+    msg.includes("invalid_grant") ||
+    msg.includes("invalid_token") ||
+    msg.includes("token has been expired or revoked") ||
+    msg.includes("invalid credentials") ||
+    msg.includes("unauthorized")
+  );
+}
+
 export async function getAuthenticatedGmailClient(conn: UserEmailConnection) {
   const oauth2Client = getGoogleOAuth2Client();
   if (!oauth2Client) {
@@ -153,7 +166,9 @@ export async function getAuthenticatedGmailClient(conn: UserEmailConnection) {
         conn.expiresAt,
         conn.userId,
         tokens.refresh_token || undefined
-      ).catch(() => {});
+      ).catch((err) => {
+        console.error("Erro ao persistir token renovado do Google:", err);
+      });
     }
   });
 
@@ -163,6 +178,9 @@ export async function getAuthenticatedGmailClient(conn: UserEmailConnection) {
       await forceRefreshToken(oauth2Client, conn);
     } catch (err) {
       console.error("Erro ao renovar token do Google proativamente:", err);
+      if (isGmailAuthError(err)) {
+        throw err;
+      }
     }
   }
 

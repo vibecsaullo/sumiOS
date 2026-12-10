@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SelectPill } from "@/components/ui/select-pill";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { StudioProject, STUDIO_COLUMNS, formatBRL } from "@/components/estudio/types";
 import {
   ClientItem,
@@ -54,6 +55,7 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
     { id: string; kind: string; title: string; description: string; timestamp: string }[]
   >([]);
   const [timelineFilter, setTimelineFilter] = useState<string>("all");
+  const { maskCurrency } = usePrivacy();
   const [summary360, setSummary360] = useState<{
     totalWon: number;
     openPipeline: number;
@@ -166,7 +168,7 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
               <Building2 className="w-3 h-3" /> Faturamento Total
             </span>
             <p className="text-sm font-extrabold text-[#14532d]">
-              {formatClientBRL(totalBilled)}
+              {maskCurrency(formatClientBRL(totalBilled))}
             </p>
           </div>
         </div>
@@ -232,7 +234,7 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
                       <span className="text-[11px] text-[#64748b]">{col?.title}</span>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full bg-[#d8f3e5] text-[#14532d] text-xs font-extrabold shrink-0">
-                      {formatBRL(proj.amount)}
+                      {maskCurrency(formatBRL(proj.amount))}
                     </span>
                   </div>
                 );
@@ -268,11 +270,11 @@ export const ClientDetailsModal: React.FC<ClientDetailsModalProps> = ({
           <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
             <div className="p-3 rounded-2xl bg-[#d8f3e5] text-[#14532d]">
               <p className="text-[10px] font-bold uppercase">Total Ganho</p>
-              <p className="text-sm font-extrabold tabular-nums">{formatClientBRL(summary360.totalWon)}</p>
+              <p className="text-sm font-extrabold tabular-nums">{maskCurrency(formatClientBRL(summary360.totalWon))}</p>
             </div>
             <div className="p-3 rounded-2xl bg-[#ece8fd] text-[#4c1d95]">
               <p className="text-[10px] font-bold uppercase">Pipeline Aberto</p>
-              <p className="text-sm font-extrabold tabular-nums">{formatClientBRL(summary360.openPipeline)}</p>
+              <p className="text-sm font-extrabold tabular-nums">{maskCurrency(formatClientBRL(summary360.openPipeline))}</p>
             </div>
             <div className="p-3 rounded-2xl bg-[#f8f9fc] border border-[#eef0f6] text-[#18181b]">
               <p className="text-[10px] font-bold uppercase text-[#64748b]">Negócios</p>

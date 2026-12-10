@@ -8,6 +8,10 @@ import type { CalendarEvent } from "@/components/calendario/types";
 import { getEventLocalRange, toLocalDateKey } from "@/lib/calendar/layout";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import {
+  fetchSharedWhatsAppStatus,
+  subscribeWhatsAppStatus,
+} from "@/lib/whatsapp/status-store";
 
 const MONTHS_CAP = [
   "Janeiro",
@@ -97,18 +101,18 @@ export const DynamicCalendarPill: React.FC = () => {
     setEvents(loaded);
   }, []);
 
-  const loadWhatsappUnread = useCallback(async () => {
+  const loadWhatsappUnread = useCallback(async (force = false) => {
     if (typeof document !== "undefined" && document.hidden) return;
-    try {
-      const res = await fetch("/api/whatsapp/status");
-      if (res.ok) {
-        const data = await res.json();
-        setWhatsappUnread(Number(data.unreadTotal) || 0);
-      }
-    } catch {}
+    const st = await fetchSharedWhatsAppStatus(force);
+    if (st) {
+      setWhatsappUnread(Number(st.unreadTotal) || 0);
+    }
   }, []);
 
   useEffect(() => {
+    const unsubStatus = subscribeWhatsAppStatus((st) => {
+      setWhatsappUnread(Number(st.unreadTotal) || 0);
+    });
     void loadTodayEvents();
     void loadWhatsappUnread();
 
@@ -117,7 +121,7 @@ export const DynamicCalendarPill: React.FC = () => {
     }, 15000);
     const wppTimer = setInterval(() => {
       void loadWhatsappUnread();
-    }, 10000);
+    }, 15000);
     const clockTimer = setInterval(() => {
       setNow(new Date());
     }, 15000);
@@ -183,22 +187,23 @@ export const DynamicCalendarPill: React.FC = () => {
     } catch {}
   };
 
-  return () => {
-      clearInterval(eventsTimer);
-      clearInterval(wppTimer);
-      clearInterval(clockTimer);
-      window.removeEventListener("sumios:calendar-updated", onCustomRefresh);
-      window.removeEventListener("storage", onCustomRefresh);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-      if (channel) {
-        try {
-          const supabase = createSupabaseBrowserClient();
-          void supabase.removeChannel(channel);
-        } catch {}
-      }
-    };
-  }, [loadTodayEvents, loadWhatsappUnread, pathname, activeOrganizationId]);
+      return () => {
+        unsubStatus();
+        clearInterval(eventsTimer);
+        clearInterval(wppTimer);
+        clearInterval(clockTimer);
+        window.removeEventListener("sumios:calendar-updated", onCustomRefresh);
+        window.removeEventListener("storage", onCustomRefresh);
+        window.removeEventListener("focus", onFocusOrVisible);
+        document.removeEventListener("visibilitychange", onFocusOrVisible);
+        if (channel) {
+          try {
+            const supabase = createSupabaseBrowserClient();
+            void supabase.removeChannel(channel);
+          } catch {}
+        }
+      };
+    }, [loadTodayEvents, loadWhatsappUnread, activeOrganizationId]);
 
   const { currentEvent, nextEvent, upcomingCount } = useMemo(() => {
     const nowMs = now.getTime();

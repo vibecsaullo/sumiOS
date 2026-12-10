@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getActiveAccount,
   getConnectedAccounts,
-  DEFAULT_USER_ID,
   saveMockMessage,
 } from "@/lib/email/store";
 import { sendGmailMessage } from "@/lib/email/google";
@@ -16,11 +15,15 @@ import {
   updateThreadCrmInDb,
 } from "@/lib/email/repository";
 import { deleteGmailDraft } from "@/lib/email/google";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const body: SendEmailRequest & {
       fromAccount?: string;
       draftId?: string;

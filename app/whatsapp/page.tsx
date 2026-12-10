@@ -74,9 +74,17 @@ import {
   WhatsAppConnectionStatus,
   WhatsAppLabel,
 } from "@/lib/whatsapp/types";
+import dynamic from "next/dynamic";
 import type { Lead, Column } from "@/components/leads/types";
-import { LeadModal } from "@/components/leads/lead-modal";
-import { ConfirmModal } from "@/components/ui/confirm-modal";
+
+const LeadModal = dynamic(
+  () => import("@/components/leads/lead-modal").then((m) => m.LeadModal),
+  { ssr: false }
+);
+const ConfirmModal = dynamic(
+  () => import("@/components/ui/confirm-modal").then((m) => m.ConfirmModal),
+  { ssr: false }
+);
 
 const DEFAULT_LEADS_COLUMNS: Column[] = [
   { id: "chegou", title: "Chegou", subtitle: "Alguém te procurou", dotColor: "#6c63ff", order: 0 },
@@ -2078,11 +2086,9 @@ export default function WhatsAppPage() {
       }
     };
     window.addEventListener("focus", onFocus);
-    window.addEventListener("storage", loadLeadsFromStorage);
     window.addEventListener("sumios:data-sync", onSync);
     return () => {
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener("storage", loadLeadsFromStorage);
       window.removeEventListener("sumios:data-sync", onSync);
     };
   }, [loadLeadsFromStorage, loadLeadsFromServer]);
@@ -2136,6 +2142,7 @@ export default function WhatsAppPage() {
       const colObj = leadsColumns.find((c) => c.id === columnId);
 
       if (activeChatLead) {
+        const prevLeads = leadsData;
         const updated = leadsData.map((l) =>
           l.id === activeChatLead.id
             ? {
@@ -2159,12 +2166,22 @@ export default function WhatsAppPage() {
             columnTitle: colObj?.title || columnId,
           }),
         })
-          .catch(() => {})
+          .then(async (res) => {
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json?.ok) {
+              persistLeads(prevLeads);
+              console.error("Erro ao mover lead no WhatsApp:", json?.error || res.statusText);
+            }
+          })
+          .catch(() => {
+            persistLeads(prevLeads);
+          })
           .finally(() => {
             inFlightLeadMutationsRef.current = Math.max(0, inFlightLeadMutationsRef.current - 1);
             lastLeadMutationAtRef.current = Date.now();
           });
       } else {
+        const prevLeads = leadsData;
         const newLead: Lead = {
           id: `lead-${Date.now()}`,
           title: `Atendimento · ${contactName}`,
@@ -2187,7 +2204,16 @@ export default function WhatsAppPage() {
             columnTitle: colObj?.title || columnId,
           }),
         })
-          .catch(() => {})
+          .then(async (res) => {
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json?.ok) {
+              persistLeads(prevLeads);
+              console.error("Erro ao criar lead pelo WhatsApp:", json?.error || res.statusText);
+            }
+          })
+          .catch(() => {
+            persistLeads(prevLeads);
+          })
           .finally(() => {
             inFlightLeadMutationsRef.current = Math.max(0, inFlightLeadMutationsRef.current - 1);
             lastLeadMutationAtRef.current = Date.now();
@@ -2206,6 +2232,7 @@ export default function WhatsAppPage() {
 
       if (!targetLeadId) {
         if (!activeChatLead) return;
+        const prevLeads = leadsData;
         const previousId = activeChatLead.id;
         setAssigningLeadId(previousId);
         const updated = leadsData.map((l) =>
@@ -2213,7 +2240,7 @@ export default function WhatsAppPage() {
         );
         persistLeads(updated);
         try {
-          await fetch("/api/leads", {
+          const res = await fetch("/api/leads", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -2222,11 +2249,15 @@ export default function WhatsAppPage() {
               whatsappChatId: null,
             }),
           });
-        } catch {}
+          if (!res.ok) persistLeads(prevLeads);
+        } catch {
+          persistLeads(prevLeads);
+        }
         setAssigningLeadId(null);
         return;
       }
 
+      const prevLeads = leadsData;
       setAssigningLeadId(targetLeadId);
       const updated = leadsData.map((l) => {
         if (l.id === targetLeadId) {
@@ -2247,7 +2278,7 @@ export default function WhatsAppPage() {
       setAssignLeadSearch("");
 
       try {
-        await fetch("/api/leads", {
+        const res = await fetch("/api/leads", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -2257,7 +2288,10 @@ export default function WhatsAppPage() {
             phone: contactPhone,
           }),
         });
-      } catch {}
+        if (!res.ok) persistLeads(prevLeads);
+      } catch {
+        persistLeads(prevLeads);
+      }
       setAssigningLeadId(null);
     },
     [activeChatId, activeChatLead, chats, leadsData, persistLeads]
@@ -2271,6 +2305,7 @@ export default function WhatsAppPage() {
       const colObj = leadsColumns.find((c) => c.id === payload.columnId);
       const incomingVal = Number(payload.value);
 
+      const prevLeads = leadsData;
       let leadToPersist: Lead;
       if (payload.id) {
         const existingLead = leadsData.find((l) => l.id === payload.id);
@@ -2325,9 +2360,11 @@ export default function WhatsAppPage() {
         });
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.ok) {
+          persistLeads(prevLeads);
           console.error("Erro ao salvar lead pelo WhatsApp:", json?.error || res.statusText);
         }
       } catch (err) {
+        persistLeads(prevLeads);
         console.error("Erro de rede ao salvar lead pelo WhatsApp:", err);
       } finally {
         inFlightLeadMutationsRef.current = Math.max(0, inFlightLeadMutationsRef.current - 1);
@@ -2339,9 +2376,20 @@ export default function WhatsAppPage() {
 
   const handleDeleteLeadFromWhatsApp = useCallback(
     (id: string) => {
+      const prevLeads = leadsData;
       persistLeads(leadsData.filter((l) => l.id !== id));
       setShowLeadModal(false);
-      fetch(`/api/leads?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+      fetch(`/api/leads?id=${encodeURIComponent(id)}`, { method: "DELETE" })
+        .then(async (res) => {
+          const json = await res.json().catch(() => null);
+          if (!res.ok || !json?.ok) {
+            persistLeads(prevLeads);
+            console.error("Erro ao excluir lead pelo WhatsApp:", json?.error || res.statusText);
+          }
+        })
+        .catch(() => {
+          persistLeads(prevLeads);
+        });
     },
     [leadsData, persistLeads]
   );
@@ -4791,7 +4839,7 @@ export default function WhatsAppPage() {
               >
                 <span className="relative flex h-2.5 w-2.5">
                   <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                    className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${
                       isReconnecting ? "bg-amber-400" : "bg-[#4ade80]"
                     }`}
                   />
@@ -4842,7 +4890,7 @@ export default function WhatsAppPage() {
                 </h1>
                 <span
                   className={`w-2.5 h-2.5 rounded-full ${
-                    isReconnecting ? "bg-amber-400 animate-ping" : "bg-[#16a34a]"
+                    isReconnecting ? "bg-amber-400" : "bg-[#16a34a]"
                   }`}
                 />
               </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { ClientItem } from "@/components/clientes/types";
 import {
@@ -32,6 +32,9 @@ import { ScrollReveal } from "@/components/motion";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { SlidingSegmentedControl } from "@/components/motion";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { getOrgSwrCache, setOrgSwrCache } from "@/lib/cache/org-swr-cache";
 import { Input } from "@/components/ui/input";
 import { PillDropdown } from "@/components/ui/dropdown";
 import { SelectPill } from "@/components/ui/select-pill";
@@ -46,9 +49,20 @@ import {
   getLocalDateStr,
   formatBRL,
 } from "@/components/estudio/types";
-import { ProjectModal } from "@/components/estudio/project-modal";
-import { TemplatesModal } from "@/components/estudio/templates-modal";
-import { SendClientModal } from "@/components/estudio/send-client-modal";
+import dynamic from "next/dynamic";
+
+const ProjectModal = dynamic(
+  () => import("@/components/estudio/project-modal").then((m) => m.ProjectModal),
+  { ssr: false }
+);
+const TemplatesModal = dynamic(
+  () => import("@/components/estudio/templates-modal").then((m) => m.TemplatesModal),
+  { ssr: false }
+);
+const SendClientModal = dynamic(
+  () => import("@/components/estudio/send-client-modal").then((m) => m.SendClientModal),
+  { ssr: false }
+);
 
 const STORAGE_KEY = "@sumios:studio-projects-v2";
 
@@ -57,8 +71,15 @@ function buildDefaultProjects(): StudioProject[] {
 }
 
 export default function EstudioPage() {
-  const [projects, setProjects] = useState<StudioProject[]>(() => buildDefaultProjects());
+  const { maskCurrency } = usePrivacy();
+  const { activeOrganizationId } = useAuthProfile();
+  const [projects, setProjects] = useState<StudioProject[]>(
+    () => getOrgSwrCache<StudioProject[]>(activeOrganizationId, "estudio_projects") || buildDefaultProjects()
+  );
   const [hasLoaded, setHasLoaded] = useState(false);
+  const inFlightMutationsRef = useRef(0);
+  const lastMutationAtRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
 
   const [viewMode, setViewMode] = useState<"cards" | "quadro" | "lista" | "linha">("cards");
   const [activeStageTab, setActiveStageTab] = useState<"all" | StudioColumnId>("all");
@@ -123,13 +144,24 @@ export default function EstudioPage() {
 
   const loadServerProjects = async (trashMode = showTrash) => {
     try {
+      if (loadAbortRef.current) {
+        loadAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
       const qs = new URLSearchParams();
       if (searchQuery.trim()) qs.set("q", searchQuery.trim());
       if (trashMode) qs.set("trash", "1");
-      const res = await fetch(`/api/projetos?${qs.toString()}`, { cache: "no-store" });
+      const res = await fetch(`/api/projetos?${qs.toString()}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data.projects) && (data.projects.length > 0 || trashMode)) {
+      if (inFlightMutationsRef.current > 0 || Date.now() - lastMutationAtRef.current < 3000) {
+        return;
+      }
+      if (Array.isArray(data.projects)) {
         let localList: StudioProject[] = [];
         try {
           const rawLocal = localStorage.getItem(STORAGE_KEY);
@@ -181,20 +213,10 @@ export default function EstudioPage() {
           };
         });
 
-        const serverIds = new Set(mapped.map((m) => m.id));
-        const serverLeadIds = new Set(
-          mapped.map((m) => m.sourceLeadId).filter(Boolean) as string[]
-        );
-        const unsyncedLocal = trashMode
-          ? []
-          : localList.filter(
-              (lp) =>
-                !isUuid(lp.id) &&
-                !serverIds.has(lp.id) &&
-                !(lp.sourceLeadId && serverLeadIds.has(lp.sourceLeadId))
-            );
-
-        setProjects([...unsyncedLocal, ...mapped]);
+        setProjects(mapped);
+        if (!trashMode && !searchQuery.trim()) {
+          setOrgSwrCache(activeOrganizationId, "estudio_projects", mapped);
+        }
       }
     } catch {}
   };
@@ -231,8 +253,10 @@ export default function EstudioPage() {
     }
   };
 
-  const handleBulkPaymentProjects = (paymentStatus: "pago" | "pendente") => {
+  const handleBulkPaymentProjects = async (paymentStatus: "pago" | "pendente") => {
+    const prevSnapshot = projects;
     const now = new Date().toISOString();
+    const targetProjects = projects.filter((p) => selectedProjectIds.includes(p.id));
     setProjects((prev) =>
       prev.map((p) =>
         selectedProjectIds.includes(p.id)
@@ -246,6 +270,29 @@ export default function EstudioPage() {
       )
     );
     setSelectedProjectIds([]);
+
+    const dbTargets = targetProjects.filter((p) => isUuid(p.id));
+    if (dbTargets.length > 0) {
+      try {
+        const results = await Promise.all(
+          dbTargets.map((p) =>
+            fetch(`/api/projetos/${p.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                paymentStatus,
+                paidAmount: paymentStatus === "pago" ? p.amount : 0,
+              }),
+            })
+          )
+        );
+        if (results.some((r) => !r.ok)) {
+          setProjects(prevSnapshot);
+        }
+      } catch {
+        setProjects(prevSnapshot);
+      }
+    }
   };
 
   const handleBulkDeleteProjects = async () => {
@@ -257,20 +304,41 @@ export default function EstudioPage() {
     if (!ok) return;
     const prevSnapshot = projects;
     const targetIds = [...selectedProjectIds];
-    setProjects((prev) => prev.filter((p) => !targetIds.includes(p.id)));
+    const nextList = projects.filter((p) => !targetIds.includes(p.id));
+    setProjects(nextList);
     setSelectedProjectIds([]);
 
     const dbIds = targetIds.filter(isUuid);
     if (dbIds.length > 0) {
+      inFlightMutationsRef.current += 1;
+      lastMutationAtRef.current = Date.now();
       try {
-        const res = await fetch("/api/projetos/bulk", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectIds: dbIds, action: { type: "soft_delete" } }),
-        });
-        if (!res.ok) setProjects(prevSnapshot);
+        if (showTrash) {
+          const results = await Promise.all(
+            dbIds.map((id) => fetch(`/api/projetos/${id}?permanent=1`, { method: "DELETE" }))
+          );
+          if (results.some((r) => !r.ok)) {
+            setProjects(prevSnapshot);
+            setClientToast("Erro ao excluir permanentemente um ou mais projetos.");
+          }
+        } else {
+          const res = await fetch("/api/projetos/bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectIds: dbIds, action: { type: "soft_delete" } }),
+          });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => null);
+            setProjects(prevSnapshot);
+            setClientToast(errJson?.error || "Erro ao mover projetos para a Lixeira.");
+          }
+        }
       } catch {
         setProjects(prevSnapshot);
+        setClientToast("Erro de rede ao excluir projetos.");
+      } finally {
+        inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+        lastMutationAtRef.current = Date.now();
       }
     }
   };
@@ -425,7 +493,7 @@ export default function EstudioPage() {
       );
       if (typeof BroadcastChannel !== "undefined") {
         const ch = new BroadcastChannel("sumios-data-sync");
-        ch.postMessage({ scope: "projects", ts: Date.now() });
+        ch.postMessage({ scope: "projects", source: "estudio-page", ts: Date.now() });
         ch.close();
       }
     } catch {}
@@ -435,20 +503,14 @@ export default function EstudioPage() {
     const syncFromExternal = (ev?: Event) => {
       const detail = (ev as CustomEvent | undefined)?.detail;
       if (detail?.source === "estudio-page") return;
+      if (inFlightMutationsRef.current > 0 || Date.now() - lastMutationAtRef.current < 3000) {
+        return;
+      }
       if (ev instanceof StorageEvent && ev.key && ev.key !== STORAGE_KEY && ev.key !== "@sumios:clients-v2") {
         return;
       }
       const scope = detail?.scope;
       if (!scope || scope === "bootstrap" || scope === "projects" || scope === "leads") {
-        try {
-          const saved = localStorage.getItem(STORAGE_KEY);
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            if (Array.isArray(parsed)) {
-              setProjects(parsed.map(normalizeLocalProject));
-            }
-          }
-        } catch {}
         void loadServerProjects();
       }
       if (!scope || scope === "bootstrap" || scope === "clients") {
@@ -581,6 +643,7 @@ export default function EstudioPage() {
   ) => {
     const nowIso = new Date().toISOString();
     if (editingProject) {
+      const prevSnapshot = projects;
       setProjects((prev) =>
         prev.map((p) =>
           p.id === editingProject.id
@@ -590,26 +653,29 @@ export default function EstudioPage() {
       );
       if (isUuid(editingProject.id)) {
         const totalCents = Math.round(Number(data.amount || 0) * 100);
-        fetch(`/api/projetos/${editingProject.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: data.title,
-            clientName: data.clientName,
-            stageId: data.columnId,
-            projectType: data.projectType,
-            amount: data.amount,
-            total_cents: totalCents,
-            contractValueCents: totalCents,
-            paidAmount: data.paidAmount,
-            paymentStatus: data.paymentStatus,
-            dueDate: data.dueDate,
-            startDate: data.startDate,
-            notes: data.notes,
-          }),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((res) => {
+        try {
+          const r = await fetch(`/api/projetos/${editingProject.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: data.title,
+              clientName: data.clientName,
+              stageId: data.columnId,
+              projectType: data.projectType,
+              amount: data.amount,
+              total_cents: totalCents,
+              contractValueCents: totalCents,
+              paidAmount: data.paidAmount,
+              paymentStatus: data.paymentStatus,
+              dueDate: data.dueDate,
+              startDate: data.startDate,
+              notes: data.notes,
+            }),
+          });
+          if (!r.ok) {
+            setProjects(prevSnapshot);
+          } else {
+            const res = await r.json().catch(() => null);
             if (res?.project) {
               const serverAmount = resolveProjectAmount(res.project);
               setProjects((prev) =>
@@ -629,8 +695,10 @@ export default function EstudioPage() {
                 )
               );
             }
-          })
-          .catch(() => null);
+          }
+        } catch {
+          setProjects(prevSnapshot);
+        }
       }
 
       // Sincroniza alterações com a aba Leads (@sumios:leads-data-v2) se o card existir lá
@@ -768,7 +836,11 @@ export default function EstudioPage() {
     }
   };
 
-  const handleToggleDeliverable = (projectId: string, deliverableId: string) => {
+  const handleToggleDeliverable = async (projectId: string, deliverableId: string) => {
+    const prevSnapshot = projects;
+    const targetProject = projects.find((p) => p.id === projectId);
+    const targetDel = targetProject?.deliverables.find((d) => d.id === deliverableId);
+    const nextDone = targetDel ? !targetDel.done : true;
     const nowIso = new Date().toISOString();
     setProjects((prev) =>
       prev.map((p) => {
@@ -777,25 +849,56 @@ export default function EstudioPage() {
           ...p,
           updatedAt: nowIso,
           deliverables: p.deliverables.map((d) =>
-            d.id === deliverableId ? { ...d, done: !d.done } : d
+            d.id === deliverableId ? { ...d, done: nextDone } : d
           ),
         };
       })
     );
+
+    if (isUuid(projectId) && isUuid(deliverableId)) {
+      try {
+        const res = await fetch(`/api/projetos/${projectId}/deliverables`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deliverableId, completed: nextDone }),
+        });
+        if (!res.ok) setProjects(prevSnapshot);
+      } catch {
+        setProjects(prevSnapshot);
+      }
+    }
   };
 
   const confirmDelete = async () => {
     if (!deleteConfirm) return;
     const idToDelete = deleteConfirm.id;
     const prevSnapshot = projects;
-    setProjects((prev) => prev.filter((p) => p.id !== idToDelete));
+    const nextList = projects.filter((p) => p.id !== idToDelete);
+    setProjects(nextList);
     setDeleteConfirm(null);
     if (isUuid(idToDelete)) {
+      inFlightMutationsRef.current += 1;
+      lastMutationAtRef.current = Date.now();
       try {
-        const res = await fetch(`/api/projetos/${idToDelete}`, { method: "DELETE" });
-        if (!res.ok) setProjects(prevSnapshot);
+        const res = await fetch(
+          `/api/projetos/${idToDelete}${showTrash ? "?permanent=1" : ""}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => null);
+          setProjects(prevSnapshot);
+          setClientToast(errJson?.error || "Não foi possível excluir o projeto no banco.");
+        } else {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
+          } catch {}
+        }
       } catch {
         setProjects(prevSnapshot);
+        setClientToast("Erro de rede ao excluir projeto.");
+      } finally {
+        inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
+        lastMutationAtRef.current = Date.now();
       }
     }
   };
@@ -1077,7 +1180,7 @@ export default function EstudioPage() {
                               <span>Tipo · Valor</span>
                             </div>
                             <p className="text-xs font-extrabold text-[#18181b] mt-1 truncate">
-                              {PROJECT_TYPE_LABELS[project.projectType]} · {formatBRL(project.amount)}
+                              {PROJECT_TYPE_LABELS[project.projectType]} · {maskCurrency(formatBRL(project.amount))}
                             </p>
                           </div>
                           <div className="bg-[#f8f9fc] border border-[#eef0f6] rounded-2xl px-3 py-2.5">
@@ -1209,7 +1312,7 @@ export default function EstudioPage() {
                   <p className="truncate">{column.subtitle}</p>
                   {colTotalValue > 0 && (
                     <span className="font-bold text-[11px] text-[#475569] shrink-0 ml-1 tabular-nums">
-                      {formatBRL(colTotalValue)}
+                      {maskCurrency(formatBRL(colTotalValue))}
                     </span>
                   )}
                 </div>
@@ -1346,7 +1449,7 @@ export default function EstudioPage() {
                             <div className="flex items-center gap-1 shrink-0">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/85 text-[#14532d] font-extrabold tabular-nums">
                                 <Paperclip className="w-3 h-3" />
-                                <span>{formatBRL(card.amount)}</span>
+                                <span>{maskCurrency(formatBRL(card.amount))}</span>
                               </span>
                               <button
                                 type="button"
@@ -1510,7 +1613,7 @@ export default function EstudioPage() {
                         </td>
                         <td className="px-4 py-4">
                           <div className="font-extrabold text-[#18181b]">
-                            {formatBRL(p.amount)}
+                            {maskCurrency(formatBRL(p.amount))}
                           </div>
                           <span
                             className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${payMeta.badgeClass}`}
@@ -1598,7 +1701,7 @@ export default function EstudioPage() {
 
                           <div className="text-right shrink-0">
                             <span className="text-xs font-extrabold text-[#18181b] block">
-                              {formatBRL(p.amount)}
+                              {maskCurrency(formatBRL(p.amount))}
                             </span>
                             <span className="text-[11px] text-[#64748b] flex items-center justify-end gap-1 mt-0.5">
                               <span>{formatShortDate(p.startDate)}</span>

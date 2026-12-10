@@ -13,11 +13,13 @@ import { FinancePeriodCalendar, DateRange } from "./finance-period-calendar";
 import type { Invoice } from "@/components/financeiro/types";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { formatYmdInTz, getCurrentYmInTz, getTodayYmdInTz, shiftYmdDays } from "@/lib/date/timezone";
 
 export interface FinanceBentoData {
   targetMonth: string;
   financeMode: "month" | "6m";
   closedRevenueCents: number;
+  monthReceivedCents?: number;
   closedDelta: { pct: number | null; label: string; isNew: boolean };
   monthlyGoalCents: number;
   openPipelineCents: number;
@@ -181,16 +183,25 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
   };
 
   const closedCents = data?.closedRevenueCents ?? 0;
+  const serverMonthReceivedCents = data?.monthReceivedCents ?? closedCents;
   const monthReceivedCents = useMemo(() => {
-    if (!invoices || invoices.length === 0) return closedCents;
-    return invoices
+    const isReceivedStatus = (st?: string) =>
+      st === "received" || st === "pago" || st === "paid";
+    const fromInvoices = (invoices || [])
       .filter((inv) => {
-        if ((inv.kind || "income") !== "income" || inv.status !== "received") return false;
-        const d = (inv.receivedAt || inv.dueDate || "").slice(0, 7);
-        return d === targetYearMonth;
+        if ((inv.kind || "income") !== "income" || !isReceivedStatus(inv.status)) return false;
+        const raw = inv.receivedAt || inv.dueDate || "";
+        const ymd = raw.length > 10 ? formatYmdInTz(raw) : raw.slice(0, 10);
+        if (selectedRange) {
+          return ymd >= selectedRange.start && ymd <= selectedRange.end;
+        }
+        return ymd.slice(0, 7) === targetYearMonth;
       })
       .reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0);
-  }, [invoices, targetYearMonth, closedCents]);
+
+    if (selectedRange) return fromInvoices;
+    return Math.max(fromInvoices, serverMonthReceivedCents, closedCents);
+  }, [invoices, targetYearMonth, selectedRange, closedCents, serverMonthReceivedCents]);
   const goalCents = data?.monthlyGoalCents ?? 0;
   const goalPct = goalCents > 0 ? Math.round((monthReceivedCents / goalCents) * 100) : 0;
   const goalBarPct = Math.max(4, Math.min(100, goalPct));
@@ -199,10 +210,14 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
     // Se houver lançamentos no Financeiro (invoices), calcula entrada (recebidos) e saída (despesas) reais
     if (invoices && invoices.length > 0) {
       const getInvDate = (inv: Invoice): string => {
-        if (inv.status === "received" && inv.receivedAt) return inv.receivedAt.slice(0, 10);
-        return (inv.dueDate || "").slice(0, 10);
+        const raw =
+          inv.status === "received" && inv.receivedAt
+            ? inv.receivedAt
+            : inv.dueDate || "";
+        return raw.length > 10 ? formatYmdInTz(raw) : raw.slice(0, 10);
       };
-      const isPaidOrReceived = (inv: Invoice) => inv.status === "received";
+      const isPaidOrReceived = (inv: Invoice) =>
+        inv.status === "received" || (inv.status as string) === "pago" || (inv.status as string) === "paid";
 
       if (financeMode === "6m") {
         const buckets: FinanceBentoData["series"] = [];
@@ -210,12 +225,20 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
           const dt = new Date(Date.UTC(yNum, (mNum || 1) - 1 - i, 1));
           const ym = dt.toISOString().slice(0, 7);
           const mLabel = `${String(dt.getUTCMonth() + 1).padStart(2, "0")}/${String(dt.getUTCFullYear()).slice(-2)}`;
-          const inItems = invoices.filter(
-            (inv) => (inv.kind || "income") === "income" && isPaidOrReceived(inv) && getInvDate(inv).startsWith(ym)
-          );
-          const outItems = invoices.filter(
-            (inv) => inv.kind === "expense" && isPaidOrReceived(inv) && getInvDate(inv).startsWith(ym)
-          );
+          const inItems = invoices.filter((inv) => {
+            const d = getInvDate(inv);
+            const inRange = selectedRange
+              ? d >= selectedRange.start && d <= selectedRange.end && d.startsWith(ym)
+              : d.startsWith(ym);
+            return (inv.kind || "income") === "income" && isPaidOrReceived(inv) && inRange;
+          });
+          const outItems = invoices.filter((inv) => {
+            const d = getInvDate(inv);
+            const inRange = selectedRange
+              ? d >= selectedRange.start && d <= selectedRange.end && d.startsWith(ym)
+              : d.startsWith(ym);
+            return inv.kind === "expense" && isPaidOrReceived(inv) && inRange;
+          });
           buckets.push({
             key: ym,
             label: mLabel,
@@ -228,27 +251,86 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
         return buckets;
       }
 
-      const todayNow = new Date();
-      const todayYmd = `${todayNow.getFullYear()}-${String(todayNow.getMonth() + 1).padStart(2, "0")}-${String(todayNow.getDate()).padStart(2, "0")}`;
+      if (selectedRange) {
+        const startMs = new Date(`${selectedRange.start}T12:00:00Z`).getTime();
+        const endMs = new Date(`${selectedRange.end}T12:00:00Z`).getTime();
+        const diffDays = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+        const dailyBuckets: FinanceBentoData["series"] = [];
+
+        if (diffDays <= 6) {
+          for (let i = 0; i < diffDays; i += 1) {
+            const dStr = shiftYmdDays(selectedRange.start, i);
+            const [, dm, dd] = dStr.split("-");
+            const label = `${dd}/${dm}`;
+            const inItems = invoices.filter(
+              (inv) => (inv.kind || "income") === "income" && isPaidOrReceived(inv) && getInvDate(inv) === dStr
+            );
+            const outItems = invoices.filter(
+              (inv) => inv.kind === "expense" && isPaidOrReceived(inv) && getInvDate(inv) === dStr
+            );
+            dailyBuckets.push({
+              key: dStr,
+              label,
+              wonCents: inItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
+              wonCount: inItems.length,
+              lostCents: outItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
+              lostCount: outItems.length,
+            });
+          }
+        } else {
+          const bucketCount = 6;
+          for (let bIdx = 0; bIdx < bucketCount; bIdx += 1) {
+            const offsetStart = Math.floor((bIdx * diffDays) / bucketCount);
+            const offsetEnd = Math.floor(((bIdx + 1) * diffDays) / bucketCount) - 1;
+            const bStart = shiftYmdDays(selectedRange.start, offsetStart);
+            const bEnd = shiftYmdDays(selectedRange.start, Math.max(offsetStart, offsetEnd));
+            const [, sm, sd] = bStart.split("-");
+            const [, em, ed] = bEnd.split("-");
+            const label = bStart === bEnd ? `${ed}/${em}` : `${sd}-${ed}/${em}`;
+            const inItems = invoices.filter((inv) => {
+              const d = getInvDate(inv);
+              return (inv.kind || "income") === "income" && isPaidOrReceived(inv) && d >= bStart && d <= bEnd;
+            });
+            const outItems = invoices.filter((inv) => {
+              const d = getInvDate(inv);
+              return inv.kind === "expense" && isPaidOrReceived(inv) && d >= bStart && d <= bEnd;
+            });
+            dailyBuckets.push({
+              key: `${bStart}_${bEnd}`,
+              label,
+              wonCents: inItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
+              wonCount: inItems.length,
+              lostCents: outItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
+              lostCount: outItems.length,
+            });
+          }
+        }
+        return dailyBuckets;
+      }
+
+      const todayYmd = getTodayYmdInTz();
       const currentYm = todayYmd.slice(0, 7);
 
       if (targetYearMonth === currentYm) {
+        const serverByKey = new Map((data?.series || []).map((b) => [b.key, b]));
         const dailyBuckets: FinanceBentoData["series"] = [];
         for (let offset = 5; offset >= 0; offset -= 1) {
-          const dt = new Date(todayNow.getFullYear(), todayNow.getMonth(), todayNow.getDate() - offset);
-          const dStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-          const label = `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`;
+          const dStr = shiftYmdDays(todayYmd, -offset);
+          const [, dm, dd] = dStr.split("-");
+          const label = `${dd}/${dm}`;
           const inItems = invoices.filter(
             (inv) => (inv.kind || "income") === "income" && isPaidOrReceived(inv) && getInvDate(inv) === dStr
           );
           const outItems = invoices.filter(
             (inv) => inv.kind === "expense" && isPaidOrReceived(inv) && getInvDate(inv) === dStr
           );
+          const localWonCents = inItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0);
+          const serverBucket = serverByKey.get(dStr);
           dailyBuckets.push({
             key: dStr,
             label,
-            wonCents: inItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
-            wonCount: inItems.length,
+            wonCents: Math.max(localWonCents, serverBucket?.wonCents ?? 0),
+            wonCount: Math.max(inItems.length, serverBucket?.wonCount ?? 0),
             lostCents: outItems.reduce((s, inv) => s + Math.round((Number(inv.amount) || 0) * 100), 0),
             lostCount: outItems.length,
           });
@@ -271,16 +353,12 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
         const label = `${String(endD).padStart(2, "0")}/${String(mNum || 1).padStart(2, "0")}`;
         const inItems = invoices.filter((inv) => {
           const d = getInvDate(inv);
-          const inRange = selectedRange
-            ? d >= selectedRange.start && d <= selectedRange.end && d >= startStr && d <= endStr
-            : d >= startStr && d <= endStr;
+          const inRange = d >= startStr && d <= endStr;
           return (inv.kind || "income") === "income" && isPaidOrReceived(inv) && inRange;
         });
         const outItems = invoices.filter((inv) => {
           const d = getInvDate(inv);
-          const inRange = selectedRange
-            ? d >= selectedRange.start && d <= selectedRange.end && d >= startStr && d <= endStr
-            : d >= startStr && d <= endStr;
+          const inRange = d >= startStr && d <= endStr;
           return inv.kind === "expense" && isPaidOrReceived(inv) && inRange;
         });
         return {
@@ -297,11 +375,12 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
   }, [invoices, financeMode, targetYearMonth, yNum, mNum, selectedRange, data?.series]);
 
   const totalSeriesWonCents = series.reduce((s, b) => s + b.wonCents, 0);
-  const bigChartValueCents = totalSeriesWonCents;
+  const bigChartValueCents =
+    financeMode === "month" ? monthReceivedCents : totalSeriesWonCents;
 
   // A receber ligado diretamente à área "A receber" do Financeiro
   const localFinanceReceivables = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayYmdInTz();
     const openIncomes = (invoices || []).filter(
       (inv) => (inv.kind || "income") === "income" && inv.status !== "received"
     );
@@ -646,7 +725,10 @@ export const FinanceBento: React.FC<FinanceBentoProps> = ({
               ))}
             </div>
 
-            <div className="relative z-10 grid grid-cols-6 gap-2 sm:gap-3 items-end h-[152px]">
+            <div
+              className="relative z-10 grid gap-2 sm:gap-3 items-end h-[152px]"
+              style={{ gridTemplateColumns: `repeat(${Math.max(1, series.length)}, minmax(0, 1fr))` }}
+            >
               {series.map((b, idx) => {
                 const wonH = showWon ? Math.round((b.wonCents / maxCents) * 100) : 0;
                 const lostH = showLost ? Math.round((b.lostCents / maxCents) * 100) : 0;

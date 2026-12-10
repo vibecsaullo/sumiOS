@@ -37,15 +37,48 @@ export function isRoleAllowed(role: string | LegacyOrCurrentRole, allowed: Legac
 export async function ensureDefaultOrganizationForUser(
   admin: SupabaseClient,
   userId: string
-): Promise<{ organizationId: string; role: OrgRole } | null> {
+): Promise<{
+  organizationId: string;
+  role: OrgRole;
+  allowedModules: ModulePermissions;
+  dataScope: "all" | "own";
+} | null> {
   try {
-    const { data: existingMember, error: memberErr } = await admin
+    let existingMember: {
+      organization_id: string;
+      role: string;
+      status?: string | null;
+      allowed_modules?: Partial<Record<ModuleKey, unknown>> | null;
+      data_scope?: string | null;
+    } | null = null;
+    let memberErr: any = null;
+
+    const resFull = await admin
       .from("organization_members")
-      .select("organization_id, role, status")
+      .select("organization_id, role, status, allowed_modules, data_scope")
       .eq("user_id", userId)
       .order("created_at", { ascending: true })
       .limit(1)
       .maybeSingle();
+
+    if (
+      resFull.error?.message?.includes("allowed_modules") ||
+      resFull.error?.message?.includes("status") ||
+      resFull.error?.message?.includes("data_scope")
+    ) {
+      const resLegacy = await admin
+        .from("organization_members")
+        .select("organization_id, role")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      existingMember = resLegacy.data;
+      memberErr = resLegacy.error;
+    } else {
+      existingMember = resFull.data;
+      memberErr = resFull.error;
+    }
 
     if (memberErr) {
       // Tabela ainda não migrada no Supabase
@@ -56,9 +89,17 @@ export async function ensureDefaultOrganizationForUser(
       if (existingMember.status === "suspended") {
         return null;
       }
+      const normalizedRole = normalizeOrgRole(existingMember.role);
+      const allowedModules = resolveAllowedModules(normalizedRole, existingMember.allowed_modules);
+      const dataScope: "all" | "own" =
+        normalizedRole !== "owner" && normalizedRole !== "admin" && existingMember.data_scope === "own"
+          ? "own"
+          : "all";
       return {
         organizationId: existingMember.organization_id,
-        role: existingMember.role as OrgRole,
+        role: normalizedRole,
+        allowedModules,
+        dataScope,
       };
     }
 
@@ -105,7 +146,12 @@ export async function ensureDefaultOrganizationForUser(
       .update({ default_organization_id: orgRow.id })
       .eq("id", userId);
 
-    return { organizationId: orgRow.id, role: "owner" };
+    return {
+      organizationId: orgRow.id,
+      role: "owner",
+      allowedModules: resolveAllowedModules("owner", null),
+      dataScope: "all",
+    };
   } catch {
     return null;
   }
@@ -248,9 +294,36 @@ export async function requireOrgContext(
       userId,
       organizationId: fallback.organizationId,
       role: fallback.role,
-      allowedModules: resolveAllowedModules(fallback.role, null),
-      dataScope: "all",
+      allowedModules: fallback.allowedModules,
+      dataScope: fallback.dataScope,
       admin,
     },
   };
+}
+
+export function checkModulePermission(
+  ctx: OrgContext,
+  module: ModuleKey
+): { ok: true } | { ok: false; status: number; error: string } {
+  if (ctx.role === "owner") return { ok: true };
+  if (ctx.allowedModules?.[module]) return { ok: true };
+  return {
+    ok: false,
+    status: 403,
+    error: `Sem permissão para acessar o módulo "${module}"`,
+  };
+}
+
+export async function requireModuleOrgContext(
+  module: ModuleKey,
+  allowedRoles: LegacyOrCurrentRole[] = ALL_ORG_ROLES
+): Promise<
+  | { ok: true; ctx: OrgContext }
+  | { ok: false; status: number; error: string }
+> {
+  const auth = await requireOrgContext(allowedRoles);
+  if (!auth.ok) return auth;
+  const perm = checkModulePermission(auth.ctx, module);
+  if (!perm.ok) return perm;
+  return auth;
 }

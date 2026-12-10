@@ -25,7 +25,10 @@ export async function GET(request: Request) {
       searchParams.get("mode") === "last30" ? "last30" : "month";
     const year = Number(searchParams.get("year") ?? now.getFullYear());
     const month = Number(searchParams.get("month") ?? now.getMonth());
-    const ownerId = searchParams.get("ownerId") || "all";
+    const ownerId =
+      auth.ctx.dataScope === "own"
+        ? auth.ctx.userId
+        : searchParams.get("ownerId") || "all";
     const funnel = searchParams.get("funnel") || "all";
     const channel = searchParams.get("channel") || "all";
 
@@ -66,7 +69,10 @@ export async function POST(request: Request) {
     const mode: ReportPeriodMode = body?.mode === "last30" ? "last30" : "month";
     const year = Number(body?.year ?? now.getFullYear());
     const month = Number(body?.month ?? now.getMonth());
-    const ownerId = String(body?.ownerId || "all");
+    const ownerId =
+      auth.ctx.dataScope === "own"
+        ? auth.ctx.userId
+        : String(body?.ownerId || "all");
     const funnel = String(body?.funnel || "all");
     const channel = String(body?.channel || "all");
 

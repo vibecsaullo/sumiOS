@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, DM_Sans, Caveat } from "next/font/google";
+import { Plus_Jakarta_Sans, DM_Sans, Caveat, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/layout/app-shell";
 import { AuthWorkspaceProvider } from "@/components/auth/auth-workspace-provider";
@@ -8,15 +8,22 @@ import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  weight: ["500", "600", "700", "800"],
   variable: "--font-display",
   display: "swap",
 });
 
 const dmSans = DM_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-mono",
   display: "swap",
 });
 
@@ -41,17 +48,9 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`${plusJakartaSans.variable} ${dmSans.variable} ${caveat.variable} dark`}
+      className={`${plusJakartaSans.variable} ${dmSans.variable} ${jetbrainsMono.variable} ${caveat.variable}`}
     >
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap"
-          rel="stylesheet"
-        />
-      </head>
-      <body className="bg-canvas text-white min-h-dvh overflow-x-hidden antialiased selection:bg-[#7c5cfc]/30 selection:text-white">
+      <body className="bg-[#f8f9fc] text-[#18181b] min-h-dvh overflow-x-hidden antialiased selection:bg-[#7c5cfc]/30 selection:text-white">
         <AuthWorkspaceProvider>
           <PrivacyProvider>
             <ConfirmProvider>

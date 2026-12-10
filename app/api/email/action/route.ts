@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getActiveAccount,
   getConnectedAccounts,
-  DEFAULT_USER_ID,
   applyLocalEmailActionToCache,
 } from "@/lib/email/store";
 import {
   batchModifyGoogleMessages,
+  isGmailAuthError,
   modifyGoogleMessageAction,
 } from "@/lib/email/google";
 import {
@@ -14,13 +14,17 @@ import {
   ensureEmailAccountInDb,
 } from "@/lib/email/repository";
 import { EmailActionType, UserEmailConnection } from "@/lib/email/types";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const {
       emailAccount,
       messageId,
@@ -124,6 +128,16 @@ export async function POST(req: NextRequest) {
         }
         syncedWithProvider = true;
       } catch (apiErr: any) {
+        if (isGmailAuthError(apiErr)) {
+          return NextResponse.json(
+            {
+              success: false,
+              needsReconnect: true,
+              error: "Sua sessão do Gmail expirou ou foi revogada. Reconecte sua conta.",
+            },
+            { status: 401 }
+          );
+        }
         console.warn(
           `Ação '${action}' salva no banco/cache local (API retornou: ${apiErr?.message})`
         );

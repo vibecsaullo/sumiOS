@@ -2,13 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   setActiveAccount,
   getConnectedAccounts,
-  DEFAULT_USER_ID,
 } from "@/lib/email/store";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const body = await req.json();
     const target = body.email || body.id;
 

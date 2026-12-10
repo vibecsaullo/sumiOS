@@ -274,11 +274,19 @@ export async function bulkProjectsActionInDb(
       .in("project_id", ids)
       .is("deleted_at", null);
 
-    await admin
+    const { data: deletedRows, error: delErr } = await admin
       .from("projects")
       .update({ deleted_at: nowIso, deleted_by: ctx.userId, updated_at: nowIso })
       .eq("organization_id", ctx.organizationId)
-      .in("id", ids);
+      .in("id", ids)
+      .select("id");
+
+    if (delErr) {
+      return { ok: false, status: 500, error: delErr.message };
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      return { ok: false, status: 404, error: "Nenhum projeto foi excluído no banco." };
+    }
 
     const historyRows = rows.map((r: any) => ({
       organization_id: ctx.organizationId,

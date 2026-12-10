@@ -21,6 +21,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useAuthProfile } from "@/components/auth/auth-workspace-provider";
+import { getOrgSwrCache, setOrgSwrCache } from "@/lib/cache/org-swr-cache";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { StudioProject, ProjectType, getLocalDateStr } from "@/components/estudio/types";
 import type { ClientItem } from "@/components/clientes/types";
@@ -275,6 +276,7 @@ export default function LeadsPage() {
       }
     };
 
+    const abortController = new AbortController();
     const orgSwitched =
       prevOrgIdRef.current !== undefined &&
       activeOrganizationId !== undefined &&
@@ -284,21 +286,37 @@ export default function LeadsPage() {
     if (orgSwitched) {
       setLeads([]);
     } else {
-      // Exibe imediatamente os cards em cache enquanto sincroniza com o servidor
-      readFromLocal();
+      const swr = getOrgSwrCache<{ leads: Lead[]; columns: Column[] }>(activeOrganizationId, "leads");
+      if (swr) {
+        setLeads(swr.leads);
+        if (swr.columns.length > 0) setColumns(swr.columns);
+        setHasLoaded(true);
+      } else {
+        readFromLocal();
+      }
     }
 
     const hydrateFromServer = async () => {
       try {
-        const res = await fetch("/api/leads", { cache: "no-store" });
+        const res = await fetch("/api/leads", {
+          cache: "no-store",
+          signal: abortController.signal,
+        });
         if (res.ok && !cancelled) {
           const json = await res.json();
           if (json?.ok && Array.isArray(json.leads)) {
             if (inFlightMutationsRef.current === 0 && Date.now() - lastMutationAtRef.current >= 5000) {
-              setLeads(json.leads.map(normalizeLeadRecord));
+              const normalizedLeads = json.leads.map(normalizeLeadRecord);
+              const nextCols =
+                Array.isArray(json.columns) && json.columns.length > 0 ? json.columns : columns;
+              setLeads(normalizedLeads);
               if (Array.isArray(json.columns) && json.columns.length > 0) {
                 setColumns(json.columns);
               }
+              setOrgSwrCache(activeOrganizationId, "leads", {
+                leads: normalizedLeads,
+                columns: nextCols,
+              });
             }
             if (!cancelled) setHasLoaded(true);
             return;
@@ -331,11 +349,10 @@ export default function LeadsPage() {
         readFromLocal();
       }
     };
-    window.addEventListener("storage", onSync);
     window.addEventListener("sumios:data-sync", onSync);
     return () => {
       cancelled = true;
-      window.removeEventListener("storage", onSync);
+      abortController.abort();
       window.removeEventListener("sumios:data-sync", onSync);
     };
   }, [authLoading, activeOrganizationId]);

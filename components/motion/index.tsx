@@ -1,7 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useRef } from "react";
-import { motion, MotionConfig, AnimatePresence, useInView } from "framer-motion";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { LazyMotion, domAnimation, m as motion, MotionConfig, AnimatePresence, useInView } from "framer-motion";
 
 const EASE_FAST = [0.22, 1, 0.36, 1] as const;
 const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
@@ -24,17 +24,24 @@ export const ScrollReveal: React.FC<{
   const ref = useRef<HTMLDivElement>(null);
   const isInView = useInView(ref, {
     once: true,
-    amount: 0.22,
-    margin: "0px 0px -80px 0px",
+    amount: "some",
   });
+  const [fallbackReady, setFallbackReady] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setFallbackReady(true), 450);
+    return () => clearTimeout(t);
+  }, []);
+
+  const visible = isInView || fallbackReady;
 
   return (
-    <ScrollRevealContext.Provider value={isInView}>
+    <ScrollRevealContext.Provider value={visible}>
       <motion.div
         ref={ref}
-        initial={{ opacity: 0, y: 14 }}
-        animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 }}
-        transition={{ duration: 0.6, delay, ease: EASE_OUT_EXPO }}
+        initial={{ opacity: 0, y: 12 }}
+        animate={visible ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
+        transition={{ duration: 0.45, delay, ease: EASE_OUT_EXPO }}
         className={className}
       >
         {children}
@@ -44,10 +51,12 @@ export const ScrollReveal: React.FC<{
 };
 
 /**
- * Envolve a aplicação respeitando prefers-reduced-motion do SO.
+ * Envolve a aplicação respeitando prefers-reduced-motion do SO com LazyMotion (bundle reduzido).
  */
 export const MotionRoot: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <MotionConfig reducedMotion="user">{children}</MotionConfig>
+  <LazyMotion features={domAnimation}>
+    <MotionConfig reducedMotion="user">{children}</MotionConfig>
+  </LazyMotion>
 );
 
 /**

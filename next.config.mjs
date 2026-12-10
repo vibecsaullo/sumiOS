@@ -5,6 +5,7 @@ const nextConfig = {
     domains: ["images.unsplash.com"],
   },
   experimental: {
+    optimizePackageImports: ["lucide-react", "framer-motion"],
     serverComponentsExternalPackages: [
       "@whiskeysockets/baileys",
       "pino",

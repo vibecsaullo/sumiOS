@@ -2,19 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getActiveAccount,
   getConnectedAccounts,
-  DEFAULT_USER_ID,
   getCachedEmailBody,
   saveCachedEmailBody,
 } from "@/lib/email/store";
 import { fetchGoogleSingleMessage } from "@/lib/email/google";
 import { UserEmailConnection } from "@/lib/email/types";
-import { getAuthenticatedUserId } from "@/lib/supabase/admin";
+import { requireModuleOrgContext } from "@/lib/supabase/org";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const userId = (await getAuthenticatedUserId()) || DEFAULT_USER_ID;
+    const auth = await requireModuleOrgContext("email");
+    if (!auth.ok) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+    const userId = auth.ctx.userId;
     const { searchParams } = new URL(req.url);
     const messageId = searchParams.get("id");
     const requestedEmail = searchParams.get("email");

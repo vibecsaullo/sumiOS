@@ -1,6 +1,6 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { canonicalizePhoneE164, normalizeOrgRole, ROLE_LABELS } from "@/lib/auth/rbac";
-import { runWithCurrentUserWhatsApp, sendMessage } from "@/lib/whatsapp/evolution-client";
+import { runWithWhatsAppInstance, sendMessage } from "@/lib/whatsapp/evolution-client";
 
 interface SendInviteWhatsAppParams {
   organizationId: string;
@@ -36,7 +36,7 @@ export async function sendInviteWhatsApp({
     .eq("organization_id", organizationId)
     .maybeSingle();
 
-  if (!conn || conn.status !== "connected") {
+  if (!conn || conn.status !== "connected" || !conn.instance_name) {
     return { sent: false, reason: "WhatsApp do workspace não está conectado" };
   }
 
@@ -50,7 +50,7 @@ export async function sendInviteWhatsApp({
   ].join("\n");
 
   try {
-    await runWithCurrentUserWhatsApp(async () => {
+    await runWithWhatsAppInstance(conn.instance_name, async () => {
       await sendMessage(phoneDigits, text);
     });
     return { sent: true };

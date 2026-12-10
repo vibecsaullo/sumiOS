@@ -390,24 +390,29 @@ function mapRowToConnectedAccount(row: any): ConnectedAccount {
   };
 }
 
+async function resolveEmailOrgId(admin: any, userId: string): Promise<string | null> {
+  let orgId = await getActiveOrgCookie();
+  if (!orgId) {
+    const { data: mem } = await admin
+      .from("organization_members")
+      .select("organization_id")
+      .eq("user_id", userId)
+      .neq("status", "suspended")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    orgId = mem?.organization_id || null;
+  }
+  return orgId;
+}
+
 export async function getConnectedAccounts(
   userId = DEFAULT_USER_ID
 ): Promise<ConnectedAccount[]> {
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
-      let orgId = await getActiveOrgCookie();
-      if (!orgId) {
-        const { data: mem } = await admin
-          .from("organization_members")
-          .select("organization_id")
-          .eq("user_id", userId)
-          .neq("status", "suspended")
-          .order("created_at", { ascending: true })
-          .limit(1)
-          .maybeSingle();
-        orgId = mem?.organization_id || null;
-      }
+      const orgId = await resolveEmailOrgId(admin, userId);
       if (!orgId) return [];
       const { data, error } = await admin
         .from("email_connections")
@@ -440,9 +445,12 @@ export async function setActiveAccount(
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
+      const orgId = await resolveEmailOrgId(admin, userId);
+      if (!orgId) return null;
       const { data: rows } = await admin
         .from("email_connections")
         .select("*")
+        .eq("organization_id", orgId)
         .eq("user_id", userId);
       const targetRow = (rows || []).find(
         (r: any) =>
@@ -453,10 +461,12 @@ export async function setActiveAccount(
       await admin
         .from("email_connections")
         .update({ is_active: false })
+        .eq("organization_id", orgId)
         .eq("user_id", userId);
       await admin
         .from("email_connections")
         .update({ is_active: true })
+        .eq("organization_id", orgId)
         .eq("id", targetRow.id);
       return { ...mapRowToConnectedAccount(targetRow), active: true };
     }
@@ -597,9 +607,12 @@ export async function disconnectAccount(
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
+      const orgId = await resolveEmailOrgId(admin, userId);
+      if (!orgId) return false;
       const { data: rows } = await admin
         .from("email_connections")
         .select("id, account_email, is_active")
+        .eq("organization_id", orgId)
         .eq("user_id", userId);
       const targetRow = (rows || []).find(
         (r: any) =>
@@ -607,12 +620,17 @@ export async function disconnectAccount(
           String(r.account_email || "").toLowerCase() === emailOrId.toLowerCase()
       );
       if (!targetRow) return false;
-      await admin.from("email_connections").delete().eq("id", targetRow.id);
+      await admin
+        .from("email_connections")
+        .delete()
+        .eq("organization_id", orgId)
+        .eq("id", targetRow.id);
       const remaining = (rows || []).filter((r: any) => r.id !== targetRow.id);
       if (remaining.length > 0 && !remaining.some((r: any) => r.is_active)) {
         await admin
           .from("email_connections")
           .update({ is_active: true })
+          .eq("organization_id", orgId)
           .eq("id", remaining[0].id);
       }
       return true;
@@ -647,9 +665,12 @@ export async function updateAccountTokens(
   if (isSupabaseUuid(userId)) {
     const admin = await getSupabaseAdmin();
     if (admin) {
+      const orgId = await resolveEmailOrgId(admin, userId);
+      if (!orgId) return;
       const { data: rows } = await admin
         .from("email_connections")
         .select("id, account_email, refresh_token")
+        .eq("organization_id", orgId)
         .eq("user_id", userId);
       const targetRow = (rows || []).find(
         (r: any) =>
@@ -664,6 +685,7 @@ export async function updateAccountTokens(
             expires_at: expiresAt,
             refresh_token: refreshToken || targetRow.refresh_token || null,
           })
+          .eq("organization_id", orgId)
           .eq("id", targetRow.id);
       }
       return;
