@@ -432,11 +432,32 @@ export default function LeadsPage() {
     });
   }, [leads, searchQuery, sourceFilter]);
 
+  // Helper para identificar colunas de Descarte / Perda (não somam valor no funil)
+  const isDiscardColumn = (col: Column) => {
+    const norm = `${col.id} ${col.title} ${col.subtitle || ""}`
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    return (
+      norm.includes("descart") ||
+      norm.includes("perda") ||
+      norm.includes("perdido") ||
+      norm.includes("lost") ||
+      norm.includes("discard")
+    );
+  };
+
   // Metrics Calculations
   const metrics = useMemo(() => {
     const closedColId = closedColumn?.id;
+    const discardColIds = new Set(columns.filter(isDiscardColumn).map((c) => c.id));
 
-    const openLeads = leads.filter((l) => l.columnId !== closedColId);
+    const openLeads = leads.filter(
+      (l) =>
+        l.columnId !== closedColId &&
+        !discardColIds.has(l.columnId) &&
+        l.leadStatus !== "descartado"
+    );
     const closedLeads = leads.filter((l) => l.columnId === closedColId);
 
     const emJogoSum = openLeads.reduce((acc, l) => acc + (l.value || 0), 0);
@@ -469,7 +490,7 @@ export default function LeadsPage() {
       tempText,
       tempVariant,
     };
-  }, [leads, closedColumn]);
+  }, [leads, closedColumn, columns]);
 
   // Currency Formatter
   const { maskCurrency } = usePrivacy();
@@ -1261,7 +1282,10 @@ export default function LeadsPage() {
       >
         {sortedColumns.map((column, colIndex) => {
           const colLeads = filteredLeads.filter((l) => l.columnId === column.id);
-          const colTotalValue = colLeads.reduce((acc, l) => acc + (l.value || 0), 0);
+          const hideColValue = isDiscardColumn(column);
+          const colTotalValue = hideColValue
+            ? 0
+            : colLeads.reduce((acc, l) => acc + (l.value || 0), 0);
           const isDragOver = dragOverColId === column.id;
 
           return (
@@ -1625,6 +1649,7 @@ export default function LeadsPage() {
         onDelete={handleDeleteLead}
         leadToEdit={editingLead}
         columns={sortedColumns}
+        allLeads={leads}
         defaultColumnId={targetColumnId}
         showQuickContactActions
       />

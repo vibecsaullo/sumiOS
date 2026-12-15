@@ -29,6 +29,25 @@ import {
   upsertCrmActivity,
   upsertCrmDeal,
 } from "@/lib/leads/crm-store";
+import { APP_TIMEZONE, formatYmdInTz } from "@/lib/date/timezone";
+
+interface LinkedActivityItem extends CrmActivity {
+  fromCalendar?: boolean;
+  calendarEventId?: string;
+}
+
+function formatTimeInTz(isoOrTime?: string | null, fallback = "09:00"): string {
+  if (!isoOrTime) return fallback;
+  if (/^\d{2}:\d{2}/.test(isoOrTime)) return isoOrTime.slice(0, 5);
+  const d = new Date(isoOrTime);
+  if (Number.isNaN(d.getTime())) return fallback;
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: APP_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+}
 
 interface LeadOperationalPanelProps {
   leadId?: string;
@@ -57,6 +76,7 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
 }) => {
   const [tab, setTab] = useState<OpTab>("activity");
   const [activities, setActivities] = useState<CrmActivity[]>([]);
+  const [calendarActivities, setCalendarActivities] = useState<LinkedActivityItem[]>([]);
   const [timeline, setTimeline] = useState<CrmTimelineEvent[]>([]);
   const [deals, setDeals] = useState<CrmDeal[]>([]);
 
@@ -93,12 +113,75 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
 
   useEffect(() => {
     refreshData();
+    if (!leadId) {
+      setCalendarActivities([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    const now = Date.now();
+    const startIso = new Date(now - 90 * 86400000).toISOString();
+    const endIso = new Date(now + 365 * 86400000).toISOString();
+    fetch(
+      `/api/calendar/events?start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}&leadId=${encodeURIComponent(leadId)}`,
+      { cache: "no-store", signal: ctrl.signal }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (ctrl.signal.aborted || !Array.isArray(data?.events)) return;
+        const mapped: LinkedActivityItem[] = data.events
+          .filter((ev: any) => ev && ev.status !== "cancelled" && ev.status !== "no_show")
+          .map((ev: any) => {
+            const dueDate = ev.start_at
+              ? formatYmdInTz(ev.start_at)
+              : (ev.event_date || "").slice(0, 10);
+            const dueTime = ev.event_time
+              ? String(ev.event_time).slice(0, 5)
+              : formatTimeInTz(ev.start_at, "09:00");
+            const isDone = Boolean(ev.completed) || ev.status === "completed";
+            return {
+              id: `cal-${ev.id}`,
+              leadId,
+              type: "meeting",
+              title: ev.title || "Evento no calendário",
+              dueDate,
+              dueTime,
+              status: isDone ? "completed" : "pending",
+              completedAt: isDone ? ev.updated_at || ev.end_at : undefined,
+              createdAt: ev.created_at || new Date().toISOString(),
+              fromCalendar: true,
+              calendarEventId: ev.id,
+            };
+          });
+        setCalendarActivities(mapped);
+      })
+      .catch(() => {});
+
+    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leadId]);
 
+  const mergedActivities = useMemo<LinkedActivityItem[]>(() => {
+    const seen = new Set<string>();
+    const combined: LinkedActivityItem[] = [];
+    for (const cal of calendarActivities) {
+      const sig = `${cal.title.trim().toLowerCase()}|${cal.dueDate}|${cal.dueTime}`;
+      seen.add(sig);
+      combined.push(cal);
+    }
+    for (const act of activities) {
+      const sig = `${act.title.trim().toLowerCase()}|${act.dueDate}|${act.dueTime}`;
+      if (seen.has(sig)) continue;
+      combined.push(act);
+    }
+    return combined.sort((a, b) => {
+      if (a.status !== b.status) return a.status === "pending" ? -1 : 1;
+      return `${a.dueDate} ${a.dueTime}`.localeCompare(`${b.dueDate} ${b.dueTime}`);
+    });
+  }, [calendarActivities, activities]);
+
   const pendingActivities = useMemo(
-    () => activities.filter((a) => a.status === "pending"),
-    [activities]
+    () => mergedActivities.filter((a) => a.status === "pending"),
+    [mergedActivities]
   );
   const hasOverdue = useMemo(
     () => pendingActivities.some((a) => isActivityOverdue(a)),
@@ -153,15 +236,32 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
     refreshData();
   };
 
-  const handleCompleteActivity = (act: CrmActivity) => {
-    upsertCrmActivity(
-      {
-        ...act,
-        status: "completed",
-        completedAt: new Date().toISOString(),
-      },
-      { clientName, leadTitle }
-    );
+  const handleCompleteActivity = async (act: LinkedActivityItem) => {
+    if (act.fromCalendar && act.calendarEventId) {
+      setCalendarActivities((prev) =>
+        prev.map((item) =>
+          item.calendarEventId === act.calendarEventId
+            ? { ...item, status: "completed", completedAt: new Date().toISOString() }
+            : item
+        )
+      );
+      try {
+        await fetch(`/api/calendar/events/${act.calendarEventId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ completed: true, status: "completed" }),
+        });
+      } catch {}
+    } else {
+      upsertCrmActivity(
+        {
+          ...act,
+          status: "completed",
+          completedAt: new Date().toISOString(),
+        },
+        { clientName, leadTitle }
+      );
+    }
     appendCrmTimelineEvent({
       leadId,
       type:
@@ -244,8 +344,8 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Próxima: {ACTIVITY_LABELS[pendingActivities[0].type].label} em{" "}
-              {pendingActivities[0].dueDate} às {pendingActivities[0].dueTime}
+              Próxima: {pendingActivities[0].fromCalendar ? pendingActivities[0].title : ACTIVITY_LABELS[pendingActivities[0].type].label} em{" "}
+              {pendingActivities[0].dueDate.split("-").reverse().join("/")} às {pendingActivities[0].dueTime}
             </span>
           </div>
         )}
@@ -347,12 +447,12 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
-            {activities.length === 0 ? (
+            {mergedActivities.length === 0 ? (
               <p className="text-center text-[11px] text-[#94a3b8] py-4">
                 Nenhuma atividade registrada.
               </p>
             ) : (
-              activities.map((a) => {
+              mergedActivities.map((a) => {
                 const overdue = isActivityOverdue(a);
                 return (
                   <div
@@ -369,9 +469,14 @@ export const LeadOperationalPanel: React.FC<LeadOperationalPanelProps> = ({
                       <div className="flex items-center gap-1.5 font-bold text-[#18181b]">
                         {ACTIVITY_LABELS[a.type].icon}
                         <span className="truncate">{a.title}</span>
+                        {a.fromCalendar && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#f1effe] text-[#6c63ff] text-[9px] font-bold shrink-0">
+                            Calendário
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#64748b] mt-0.5">
-                        {a.dueDate} · {a.dueTime}{" "}
+                        {a.dueDate.split("-").reverse().join("/")} · {a.dueTime}{" "}
                         {overdue && (
                           <span className="text-red-600 font-bold">· Atrasada</span>
                         )}
