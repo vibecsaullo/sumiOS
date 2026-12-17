@@ -121,12 +121,22 @@ export interface TextElement extends BaseElement {
   color: string;
 }
 
+export interface ImageElement extends BaseElement {
+  type: "image";
+  width: number;
+  height: number;
+  src: string;
+  caption?: string;
+  aspectRatio?: number;
+}
+
 export type CanvasElement =
   | StickyNoteElement
   | ShapeElement
   | ConnectorElement
   | PathElement
-  | TextElement;
+  | TextElement
+  | ImageElement;
 
 export interface Whiteboard {
   id: string;

@@ -24,6 +24,7 @@ import {
   Minus,
   CornerDownRight,
   Tag,
+  ImagePlus,
 } from "lucide-react";
 import {
   Whiteboard,
@@ -36,6 +37,7 @@ import {
   ConnectorElement,
   PathElement,
   TextElement,
+  ImageElement,
 } from "./types";
 
 interface WhiteboardCanvasProps {
@@ -45,14 +47,15 @@ interface WhiteboardCanvasProps {
   fullScreen?: boolean;
 }
 
-type NodeElement = StickyNoteElement | ShapeElement;
+type NodeElement = StickyNoteElement | ShapeElement | ImageElement;
 
 function isNodeElement(el: CanvasElement): el is NodeElement {
   return (
     el.type === "sticky" ||
     el.type === "rectangle" ||
     el.type === "diamond" ||
-    el.type === "circle"
+    el.type === "circle" ||
+    el.type === "image"
   );
 }
 
@@ -62,7 +65,13 @@ function getElementBounds(el: CanvasElement): {
   w: number;
   h: number;
 } {
-  if (el.type === "sticky" || el.type === "rectangle" || el.type === "diamond" || el.type === "circle") {
+  if (
+    el.type === "sticky" ||
+    el.type === "rectangle" ||
+    el.type === "diamond" ||
+    el.type === "circle" ||
+    el.type === "image"
+  ) {
     return { x: el.x, y: el.y, w: el.width, h: el.height };
   }
   if (el.type === "text") {
@@ -144,6 +153,55 @@ function normalizeLightShapeColors(el: ShapeElement) {
   };
 }
 
+async function compressImageFile(
+  file: File | Blob
+): Promise<{ src: string; width: number; height: number; aspectRatio: number }> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Erro ao ler arquivo de imagem"));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("Erro ao decodificar imagem"));
+    el.src = dataUrl;
+  });
+
+  const natW = img.naturalWidth || 320;
+  const natH = img.naturalHeight || 240;
+  const aspectRatio = natW / Math.max(1, natH);
+  const initW = Math.min(340, Math.max(160, natW));
+  const initH = Math.max(90, Math.round(initW / aspectRatio));
+
+  // Keep small PNGs untouched to preserve alpha transparency
+  if (file.type === "image/png" && file.size > 0 && file.size < 180 * 1024 && Math.max(natW, natH) <= 1200) {
+    return { src: dataUrl, width: initW, height: initH, aspectRatio };
+  }
+
+  const maxSide = 1200;
+  const scale = Math.min(1, maxSide / Math.max(natW, natH));
+  const targetW = Math.max(1, Math.round(natW * scale));
+  const targetH = Math.max(1, Math.round(natH * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return { src: dataUrl, width: initW, height: initH, aspectRatio };
+  }
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  let compressed = canvas.toDataURL("image/webp", 0.82);
+  if (!compressed.startsWith("data:image/webp")) {
+    compressed = canvas.toDataURL("image/jpeg", 0.82);
+  }
+  return { src: compressed, width: initW, height: initH, aspectRatio };
+}
+
 export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   board,
   onUpdateBoard,
@@ -191,6 +249,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceImageIdRef = useRef<string | null>(null);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const elements = board.elements;
 
   // Sync pan/zoom when switching boards
@@ -269,6 +330,101 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     },
     [pan, zoom]
   );
+
+  const insertImageFiles = useCallback(
+    async (files: FileList | File[], dropCanvasPos?: { x: number; y: number }) => {
+      const imageFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
+      if (imageFiles.length === 0) return;
+
+      const replaceTargetId = replaceImageIdRef.current;
+      replaceImageIdRef.current = null;
+
+      if (replaceTargetId) {
+        try {
+          const compressed = await compressImageFile(imageFiles[0]);
+          const updated = elements.map((el) => {
+            if (el.id === replaceTargetId && el.type === "image") {
+              const nextH = Math.max(90, Math.round(el.width / compressed.aspectRatio));
+              return {
+                ...el,
+                src: compressed.src,
+                aspectRatio: compressed.aspectRatio,
+                height: nextH,
+              };
+            }
+            return el;
+          });
+          emitBoardUpdate(updated, pan, zoom, true);
+        } catch {}
+        return;
+      }
+
+      let baseX = 140;
+      let baseY = 140;
+      if (dropCanvasPos) {
+        baseX = dropCanvasPos.x;
+        baseY = dropCanvasPos.y;
+      } else if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const center = screenToCanvas(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        baseX = center.x;
+        baseY = center.y;
+      }
+
+      const newImages: ImageElement[] = [];
+      const baseTs = Date.now();
+      for (let i = 0; i < imageFiles.length; i++) {
+        try {
+          const { src, width, height, aspectRatio } = await compressImageFile(imageFiles[i]);
+          newImages.push({
+            id: `image-${baseTs}-${i}`,
+            type: "image",
+            x: Math.round(baseX - width / 2 + i * 32),
+            y: Math.round(baseY - height / 2 + i * 32),
+            width,
+            height,
+            src,
+            aspectRatio,
+            caption: "",
+            zIndex: 2,
+          });
+        } catch {}
+      }
+
+      if (newImages.length > 0) {
+        emitBoardUpdate([...elements, ...newImages], pan, zoom, true);
+        setSelectedId(newImages[newImages.length - 1].id);
+        setActiveTool("select");
+      }
+    },
+    [elements, pan, zoom, screenToCanvas, emitBoardUpdate]
+  );
+
+  // Paste images directly from clipboard (Ctrl+V)
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      if (editingId) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.type.startsWith("image/")) {
+          const f = item.getAsFile();
+          if (f) imageFiles.push(f);
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        void insertImageFiles(imageFiles);
+      }
+    };
+
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, [editingId, insertImageFiles]);
 
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
@@ -561,40 +717,52 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       a.click();
       URL.revokeObjectURL(url);
     } else if (exportTrigger.type === "png") {
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      canvas.width = 1600;
-      canvas.height = 1000;
-      ctx.fillStyle = "#f8f9fc";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      void (async () => {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        canvas.width = 1600;
+        canvas.height = 1000;
+        ctx.fillStyle = "#f8f9fc";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Draw basic nodes snapshot
-      for (const el of elements) {
-        if (el.type === "sticky") {
-          const c = PASTEL_COLORS[el.color] || PASTEL_COLORS.amber;
-          ctx.fillStyle = c.bg;
-          ctx.fillRect(el.x + pan.x, el.y + pan.y, el.width, el.height);
-          ctx.fillStyle = c.text;
-          ctx.font = "bold 14px sans-serif";
-          ctx.fillText(el.text.split("\n")[0] || "", el.x + pan.x + 14, el.y + pan.y + 30);
-        } else if (el.type === "rectangle" || el.type === "circle" || el.type === "diamond") {
-          const norm = normalizeLightShapeColors(el);
-          ctx.fillStyle = norm.bg;
-          ctx.strokeStyle = norm.stroke;
-          ctx.lineWidth = 2;
-          ctx.fillRect(el.x + pan.x, el.y + pan.y, el.width, el.height);
-          ctx.strokeRect(el.x + pan.x, el.y + pan.y, el.width, el.height);
-          ctx.fillStyle = norm.text;
-          ctx.font = "bold 13px sans-serif";
-          ctx.fillText(el.label.split("\n")[0] || "", el.x + pan.x + 14, el.y + pan.y + 30);
+        // Draw basic nodes snapshot (including attached images)
+        for (const el of elements) {
+          if (el.type === "sticky") {
+            const c = PASTEL_COLORS[el.color] || PASTEL_COLORS.amber;
+            ctx.fillStyle = c.bg;
+            ctx.fillRect(el.x + pan.x, el.y + pan.y, el.width, el.height);
+            ctx.fillStyle = c.text;
+            ctx.font = "bold 14px sans-serif";
+            ctx.fillText(el.text.split("\n")[0] || "", el.x + pan.x + 14, el.y + pan.y + 30);
+          } else if (el.type === "rectangle" || el.type === "circle" || el.type === "diamond") {
+            const norm = normalizeLightShapeColors(el);
+            ctx.fillStyle = norm.bg;
+            ctx.strokeStyle = norm.stroke;
+            ctx.lineWidth = 2;
+            ctx.fillRect(el.x + pan.x, el.y + pan.y, el.width, el.height);
+            ctx.strokeRect(el.x + pan.x, el.y + pan.y, el.width, el.height);
+            ctx.fillStyle = norm.text;
+            ctx.font = "bold 13px sans-serif";
+            ctx.fillText(el.label.split("\n")[0] || "", el.x + pan.x + 14, el.y + pan.y + 30);
+          } else if (el.type === "image") {
+            try {
+              const imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
+                const im = new Image();
+                im.onload = () => resolve(im);
+                im.onerror = () => reject(new Error("img load"));
+                im.src = el.src;
+              });
+              ctx.drawImage(imgEl, el.x + pan.x, el.y + pan.y, el.width, el.height);
+            } catch {}
+          }
         }
-      }
-      const url = canvas.toDataURL("image/png");
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${board.title.replace(/\s+/g, "_")}.png`;
-      a.click();
+        const url = canvas.toDataURL("image/png");
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${board.title.replace(/\s+/g, "_")}.png`;
+        a.click();
+      })();
     }
   }, [exportTrigger]);
 
@@ -742,12 +910,15 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       const dx = x - resizingState.startX;
       const dy = y - resizingState.startY;
       const nextW = Math.max(90, Math.round(resizingState.origW + dx));
-      const nextH = Math.max(56, Math.round(resizingState.origH + dy));
-      let updated = elements.map((el) =>
-        el.id === resizingState.id && isNodeElement(el)
-          ? { ...el, width: nextW, height: nextH }
-          : el
-      );
+      let nextH = Math.max(56, Math.round(resizingState.origH + dy));
+      let updated = elements.map((el) => {
+        if (el.id !== resizingState.id || !isNodeElement(el)) return el;
+        if (el.type === "image" && !e.shiftKey) {
+          const ratio = el.aspectRatio || resizingState.origW / Math.max(1, resizingState.origH);
+          nextH = Math.max(60, Math.round(nextW / ratio));
+        }
+        return { ...el, width: nextW, height: nextH };
+      });
       updated = syncConnectedEdges(updated, resizingState.id);
       onUpdateBoard({ ...board, elements: updated });
       return;
@@ -862,6 +1033,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     const updated = elements.map((el) => {
       if (el.id !== id) return el;
       if (el.type === "sticky" || el.type === "text") return { ...el, text: textVal };
+      if (el.type === "image") return { ...el, caption: textVal };
       if (el.type === "rectangle" || el.type === "diamond" || el.type === "circle") {
         return { ...el, label: textVal };
       }
@@ -910,11 +1082,32 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       onMouseMove={handlePointerMoveCanvas}
       onMouseUp={handlePointerUpCanvas}
       onMouseLeave={handlePointerUpCanvas}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          if (!isFileDragOver) setIsFileDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsFileDragOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault();
+          setIsFileDragOver(false);
+          const pos = screenToCanvas(e.clientX, e.clientY);
+          void insertImageFiles(e.dataTransfer.files, pos);
+        }
+      }}
       className={`relative w-full ${
         fullScreen
           ? "flex-1 min-h-0 rounded-none border-0"
           : "h-[680px] sm:h-[740px] rounded-[28px] border border-[#eef0f6] shadow-sm"
       } bg-[#f8f9fc] overflow-hidden select-none ${
+        isFileDragOver ? "ring-2 ring-inset ring-[#6c63ff]/60 bg-[#f1effe]/40" : ""
+      } ${
         isPanning
           ? "cursor-grabbing"
           : activeTool === "pan" || isSpacePressed
@@ -929,6 +1122,29 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         backgroundPosition: `${pan.x}px ${pan.y}px`,
       }}
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void insertImageFiles(e.target.files);
+          }
+          e.target.value = "";
+        }}
+      />
+
+      {isFileDragOver && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-[#6c63ff]/5 backdrop-blur-[1px]">
+          <div className="px-5 py-3 rounded-2xl bg-white/95 border border-[#6c63ff]/40 shadow-xl flex items-center gap-2.5 text-xs font-bold text-[#6c63ff]">
+            <ImagePlus className="w-4 h-4" />
+            <span>Solte a imagem para anexar ao fluxograma</span>
+          </div>
+        </div>
+      )}
+
       {/* Top-Left Subtle Hint Pill */}
       <div className="absolute top-4 left-4 z-30 hidden md:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-[#eef0f6] shadow-xs text-[11px] font-semibold text-[#64748b] pointer-events-none">
         <span>Dica:</span>
@@ -941,7 +1157,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         <span className="px-1.5 py-0.5 rounded bg-[#f1effe] text-[#6c63ff] font-bold">Ctrl + arrastar</span>
         <span>move o quadro</span>
         <span>·</span>
-        <span>Duplo clique edita</span>
+        <span className="px-1.5 py-0.5 rounded bg-[#f1effe] text-[#6c63ff] font-bold">Ctrl+V</span>
+        <span>cola imagem</span>
       </div>
 
       {/* Selected Element Floating Mini-Toolbar (Top Center) */}
@@ -950,29 +1167,58 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           onMouseDown={(e) => e.stopPropagation()}
           className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-white/95 backdrop-blur-md border border-[#eef0f6] rounded-full px-3 py-1.5 shadow-xl flex items-center gap-2 animate-scale-in"
         >
-          {/* Pastel Color Dots */}
-          <div className="flex items-center gap-1 pr-1.5 border-r border-[#eef0f6]">
-            {(Object.keys(PASTEL_COLORS) as PastelColor[]).map((ck) => (
+          {/* Pastel Color Dots (hidden for attached images) */}
+          {selectedElement.type !== "image" && (
+            <div className="flex items-center gap-1 pr-1.5 border-r border-[#eef0f6]">
+              {(Object.keys(PASTEL_COLORS) as PastelColor[]).map((ck) => (
+                <button
+                  key={ck}
+                  type="button"
+                  onClick={() => updateSelectedColor(ck)}
+                  title={PASTEL_COLORS[ck].name}
+                  className="w-5 h-5 rounded-full border border-black/10 hover:scale-110 transition-transform cursor-pointer"
+                  style={{ backgroundColor: PASTEL_COLORS[ck].bg }}
+                />
+              ))}
+              {(selectedElement.type === "rectangle" ||
+                selectedElement.type === "diamond" ||
+                selectedElement.type === "circle") && (
+                <button
+                  type="button"
+                  onClick={resetSelectedShapeToWhite}
+                  title="Branco padrão"
+                  className="w-5 h-5 rounded-full bg-white border border-[#cbd5e1] hover:scale-110 transition-transform cursor-pointer"
+                />
+              )}
+            </div>
+          )}
+
+          {/* Image Actions */}
+          {selectedElement.type === "image" && (
+            <div className="flex items-center gap-1 pr-1.5 border-r border-[#eef0f6]">
               <button
-                key={ck}
                 type="button"
-                onClick={() => updateSelectedColor(ck)}
-                title={PASTEL_COLORS[ck].name}
-                className="w-5 h-5 rounded-full border border-black/10 hover:scale-110 transition-transform cursor-pointer"
-                style={{ backgroundColor: PASTEL_COLORS[ck].bg }}
-              />
-            ))}
-            {(selectedElement.type === "rectangle" ||
-              selectedElement.type === "diamond" ||
-              selectedElement.type === "circle") && (
+                title="Substituir imagem"
+                onClick={() => {
+                  replaceImageIdRef.current = selectedElement.id;
+                  fileInputRef.current?.click();
+                }}
+                className="px-2.5 py-1 rounded-full bg-[#f4f5f9] hover:bg-[#f1effe] text-[11px] font-bold text-[#475569] hover:text-[#6c63ff] flex items-center gap-1 cursor-pointer"
+              >
+                <ImagePlus className="w-3 h-3" />
+                <span>Substituir</span>
+              </button>
               <button
                 type="button"
-                onClick={resetSelectedShapeToWhite}
-                title="Branco padrão"
-                className="w-5 h-5 rounded-full bg-white border border-[#cbd5e1] hover:scale-110 transition-transform cursor-pointer"
-              />
-            )}
-          </div>
+                title="Editar legenda"
+                onClick={() => setEditingId(selectedElement.id)}
+                className="px-2.5 py-1 rounded-full bg-[#f4f5f9] hover:bg-[#f1effe] text-[11px] font-bold text-[#475569] hover:text-[#6c63ff] flex items-center gap-1 cursor-pointer"
+              >
+                <Tag className="w-3 h-3" />
+                <span>Legenda</span>
+              </button>
+            </div>
+          )}
 
           {/* Connector Style Switcher */}
           {selectedElement.type === "connector" && (
@@ -1393,6 +1639,104 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             );
           }
 
+          if (el.type === "image") {
+            return (
+              <div
+                key={el.id}
+                onMouseDown={(e) => handleElementPointerDown(e, el)}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  setEditingId(el.id);
+                }}
+                style={{
+                  left: el.x,
+                  top: el.y,
+                  width: el.width,
+                  height: el.height,
+                }}
+                className={`absolute rounded-[20px] bg-white border shadow-md p-1.5 flex flex-col cursor-grab active:cursor-grabbing transition-shadow ${
+                  isSel
+                    ? "border-[#6c63ff] ring-2 ring-[#6c63ff]/25 shadow-lg z-20"
+                    : "border-[#eef0f6] hover:border-[#cbd5e1] z-10"
+                }`}
+              >
+                <div className="w-full flex-1 min-h-0 rounded-[14px] overflow-hidden bg-[#f8f9fc] flex items-center justify-center">
+                  <img
+                    src={el.src}
+                    alt={el.caption || "Imagem anexada"}
+                    draggable={false}
+                    className="w-full h-full object-contain pointer-events-none select-none"
+                  />
+                </div>
+
+                {(isEditing || Boolean(el.caption?.trim())) && (
+                  <div className="pt-1.5 px-1.5 pb-0.5 shrink-0">
+                    {isEditing ? (
+                      <input
+                        autoFocus
+                        type="text"
+                        placeholder="Adicionar legenda..."
+                        value={el.caption || ""}
+                        onChange={(e) => updateElementText(el.id, e.target.value)}
+                        onBlur={() => setEditingId(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === "Escape") setEditingId(null);
+                        }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        className="w-full bg-[#f8f9fc] border border-[#eef0f6] focus:border-[#6c63ff] rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#18181b] text-center outline-none"
+                      />
+                    ) : (
+                      <p className="text-[11px] font-semibold text-[#475569] text-center truncate">
+                        {el.caption}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {isSel && !isEditing && (
+                  <>
+                    {(
+                      [
+                        { dir: "top", cls: "-top-3.5 left-1/2 -translate-x-1/2" },
+                        { dir: "right", cls: "top-1/2 -right-3.5 -translate-y-1/2" },
+                        { dir: "bottom", cls: "-bottom-3.5 left-1/2 -translate-x-1/2" },
+                        { dir: "left", cls: "top-1/2 -left-3.5 -translate-y-1/2" },
+                      ] as const
+                    ).map((h) => (
+                      <button
+                        key={h.dir}
+                        type="button"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleBranchFromNode(el.id, h.dir);
+                        }}
+                        title="Ramificar novo nó conectado"
+                        className={`absolute ${h.cls} w-6 h-6 rounded-full bg-[#6c63ff] hover:bg-[#5a52e0] text-white shadow-md flex items-center justify-center transition-transform hover:scale-110 cursor-pointer z-30`}
+                      >
+                        <Plus className="w-3.5 h-3.5" strokeWidth={2.6} />
+                      </button>
+                    ))}
+                    <div
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        const pt = screenToCanvas(e.clientX, e.clientY);
+                        setResizingState({
+                          id: el.id,
+                          startX: pt.x,
+                          startY: pt.y,
+                          origW: el.width,
+                          origH: el.height,
+                        });
+                      }}
+                      className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-full bg-white border-2 border-[#6c63ff] cursor-nwse-resize z-30"
+                    />
+                  </>
+                )}
+              </div>
+            );
+          }
+
           if (el.type === "text") {
             return (
               <div
@@ -1473,6 +1817,18 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </button>
           );
         })}
+
+        <button
+          type="button"
+          title="Anexar imagem"
+          onClick={() => {
+            replaceImageIdRef.current = null;
+            fileInputRef.current?.click();
+          }}
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all cursor-pointer text-[#64748b] hover:text-[#18181b] hover:bg-[#f4f5f9]"
+        >
+          <ImagePlus className="w-4 h-4" strokeWidth={2} />
+        </button>
 
         <div className="h-5 w-px bg-[#eef0f6] mx-1" />
 
